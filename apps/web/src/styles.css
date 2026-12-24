@@ -45,3 +45,25 @@ legend { font-weight: 700; }
 .notice { padding: 0.5rem 1rem; border-left: 4px solid var(--line); }
 .error { border-color: var(--bad); }
 [aria-invalid="true"] { border: 2px solid var(--bad); }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); align-items: end; }
+.filters label { display: flex; flex-direction: column; min-width: 0; }
+.filters input, .filters select { width: 100%; }
+.actions, .pages { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
+.task { margin-block: 0.75rem; }
+.task > button { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; width: 100%; text-align: left; overflow-wrap: anywhere; }
+.task > button::before { content: "▸"; }
+.task > button[aria-expanded="true"]::before { content: "▾"; }
+.task ul { list-style: none; padding: 0; margin: 0; }
+.run { padding: 0.5rem 0.75rem; border-left: 4px solid var(--line); margin-top: 0.75rem; }
+.run.incomplete { border-left: 4px dashed var(--bad); }
+.run.unknown, .run.unrecorded { border-left: 4px dotted var(--bad); }
+.run[aria-current="true"] { background: var(--soft); }
+.reason { font-weight: 700; margin: 0 0 0.25rem; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0.25rem 1rem; margin: 0.25rem 0; }
+.facts div { min-width: 0; }
+.facts dt { font-size: 0.8rem; opacity: 0.8; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.attempt { border-top: 1px solid var(--line); }
+h3 { font-size: 1rem; overflow-wrap: anywhere; }
+.steps { padding-left: 1.2rem; }
+.failure summary { cursor: pointer; color: var(--bad); }

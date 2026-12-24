@@ -28,15 +28,18 @@ export class QueryCache {
     return this.#entries.get(key)?.state ?? LOADING;
   }
 
-  /** Fetches unless the key is cached. The last watcher to leave a pending request cancels it. */
-  watch(key: string, fetcher: Fetcher<unknown>, listener: () => void): () => void {
+  /**
+   * Fetches unless the key is cached. The last watcher to leave a pending request
+   * cancels it, and with `fresh` also forgets a good answer.
+   */
+  watch(key: string, fetcher: Fetcher<unknown>, listener: () => void, fresh = false): () => void {
     const entry = this.#entries.get(key) ?? this.#load(key, fetcher, new Set());
     entry.listeners.add(listener);
     return () => {
       const current = this.#entries.get(key);
       if (!current) return;
       current.listeners.delete(listener);
-      if (current.listeners.size === 0 && current.state.status !== "ok") {
+      if (current.listeners.size === 0 && (fresh || current.state.status !== "ok")) {
         current.controller.abort();
         this.#entries.delete(key);
       }
@@ -82,15 +85,17 @@ export const QueryContext = createContext<QueryCache | null>(null);
 /**
  * `key` names everything the fetcher reads, such as the path with its filters.
  * Only usable in the signed-in tree, so the project is already part of it.
+ * `fresh` is for data that grows: it is read again each time a view asks anew.
  */
 export function useQuery<T>(
   key: string,
   fetcher: Fetcher<T>,
+  { fresh = false }: { fresh?: boolean } = {},
 ): QueryState<T> & { reload: () => void } {
   const cache = useContext(QueryContext);
   if (!cache) throw new Error("useQuery needs a signed-in tree");
   const subscribe = useCallback(
-    (listener: () => void) => cache.watch(key, fetcher, listener),
+    (listener: () => void) => cache.watch(key, fetcher, listener, fresh),
     // The key stands for the fetcher.
     [cache, key],
   );

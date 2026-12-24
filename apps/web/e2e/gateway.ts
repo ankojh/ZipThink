@@ -1,7 +1,7 @@
 // Starts `zipthink serve` with a temporary configuration on an ephemeral port
 // and reads the sign-in code from its terminal, as a person would.
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -16,12 +16,15 @@ export interface Gateway {
   output(): string;
   /** An unused sign-in code. */
   code(): Promise<string>;
+  /** `zipthink inspect TRACE_ID --json` on the running gateway's history. */
+  inspect(traceId: string): unknown;
   stop(): Promise<void>;
 }
 
 const quote = (word: string) => `'${word.replaceAll("'", "'\\''")}'`;
 
-export async function startGateway(): Promise<Gateway> {
+/** `edit` changes the configuration before the server reads it. */
+export async function startGateway(edit = (config: string) => config): Promise<Gateway> {
   const directory = mkdtempSync(join(tmpdir(), "zipthink-e2e-"));
   const config = join(directory, "config.yaml");
   // The example, plus a connection whose key is set and must never be shown.
@@ -33,7 +36,7 @@ export async function startGateway(): Promise<Gateway> {
     auth: {kind: api_key, env: ZIPTHINK_E2E_PLANTED}
     models: []
 `;
-  writeFileSync(config, example.replace("connections:\n", extra), { mode: 0o600 });
+  writeFileSync(config, edit(example.replace("connections:\n", extra)), { mode: 0o600 });
 
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
@@ -87,6 +90,10 @@ export async function startGateway(): Promise<Gateway> {
         const code = await waitFor(() => codes()[used]);
         used += 1;
         return code;
+      },
+      inspect(traceId) {
+        const args = ["inspect", traceId, "--config", config, "--json"];
+        return JSON.parse(execFileSync(binary, args, { env, encoding: "utf8" })) as unknown;
       },
       stop,
     };

@@ -2,8 +2,10 @@ import { AppShell } from "./app/AppShell";
 import { Page } from "./app/Page";
 import { Link, usePath } from "./app/router";
 import { SessionProvider, useSession } from "./app/SessionProvider";
+import { SessionList } from "./sessions/SessionList";
 import { ConnectionSetup } from "./setup/ConnectionSetup";
 import { LoginView } from "./setup/LoginView";
+import { TraceView } from "./traces/TraceView";
 
 export function App() {
   return (
@@ -53,6 +55,14 @@ function Root() {
 /** The signed-in views. The server answers the same first segments with the app. */
 function Routes() {
   const path = usePath().replace(/(.)\/$/, "$1");
+  const trace = /^\/traces\/([A-Za-z0-9._:-]{1,128})$/.exec(path)?.[1];
+  if (trace) {
+    return (
+      <Page key={path} title="Trace">
+        <TraceView id={trace} />
+      </Page>
+    );
+  }
   switch (path) {
     case "/":
     case "/setup":
@@ -64,9 +74,7 @@ function Routes() {
     case "/sessions":
       return (
         <Page key="sessions" title="Sessions">
-          <p>
-            This version has no session view yet. Use <code>zipthink inspect TRACE_ID</code>.
-          </p>
+          <SessionList />
         </Page>
       );
     case "/experiments":

@@ -1,0 +1,84 @@
+import { QueryStatus } from "../app/QueryStatus";
+import { useSession } from "../app/SessionProvider";
+import { useQuery } from "../app/query";
+import { Link, localPath, useSearch } from "../app/router";
+import { AttemptTimeline } from "./AttemptTimeline";
+import { Facts } from "./Facts";
+import {
+  CAPTURE,
+  costLines,
+  delivery,
+  millis,
+  reason,
+  ROUTE_REASONS,
+  SUCCESS,
+  time,
+  UNKNOWN,
+} from "./format";
+import type { Trace } from "./types";
+
+/** The list this trace was opened from. Only the sessions view is a target. */
+function returnTarget(search: string): string {
+  const target = localPath(new URLSearchParams(search).get("return") ?? "/sessions");
+  return /^\/sessions($|\?)/.test(target) ? target : "/sessions";
+}
+
+/** One run's metadata. It never asks for content. */
+export function TraceView({ id }: { id: string }) {
+  const { api } = useSession();
+  const path = `/zipthink/v1/traces/${encodeURIComponent(id)}`;
+  const result = useQuery<Trace>(path, (signal) => api.request(path, { signal }), {
+    fresh: true,
+  });
+  const back = returnTarget(useSearch());
+  const trace = result.data;
+  return (
+    <>
+      <p className="pages">
+        <Link href={back}>Back to sessions</Link>
+        <button type="button" onClick={result.reload}>
+          Reload
+        </button>
+      </p>
+      {result.error?.kind === "not_found" ? (
+        <p role="alert" className="notice error">
+          This project has no trace with this ID.
+        </p>
+      ) : (
+        // A failed reload is said even while the last answer stays up.
+        (!trace || result.error) && <QueryStatus error={result.error} retry={result.reload} />
+      )}
+      {trace && (
+        <>
+          <p className={`reason run ${trace.transport.delivery ?? "unrecorded"}`}>
+            {reason(trace.transport.reason_code)}
+          </p>
+          <Facts
+            items={[
+              ["Delivery", delivery(trace.transport.delivery)],
+              ["Task success", SUCCESS[trace.success]],
+              ["Model", trace.route?.model ?? UNKNOWN],
+              [
+                "Route reason",
+                trace.route ? (ROUTE_REASONS[trace.route.reason] ?? trace.route.reason) : UNKNOWN,
+              ],
+              ["Policy mode", trace.route?.policy_mode ?? UNKNOWN],
+              ["Policy revision", trace.route?.policy_revision ?? UNKNOWN],
+              ["Started", time(trace.created_at_unix_ms)],
+              ["First useful response", millis(trace.timing.first_content_ms)],
+              ["Total duration", millis(trace.timing.total_ms)],
+              ...costLines(trace.cost),
+              ["Trace", trace.trace_id],
+              ["Run", trace.run_id],
+              ["Task", trace.task_id],
+              ["Session", trace.session_id ?? "None"],
+              ["Request content", CAPTURE[trace.capture.request]],
+              ["Response content", CAPTURE[trace.capture.response]],
+            ]}
+          />
+          <AttemptTimeline attempts={trace.attempts} timeline={trace.timeline} />
+        </>
+      )}
+    </>
+  );
+}

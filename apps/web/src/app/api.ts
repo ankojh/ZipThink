@@ -3,11 +3,15 @@
 
 export type FailureKind = "offline" | "unauthenticated" | "denied" | "not_found" | "failed";
 
-/** A request that got no usable answer. It holds no response text. */
+/** A request that got no usable answer. It holds no response text, only the gateway's stable codes. */
 export class ApiError extends Error {
   constructor(
     readonly kind: FailureKind,
     readonly status = 0,
+    /** Such as `unsupported`. */
+    readonly code?: string,
+    /** The first rejected input, such as `storage` or `cursor`. */
+    readonly field?: string,
   ) {
     super(kind);
     this.name = "ApiError";
@@ -29,6 +33,22 @@ function failure(status: number): FailureKind {
   if (status === 403) return "denied";
   if (status === 404) return "not_found";
   return "failed";
+}
+
+/** A short lowercase identifier, so that nothing else can reach the screen. */
+const stable = (value: unknown) =>
+  typeof value === "string" && /^[a-z0-9_.-]{1,64}$/.test(value) ? value : undefined;
+
+/** The code and field of `{"error": SafeError}`. */
+async function refusal(response: Response): Promise<[string?, string?]> {
+  try {
+    const { error } = (await response.json()) as {
+      error?: { code?: unknown; fields?: { field?: unknown }[] };
+    };
+    return [stable(error?.code), stable(error?.fields?.[0]?.field)];
+  } catch {
+    return [];
+  }
 }
 
 export class ApiClient {
@@ -83,7 +103,8 @@ export class ApiClient {
           redirect: "error",
           signal: controller.signal,
         });
-        data = response.ok && response.status !== 204 ? await response.json() : undefined;
+        if (!response.ok) data = await refusal(response);
+        else data = response.status !== 204 ? await response.json() : undefined;
       } catch {
         stopIfCancelled();
         throw new ApiError("offline");
@@ -94,7 +115,8 @@ export class ApiClient {
           this.reset();
           this.onUnauthorized();
         }
-        throw new ApiError(failure(response.status), response.status);
+        const [code, field] = data as [string?, string?];
+        throw new ApiError(failure(response.status), response.status, code, field);
       }
       return data as T;
     } finally {

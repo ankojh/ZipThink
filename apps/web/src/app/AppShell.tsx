@@ -27,7 +27,11 @@ export function AppShell({ project, children }: { project: string; children: Rea
         <span className="brand">ZipThink</span>
         <nav aria-label="Main">
           {SECTIONS.map(([href, label]) => {
-            const current = path === href || path.startsWith(`${href}/`);
+            // A trace is reached from the sessions view.
+            const current =
+              path === href ||
+              path.startsWith(`${href}/`) ||
+              (href === "/sessions" && path.startsWith("/traces/"));
             return (
               <Link key={href} href={href} aria-current={current ? "page" : undefined}>
                 {label}
