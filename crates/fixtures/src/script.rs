@@ -114,6 +114,8 @@ pub struct DispatchRecord {
 pub struct RecordedRequest {
     pub method: String,
     pub path: String,
+    /// Names are lower case. Empty for an in-process dispatch.
+    pub headers: Vec<(String, Vec<u8>)>,
     pub body: Vec<u8>,
 }
 
@@ -166,7 +168,8 @@ impl Script {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Keeps request bodies in memory from now on. For tests; off by default.
+    /// Keeps requests, with their headers and bodies, in memory from now on.
+    /// For tests; off by default.
     pub fn record_requests(&self) {
         self.state().requests.get_or_insert_default();
     }
@@ -219,6 +222,18 @@ impl Script {
         path: &str,
         body: &[u8],
     ) -> Result<Exchange, ScriptError> {
+        self.dispatch_with_headers(clock, method, path, &[], body)
+    }
+
+    /// [`Script::dispatch`], also keeping `headers` if requests are recorded.
+    pub(crate) fn dispatch_with_headers(
+        self: &Arc<Self>,
+        clock: Arc<dyn Clock>,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &[u8])],
+        body: &[u8],
+    ) -> Result<Exchange, ScriptError> {
         let steps = &self.scenario.steps;
         let mut state = self.state();
         state.sends += 1;
@@ -226,6 +241,10 @@ impl Script {
             let request = RecordedRequest {
                 method: method.into(),
                 path: path.into(),
+                headers: headers
+                    .iter()
+                    .map(|(name, value)| ((*name).into(), value.to_vec()))
+                    .collect(),
                 body: body.to_vec(),
             };
             push(requests, request);

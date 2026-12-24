@@ -38,6 +38,10 @@ pub const EXAMPLE_CONFIG: &str = include_str!("../../../config/example.yaml");
 /// The provider name of the scripted mock.
 pub const MOCK_PROVIDER: &str = "mock";
 
+/// The data class of content nobody has classified, and the only one a
+/// connection accepts unless it lists others.
+pub const DEFAULT_DATA_CLASS: &str = "general";
+
 const DEFAULT_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8787);
 const MAX_CONNECTIONS: usize = 32;
 
@@ -93,7 +97,9 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    fn parse(text: &str) -> Option<Self> {
+    /// Reads `http` or `https`, a lower-case host and an optional port. Anything
+    /// else, including a path or user information, is refused.
+    pub fn parse(text: &str) -> Option<Self> {
         let (https, rest) = match text.split_once("://")? {
             ("https", rest) => (true, rest),
             ("http", rest) => (false, rest),
@@ -150,6 +156,34 @@ pub struct Connection {
     pub env: Option<String>,
     /// The model IDs this connection may be asked for.
     pub models: BTreeSet<Alias>,
+    /// The data classes this connection may receive. An omitted key means
+    /// [`DEFAULT_DATA_CLASS`] only; an empty list means none.
+    pub data_classes: BTreeSet<Alias>,
+    /// The `anthropic-version` to send when the caller gives none.
+    pub api_version: Option<String>,
+}
+
+impl Connection {
+    /// Whether the provider is known and takes this auth kind. A mock may take
+    /// a key, so that credential handling can be checked against it.
+    pub fn supports_auth(&self) -> bool {
+        match self.provider.as_str() {
+            MOCK_PROVIDER => self.auth != AuthKind::Unsupported,
+            "anthropic" => matches!(self.auth, AuthKind::ApiKey | AuthKind::Bearer),
+            _ => false,
+        }
+    }
+
+    /// Why the origin may not be used, if it may not. Plain HTTP is for a
+    /// mock on loopback only.
+    pub fn endpoint_problem(&self) -> Option<&'static str> {
+        let local_mock =
+            |url: &Endpoint| self.provider.as_str() == MOCK_PROVIDER && url.is_loopback();
+        self.base_url
+            .as_ref()
+            .filter(|url| !url.https && !local_mock(url))
+            .map(|_| "https_required")
+    }
 }
 
 /// A validated settings file.
@@ -269,6 +303,8 @@ fn known_path(path: &[Step]) -> String {
         "connections.auth.kind",
         "connections.auth.env",
         "connections.models",
+        "connections.data_classes",
+        "connections.api_version",
         "policy",
     ];
     if let [Step::Key(first), rest @ ..] = path
@@ -462,7 +498,15 @@ fn env_name(section: &Section, key: &str) -> Result<String, FieldError> {
 }
 
 fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
-    let keys = ["alias", "provider", "base_url", "auth", "models"];
+    let keys = [
+        "alias",
+        "provider",
+        "base_url",
+        "auth",
+        "models",
+        "data_classes",
+        "api_version",
+    ];
     let section = Section::new(path, node, &keys)?;
     let provider = section.alias("provider")?;
 
@@ -494,13 +538,24 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         None => None,
     };
 
-    let mut models = BTreeSet::new();
-    if let Some(node) = section.get("models") {
-        let field = section.field("models");
-        for (index, item) in list(node, &field, 256)?.iter().enumerate() {
-            models.insert(alias(item, &format!("{field}[{index}]"))?);
+    let models = aliases(&section, "models")?.unwrap_or_default();
+    let data_classes = aliases(&section, "data_classes")?
+        .unwrap_or_else(|| Alias::new(DEFAULT_DATA_CLASS).into_iter().collect());
+    let api_version = match section.get("api_version") {
+        Some(_) => {
+            let version = section.text("api_version")?;
+            let dated = version.len() == 10
+                && version.bytes().enumerate().all(|(i, b)| match i {
+                    4 | 7 => b == b'-',
+                    _ => b.is_ascii_digit(),
+                });
+            if !dated {
+                return Err(error(section.field("api_version"), "invalid_version"));
+            }
+            Some(version.into())
         }
-    }
+        None => None,
+    };
 
     Ok(Connection {
         alias: section.alias("alias")?,
@@ -509,5 +564,20 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         auth,
         env,
         models,
+        data_classes,
+        api_version,
     })
+}
+
+/// An optional list of names.
+fn aliases(section: &Section, key: &str) -> Result<Option<BTreeSet<Alias>>, FieldError> {
+    let Some(node) = section.get(key) else {
+        return Ok(None);
+    };
+    let field = section.field(key);
+    let items = list(node, &field, 256)?.iter().enumerate();
+    items
+        .map(|(index, item)| alias(item, &format!("{field}[{index}]")))
+        .collect::<Result<_, _>>()
+        .map(Some)
 }

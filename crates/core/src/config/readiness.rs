@@ -81,12 +81,7 @@ impl InstallationConfig {
     ) -> ConnectionReadiness {
         let provider = connection.provider.as_str();
         let mock = provider == MOCK_PROVIDER;
-        let supported = match provider {
-            MOCK_PROVIDER => connection.auth == AuthKind::None,
-            "anthropic" => matches!(connection.auth, AuthKind::ApiKey | AuthKind::Bearer),
-            _ => false,
-        };
-        let status = if !supported {
+        let status = if !connection.supports_auth() {
             CredentialStatus::Unsupported
         } else {
             match &connection.env {
@@ -97,12 +92,7 @@ impl InstallationConfig {
                 Some(_) => CredentialStatus::Missing,
             }
         };
-        // Plain HTTP is for a local mock only.
-        let endpoint_problem = connection
-            .base_url
-            .as_ref()
-            .filter(|url| !url.https && !(mock && url.is_loopback()))
-            .map(|_| "https_required");
+        let endpoint_problem = connection.endpoint_problem();
 
         let policy = self.effective_policy().policy();
         let policy_problem = if !policy.allowed_connections.contains(&connection.alias) {

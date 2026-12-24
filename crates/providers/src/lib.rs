@@ -1,0 +1,12 @@
+//! Approved provider destinations and the one place a request leaves ZipThink.
+//!
+//! [`Transport::send_once`] checks the destination, model, data class and policy,
+//! then reads the credential, then sends the native bytes at most once. It never
+//! retries, follows a redirect or uses a proxy.
+
+mod credentials;
+mod transport;
+
+pub use credentials::{Ask, ConnectionId, Destination, Refusal, SecretLookup, environment_lookup};
+pub use tokio_util::sync::CancellationToken;
+pub use transport::{SendRequest, Transport, UpstreamResponse};

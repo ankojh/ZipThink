@@ -119,7 +119,13 @@ async fn serve(
     };
     let body = body.to_bytes();
     let (method, path) = (parts.method.as_str(), parts.uri.path());
-    let mut exchange = match script.dispatch(clock, method, path, &body) {
+    let headers: Vec<_> = parts
+        .headers
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_bytes()))
+        .collect();
+    let dispatched = script.dispatch_with_headers(clock, method, path, &headers, &body);
+    let mut exchange = match dispatched {
         Ok(exchange) => exchange,
         Err(error) => {
             let body = serde_json::json!({
