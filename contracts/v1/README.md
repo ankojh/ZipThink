@@ -7,6 +7,8 @@ Each `*.schema.json` describes the JSON of one Rust type; `examples/` holds one 
 `score.schema.json` describes the scores of one stage of one trial (`ScoreV1`).
 `source.schema.json` describes ordered byte ranges of one revision of a source (`SourceMapping`). It is not a
 handle and grants no access.
+`brief.schema.json` describes an unverified input brief (`BriefV1`). The helper that writes its clauses can set no
+trust, role or verification: the schema has no such field.
 `report.schema.json` describes the economics report of one comparison job (`ReportV1`).
 `examples/messages-request.json` is a native body. ZipThink carries it byte for byte and has no schema for it.
 

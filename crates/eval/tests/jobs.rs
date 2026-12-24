@@ -6,9 +6,11 @@ use std::{fs, net::SocketAddr, path::Path, sync::Arc};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use zipthink_accounting::{Ledger, RateSheet};
+use zipthink_context::{ByteCount, Context, Grant, Profile, Route, plan};
 use zipthink_core::{
-    BoxFuture, IdempotencyKey, InstallationConfig, Limit, LimitScope, NativeEnvelope, PrincipalId,
-    ProjectId, Protocol, RunError, Scope, policy::Alias, policy::Usd, run::Operation,
+    BoxFuture, BriefV1, IdempotencyKey, InstallationConfig, Limit, LimitScope, NativeEnvelope,
+    PrincipalId, ProjectId, Protocol, RunError, RunId, Scope, TraceId, policy::Alias, policy::Usd,
+    run::Operation,
 };
 use zipthink_eval::{
     Case, Suite, freeze,
@@ -100,6 +102,7 @@ struct Harness {
     ledger: Ledger,
     clock: FakeClock,
     script: Arc<Script>,
+    yaml: String,
     config: InstallationConfig,
     suite: Suite,
     directory: TempDir,
@@ -132,6 +135,7 @@ async fn harness(cases: usize, steps: &[&str]) -> Harness {
     let yaml = EXAMPLE
         .replacen("provider: mock\n", &base, 1)
         .replacen("[mock-small]", "[mock-small, mock-small-2026-01-01]", 1)
+        .replacen("mode: observe", "mode: compare", 1)
         .replacen("max_spend_usd: \"0.00\"", "max_spend_usd: \"1\"", 1);
     let config = InstallationConfig::from_yaml(yaml.as_bytes()).unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -149,6 +153,7 @@ async fn harness(cases: usize, steps: &[&str]) -> Harness {
         ledger,
         clock,
         script,
+        yaml,
         config,
         suite,
         directory,
@@ -363,6 +368,7 @@ async fn test_d04_1() {
         cheap_model: Some("mock-small-2026-01-01".into()),
         effort: None,
         max_output_tokens: 4096,
+        helper: None,
     };
     let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/suites/core");
     let core = Suite::load(&core).unwrap();
@@ -490,6 +496,7 @@ async fn test_e03_3() {
         cheap_model: None,
         effort: None,
         max_output_tokens: 4096,
+        helper: None,
     };
     // A marker would be longer than what it replaces.
     let short = br#"{"model":"mock-small","max_tokens":16,"messages":[{"role":"user","content":[
@@ -527,4 +534,258 @@ async fn test_e03_3() {
         assert!(build[0].contains(kept), "{kept}");
     }
     assert!(build[0].len() < 2000, "{}", build[0].len());
+}
+
+/// Prose with nothing that protection keeps: no number, negation or condition.
+fn prose(subject: &str) -> String {
+    format!("The {subject} job builds the bundle and then uploads it to the staging bucket.\n")
+        .repeat(12)
+}
+
+const EXCEPTION: &str = "Never restart the worker during SENTINEL maintenance.\n";
+
+/// Two passages with a sentence between them that stays where it is.
+fn two_sources() -> String {
+    format!("{}{EXCEPTION}{}", prose("nightly"), prose("release"))
+}
+
+/// One case whose attachment is long enough for a helper.
+async fn long_harness(steps: &[&str]) -> Harness {
+    let mut h = harness(1, steps).await;
+    let directory = h.directory.path().join("suite");
+    let page = directory.join("shared/deploy-notes.txt");
+    let notes = fs::read_to_string(&page).unwrap();
+    fs::write(&page, format!("{notes}\n{}", two_sources())).unwrap();
+    fs::remove_file(directory.join("history.json")).unwrap();
+    h.suite = freeze(&directory).unwrap();
+    h.script.record_requests();
+    h
+}
+
+/// A message of the helper or the main model, with its text.
+fn said(model: &str, text: &str) -> String {
+    let body = json!({"type": "message", "role": "assistant", "model": model,
+        "content": [{"type": "text", "text": text}], "stop_reason": "end_turn",
+        "usage": {"input_tokens": 100, "output_tokens": 10}});
+    format!(
+        r#""response":{{"chunks":[{{"text":{}}}]}}"#,
+        json!(body.to_string())
+    )
+}
+
+fn index(body: &[u8], destinations: &[&str]) -> Context {
+    let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body.to_vec()).unwrap();
+    let grant = Grant {
+        destinations: destinations.iter().filter_map(|d| Alias::new(d)).collect(),
+        ..Grant::default()
+    };
+    let run = RunId::new("run_00000000000000000000000000000000").unwrap();
+    let trace = TraceId::new("trc_00000000000000000000000000000000").unwrap();
+    Context::index(&native, &run, &trace, &grant).unwrap()
+}
+
+fn two_documents() -> Vec<u8> {
+    let document = |title: &str, data: &str| {
+        json!({"type": "document", "title": title,
+            "source": {"type": "text", "media_type": "text/plain", "data": data}})
+    };
+    json!({"model": "mock-small", "max_tokens": 16, "messages": [{"role": "user", "content": [
+        document("a", &two_sources()),
+        {"type": "text", "text": "Why did the SENTINEL deploy fail?"}]}]})
+    .to_string()
+    .into_bytes()
+}
+
+fn helper_route(connection: &Alias) -> Route<'_> {
+    Route {
+        connection,
+        external: true,
+        local_only: false,
+    }
+}
+
+#[tokio::test]
+async fn test_e05_1() {
+    let body = two_documents();
+    let context = index(&body, &["mock"]);
+    let mock = Alias::new("mock").unwrap();
+    let offered = plan(&context, &helper_route(&mock)).unwrap();
+    assert!(!offered.payload().contains("SENTINEL"));
+    let reply = offered.scripted_reply();
+    for profile in [Profile::Labeled, Profile::Keywords] {
+        let candidate = offered.accept(&reply, profile, &ByteCount).unwrap();
+        let ids: Vec<&str> = candidate
+            .brief
+            .source_refs
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(ids, ["s1", "s2"]);
+        let sent = String::from_utf8(candidate.body.clone()).unwrap();
+        assert!(sent.contains("s1") && sent.contains("s2"), "{sent}");
+        assert!(sent.contains(EXCEPTION.trim_end()));
+        assert!(candidate.after < candidate.before);
+        let written = serde_json::to_vec(&candidate.brief).unwrap();
+        let read: BriefV1 = serde_json::from_slice(&written).unwrap();
+        assert_eq!(read, candidate.brief);
+        assert!(!format!("{candidate:?}{offered:?}").contains("bundle"));
+    }
+    assert_eq!(context.bytes(), body);
+}
+
+#[tokio::test]
+async fn test_e05_2() {
+    let mock = Alias::new("mock").unwrap();
+    let elsewhere = index(&two_documents(), &["elsewhere"]);
+    let refused = plan(&elsewhere, &helper_route(&mock)).unwrap_err();
+    assert_eq!(refused, "destination_denied");
+    let context = index(&two_documents(), &["mock"]);
+    let local = Route {
+        local_only: true,
+        ..helper_route(&mock)
+    };
+    assert_eq!(plan(&context, &local).unwrap_err(), "local_only");
+
+    let main = said("mock-small", "Done.");
+    let run = async |h: &Harness, jobs: &Jobs, cap: &str| {
+        let request = h.request(&["assisted"], 1, Some(cap));
+        let job = jobs.create(&scope(), &key(cap), request).await.unwrap();
+        within(jobs.run_job(job.job_id.clone())).await.unwrap();
+        jobs.status(&project(), job.job_id).await.unwrap()
+    };
+
+    // Too short, and a cap with room for the main call but not for both.
+    let short = harness(1, &[&main]).await;
+    let jobs = short.jobs_of(Variants::builtin());
+    let status = run(&short, &jobs, "1").await;
+    assert_eq!(
+        status.job.cells[0].reason.as_deref(),
+        Some("request_too_short")
+    );
+    assert_eq!(short.script.sends(), 1);
+
+    let tight = long_harness(&[&main]).await;
+    let jobs = tight.jobs_of(Variants::builtin());
+    let status = run(&tight, &jobs, "0.04").await;
+    let cell = &status.job.cells[0];
+    assert_eq!(cell.state, CellState::Completed, "{:?}", cell.reason);
+    assert_eq!(cell.reason.as_deref(), Some("helper_not_sent"));
+    assert_eq!((tight.script.sends(), cell.attempts.len()), (1, 1));
+
+    // The helper was removed after the job was made.
+    let mut gone = long_harness(&[&main]).await;
+    let request = gone.request(&["assisted"], 1, Some("1"));
+    let jobs = gone.jobs_of(Variants::builtin());
+    let job = jobs.create(&scope(), &key("a"), request.clone()).await;
+    let yaml = gone
+        .yaml
+        .replacen("compressor: mock-small", "compressor: none", 1);
+    gone.config = InstallationConfig::from_yaml(yaml.as_bytes()).unwrap();
+    let jobs = gone.jobs_of(Variants::builtin());
+    let refused = jobs.create(&scope(), &key("b"), request).await;
+    assert!(matches!(
+        refused,
+        Err(JobError::Invalid {
+            reason: "helper_not_configured",
+            ..
+        })
+    ));
+    let job = job.unwrap().job_id;
+    within(jobs.run_job(job.clone())).await.unwrap();
+    let status = jobs.status(&project(), job).await.unwrap();
+    let why = status.job.cells[0].reason.as_deref();
+    assert_eq!(why, Some("helper_not_configured"));
+    assert_eq!(gone.script.sends(), 1);
+
+    // The helper stalls. It keeps its attempt and charge; the original is sent.
+    let slow = long_harness(&[STALL, &main]).await;
+    let jobs = slow.jobs_of(Variants::builtin());
+    let request = slow.request(&["assisted"], 1, Some("1"));
+    let job = jobs.create(&scope(), &key("a"), request).await.unwrap();
+    let worker = tokio::spawn({
+        let (jobs, job) = (jobs.clone(), job.job_id.clone());
+        async move { jobs.run_job(job).await }
+    });
+    within(async {
+        while slow.script.sends() < 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    slow.clock.advance_to(16_000);
+    within(worker).await.unwrap().unwrap();
+    let status = jobs.status(&project(), job.job_id).await.unwrap();
+    let cell = &status.job.cells[0];
+    assert_eq!(cell.state, CellState::Unresolved);
+    assert_eq!((slow.script.sends(), cell.attempts.len()), (2, 2));
+    assert!(status.cost.unresolved.nanos() > 0 && status.cost.settled.nanos() > 0);
+    let requests = slow.script.requests();
+    assert!(String::from_utf8_lossy(&requests[1].body).contains("builds the bundle"));
+}
+
+#[tokio::test]
+async fn test_e05_3() {
+    let mock = Alias::new("mock").unwrap();
+    let context = index(&two_documents(), &["mock"]);
+    let offered = plan(&context, &helper_route(&mock)).unwrap();
+    let refused = |reply: Value| {
+        let reply = reply.to_string();
+        let tried = offered.accept(&reply, Profile::Labeled, &ByteCount);
+        tried.map(drop).unwrap_err()
+    };
+    let item = |text: &str, id: &str| json!({"text": text, "refs": [id]});
+    let both = [item("nightly builds", "s1"), item("release builds", "s2")];
+    let invented = [both[0].clone(), both[1].clone(), item("more", "s9")];
+    assert_eq!(refused(json!({"evidence": invented})), "unknown_source");
+    assert_eq!(refused(json!({"evidence": [&both[0]]})), "missing_source");
+    // Trust, role and verification are not the helper's to write.
+    for field in ["trust", "role", "verified"] {
+        let mut claimed = both[0].clone();
+        claimed[field] = json!("trusted");
+        let reply = json!({"evidence": [claimed, &both[1]]});
+        assert_eq!(refused(reply), "reply_malformed");
+    }
+    let long = "a long restatement of the source ".repeat(100);
+    let bigger = json!({"evidence": [item(&long, "s1"), item(&long, "s2")]});
+    assert_eq!(refused(bigger), "no_gain");
+
+    // Through a job: the comparison names the encoder and both snapshots.
+    let probe = long_harness(&[OK]).await;
+    let controls = Controls {
+        model: "mock-small".into(),
+        cheap_model: None,
+        effort: None,
+        max_output_tokens: 4096,
+        helper: None,
+    };
+    let original = original_request(&probe.suite.cases()[0].provider_input(), &controls);
+    let original = index(&original, &["mock"]);
+    let reply = plan(&original, &helper_route(&mock))
+        .unwrap()
+        .scripted_reply();
+    let helper = said("helper-snapshot", &reply);
+    let main = said("mock-small", "Done.");
+    let h = long_harness(&[&helper, &main]).await;
+    let jobs = h.jobs_of(Variants::builtin());
+    let request = h.request(&["assisted"], 1, Some("1"));
+    let job = jobs.create(&scope(), &key("a"), request).await.unwrap();
+    within(jobs.run_job(job.job_id.clone())).await.unwrap();
+    let status = jobs.status(&project(), job.job_id.clone()).await.unwrap();
+    let cell = &status.job.cells[0];
+    assert_eq!(cell.state, CellState::Completed);
+    assert_eq!((cell.reason.as_deref(), cell.attempts.len()), (None, 2));
+    let trial = &jobs.trials(&project(), job.job_id).await.unwrap()[0];
+    let frozen = trial.spec.helper.as_ref().unwrap();
+    assert_eq!(frozen.model.as_deref(), Some("mock-small"));
+    assert_eq!(frozen.encoder, "brief.1");
+    assert_eq!(status.helper.as_ref(), Some(frozen));
+    assert_eq!(trial.helper_snapshot.as_deref(), Some("helper-snapshot"));
+    assert_eq!(trial.observed_model.as_deref(), Some("mock-small"));
+    // 100 input and 10 output tokens twice, at 2 and 5 dollars a million.
+    assert_eq!(status.cost.settled.nanos(), 500_000);
+    let requests = h.script.requests();
+    let asked = String::from_utf8_lossy(&requests[0].body);
+    assert!(!asked.contains("SENTINEL") && !asked.contains("\"tools\""));
+    let sent = String::from_utf8_lossy(&requests[1].body);
+    assert!(sent.contains("[s1] Evidence:") && sent.contains(EXCEPTION.trim_end()));
 }

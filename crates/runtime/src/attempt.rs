@@ -374,8 +374,9 @@ impl Coordinator {
     }
 
     /// Makes one call, and repeats it only while that is demonstrably safe: the
-    /// request never left, or the provider answered 429. A repeat is an extra
-    /// call and waits out `Retry-After` within the deadline.
+    /// request never left, or the provider answered 429 to a call that is not a
+    /// helper's. A repeat is an extra call and waits out `Retry-After` within the
+    /// deadline.
     ///
     /// Any response, of any status, is an [`Attempt`] to read and finish. An
     /// error means no response: its attempt is already released, or kept as
@@ -396,7 +397,7 @@ impl Coordinator {
                 // A refusal reports no usage, so its hold stays.
                 superseded.finish(None).await?;
             }
-            let Some(delay) = retry_delay(budget, &outcome) else {
+            let Some(delay) = retry_delay(budget, call.kind, &outcome) else {
                 return outcome;
             };
             if let Ok(attempt) = &mut outcome {
@@ -636,9 +637,16 @@ fn ledger_error(error: LedgerError, budget: &RunBudget) -> RunError {
 }
 
 /// How long to wait before repeating, if repeating is safe and there is room.
-fn retry_delay(budget: &RunBudget, outcome: &Result<Attempt, RunError>) -> Option<Duration> {
+fn retry_delay(
+    budget: &RunBudget,
+    kind: Kind,
+    outcome: &Result<Attempt, RunError>,
+) -> Option<Duration> {
     let delay = match outcome {
-        Ok(attempt) if attempt.status() == 429 => retry_after(attempt.response.headers())?,
+        // A helper that was sent is not sent again.
+        Ok(attempt) if attempt.status() == 429 && kind.answers() => {
+            retry_after(attempt.response.headers())?
+        }
         Err(error)
             if error.safe().delivery == DeliveryState::NotSent
                 && error.safe().retry == RetryClass::Safe

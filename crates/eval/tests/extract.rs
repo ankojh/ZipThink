@@ -88,6 +88,7 @@ fn test_e04_3() {
             cheap_model: None,
             effort: None,
             max_output_tokens: 16,
+            helper: None,
         };
         let extract = variants.get("extract").unwrap();
         let (sent, why) = extract.arm(&doubtful, &controls).unwrap();
@@ -107,6 +108,7 @@ fn test_e04_3() {
         cheap_model: None,
         effort: None,
         max_output_tokens: 16,
+        helper: None,
     };
     let (sent, why) = extract.arm(&original, &controls).unwrap();
     assert_eq!(why, None);

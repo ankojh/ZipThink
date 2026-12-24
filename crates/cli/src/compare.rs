@@ -369,6 +369,10 @@ fn report(status: &JobStatus, trials: &[Trial], label: &str) -> bool {
         if let Some(trial) = trial {
             line["model"] = json!(show(&trial.spec.model));
             line["changed"] = json!(trial.differences);
+            if let Some(helper) = &trial.spec.helper {
+                line["helper"] = json!({"model": helper.model, "encoder": helper.encoder,
+                    "snapshot": trial.helper_snapshot});
+            }
             if trial.observed_cache.contradicts(cell.cache_stratum) {
                 line["cache_mismatch"] = json!(true);
             }

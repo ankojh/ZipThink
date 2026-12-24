@@ -20,13 +20,14 @@ use super::{
 };
 use crate::{
     schedule::{ORDER_VERSION, Slot},
-    variants::{BREVITY_VERSION, CacheSeen, Controls, Effort, Group, Trial, TrialSpec},
+    variants::{BREVITY_VERSION, CacheSeen, Controls, Effort, Group, HelperSpec, Trial, TrialSpec},
 };
 
-const SCHEMA: [&str; 3] = [
+const SCHEMA: [&str; 4] = [
     include_str!("../../../../migrations/0006_jobs.sql"),
     include_str!("../../../../migrations/0007_job_trials.sql"),
     include_str!("../../../../migrations/0008_scores.sql"),
+    include_str!("../../../../migrations/0010_job_helpers.sql"),
 ];
 
 type Write<'c, T> = BoxFuture<'c, Result<T, StoreError>>;
@@ -199,6 +200,16 @@ impl JobQueue {
         differences: Vec<String>,
     ) -> Result<(), StoreError> {
         self.write(move |c| Box::pin(record_trial(c, claim, group, spec, differences)))
+            .await
+    }
+
+    pub(super) async fn record_helped(
+        &self,
+        claim: Claim,
+        differences: Option<Vec<String>>,
+        snapshot: Option<String>,
+    ) -> Result<(), StoreError> {
+        self.write(move |c| Box::pin(record_helped(c, claim, differences, snapshot)))
             .await
     }
 
@@ -459,7 +470,8 @@ async fn insert(c: &mut SqliteConnection, job: NewJob, at: i64) -> Result<Insert
     let controls = &job.controls;
     sqlx::query(
         "INSERT INTO job_controls (job_id, model, cheap_model, effort, max_output_tokens, \
-         brevity_version, order_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+         brevity_version, order_version, helper_model, brief_version) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )
     .bind(job.id.as_str())
     .bind(&controls.model)
@@ -468,6 +480,8 @@ async fn insert(c: &mut SqliteConnection, job: NewJob, at: i64) -> Result<Insert
     .bind(i64::try_from(controls.max_output_tokens).map_err(|_| StoreError::Unavailable)?)
     .bind(BREVITY_VERSION)
     .bind(ORDER_VERSION)
+    .bind(controls.helper.as_ref().and_then(|h| h.model.as_deref()))
+    .bind(controls.helper.as_ref().map(|h| h.encoder.as_str()))
     .execute(&mut *c)
     .await
     .map_err(store_error)?;
@@ -496,7 +510,8 @@ async fn controls(
     job: JobId,
 ) -> Result<Controls, StoreError> {
     let row = sqlx::query(
-        "SELECT k.model, k.cheap_model, k.effort, k.max_output_tokens FROM job_controls k \
+        "SELECT k.model, k.cheap_model, k.effort, k.max_output_tokens, k.helper_model, \
+         k.brief_version FROM job_controls k \
          JOIN jobs j ON j.id = k.job_id WHERE j.id = ?1 AND j.project_id = ?2",
     )
     .bind(job.as_str())
@@ -513,6 +528,18 @@ async fn controls(
             .transpose()?,
         max_output_tokens: u64::try_from(get::<i64>(&row, "max_output_tokens")?)
             .map_err(|_| StoreError::Unavailable)?,
+        helper: helper(&row, "brief_version")?,
+    })
+}
+
+/// The frozen helper of a row, if its encoder column is set.
+fn helper(row: &SqliteRow, encoder: &str) -> Result<Option<HelperSpec>, StoreError> {
+    Ok(match get::<Option<String>>(row, encoder)? {
+        Some(encoder) => Some(HelperSpec {
+            model: get(row, "helper_model")?,
+            encoder,
+        }),
+        None => None,
     })
 }
 
@@ -526,8 +553,8 @@ async fn record_trial(
     let json = |list: &[String]| serde_json::to_string(list).map_err(|_| StoreError::Unavailable);
     sqlx::query(
         "INSERT OR REPLACE INTO job_trials (job_id, ordinal, variant_group, spec_digest, \
-         case_digest, model, tools, differences) \
-         SELECT job_id, ordinal, ?4, ?5, ?6, ?7, ?8, ?9 FROM job_cells \
+         case_digest, model, tools, differences, helper_model, helper_encoder) \
+         SELECT job_id, ordinal, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 FROM job_cells \
          WHERE job_id = ?1 AND ordinal = ?2 AND generation = ?3 AND state = 'leased'",
     )
     .bind(claim.job.as_str())
@@ -539,6 +566,37 @@ async fn record_trial(
     .bind(&spec.model)
     .bind(json(&spec.tools)?)
     .bind(json(&differences)?)
+    .bind(spec.helper.as_ref().and_then(|h| h.model.as_deref()))
+    .bind(spec.helper.as_ref().map(|h| h.encoder.as_str()))
+    .execute(c)
+    .await
+    .map_err(store_error)?;
+    Ok(())
+}
+
+/// What an arm's helper changed, recorded before the main call. `snapshot` is
+/// the model the helper's reply named.
+async fn record_helped(
+    c: &mut SqliteConnection,
+    claim: Claim,
+    differences: Option<Vec<String>>,
+    snapshot: Option<String>,
+) -> Result<(), StoreError> {
+    let differences = differences
+        .map(|list| serde_json::to_string(&list))
+        .transpose()
+        .map_err(|_| StoreError::Unavailable)?;
+    sqlx::query(
+        "UPDATE job_trials SET differences = COALESCE(?4, differences), \
+         helper_snapshot = COALESCE(?5, helper_snapshot) \
+         WHERE job_id = ?1 AND ordinal = ?2 AND EXISTS (SELECT 1 FROM job_cells \
+         WHERE job_id = ?1 AND ordinal = ?2 AND generation = ?3)",
+    )
+    .bind(claim.job.as_str())
+    .bind(claim.ordinal)
+    .bind(claim.generation)
+    .bind(differences)
+    .bind(snapshot)
     .execute(c)
     .await
     .map_err(store_error)?;
@@ -577,7 +635,8 @@ async fn trials(
             .map_err(store_error)?;
     let rows = sqlx::query(
         "SELECT t.ordinal, t.variant_group, t.spec_digest, t.case_digest, t.model, t.tools, \
-         t.differences, t.observed_model, t.observed_cache, t.stop, c.cache_stratum \
+         t.differences, t.observed_model, t.observed_cache, t.stop, c.cache_stratum, \
+         t.helper_model, t.helper_encoder, t.helper_snapshot \
          FROM job_trials t JOIN job_cells c ON c.job_id = t.job_id AND c.ordinal = t.ordinal \
          WHERE t.job_id = ?1 ORDER BY t.ordinal",
     )
@@ -607,7 +666,9 @@ async fn trials(
                 tools: list(&row, "tools")?,
                 max_output_tokens: controls.max_output_tokens,
                 price_revision: revision.clone(),
+                helper: helper(&row, "helper_encoder")?,
             },
+            helper_snapshot: get(&row, "helper_snapshot")?,
             differences: list(&row, "differences")?,
             observed_model: get(&row, "observed_model")?,
             observed_cache: match get::<String>(&row, "observed_cache")?.as_str() {

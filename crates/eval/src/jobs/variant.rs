@@ -2,13 +2,16 @@
 //! model only through what it is handed: a scripted [`ReplayContext`] offline,
 //! or a [`PaidCell`] that goes through the coordinator and the ledger.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use zipthink_accounting::{
     Evidence, Limits, Measurement, Query, RateSheet, Receipt, Reservation, Tool, Unbounded,
 };
 use zipthink_core::{
-    BoxFuture, Clock, ErrorCode, Measure, NativeEnvelope, RunError, Stage,
+    BoxFuture, Clock, DeliveryState, ErrorCode, Measure, NativeEnvelope, RunError, Stage,
     config::DEFAULT_DATA_CLASS,
     policy::{Alias, Usd},
 };
@@ -27,6 +30,30 @@ use crate::{
 };
 
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+
+/// Where an arm's helper call would go.
+#[derive(Debug, Clone)]
+pub struct HelperRoute<'a> {
+    pub connection: &'a Alias,
+    /// Where the content of this case may be sent.
+    pub destinations: BTreeSet<Alias>,
+}
+
+/// Turns a helper's reply, which is untrusted, into the body of the main call,
+/// or says why the original stays.
+pub type Accept = Box<dyn FnOnce(&str) -> Result<Vec<u8>, &'static str> + Send>;
+
+/// One helper call an arm asks for. The job makes it: one user message, a
+/// system prompt and a bounded reply, with no tools and no headers.
+pub struct HelperPlan {
+    pub system: &'static str,
+    /// Content of the case: never logged or stored.
+    pub user: String,
+    pub max_tokens: u64,
+    /// The reply of the scripted helper of an offline run.
+    pub scripted: String,
+    pub accept: Accept,
+}
 
 /// One arm of a comparison. Each cell is one call of one of the two `run`
 /// methods; neither may repeat a call that may have been sent.
@@ -56,6 +83,22 @@ pub trait Variant: Send + Sync {
         controls: &Controls,
     ) -> Result<(Vec<u8>, Option<&'static str>), RunError> {
         Ok((self.prepare(original, controls)?, None))
+    }
+
+    /// For an arm that calls a helper first, the version of its instruction,
+    /// encoder and checks. A job freezes it with the helper's model, and the
+    /// body of [`Variant::helper`] is what the arm sends.
+    fn encoder(&self) -> Option<&str> {
+        None
+    }
+
+    /// The call to make, or why none is to be made. It decides without I/O.
+    fn helper(
+        &self,
+        _original: &[u8],
+        _route: &HelperRoute<'_>,
+    ) -> Result<HelperPlan, &'static str> {
+        Err("unsupported_request")
     }
 
     /// The scripted responses of an offline trial.
@@ -121,7 +164,8 @@ pub(crate) fn variant_error(code: ErrorCode) -> RunError {
 pub struct Variants(BTreeMap<String, Arc<dyn Variant>>);
 
 impl Variants {
-    /// The matched baselines: `direct`, `brevity`, `cheap`, `cleanup` and `extract`.
+    /// The built-in arms: `direct`, `brevity`, `cheap`, `cleanup`, `extract`,
+    /// `assisted` and `keywords`.
     pub fn builtin() -> Self {
         let mut variants = Self::default();
         crate::variants::register(&mut variants);
@@ -147,6 +191,33 @@ fn model_of(body: &[u8]) -> Option<String> {
     let body: serde_json::Value = serde_json::from_slice(body).ok()?;
     let model = body.get("model")?.as_str()?;
     Alias::new(model).map(|model| model.as_str().to_owned())
+}
+
+/// A whole response whose attempt is settled.
+struct Reply {
+    status: u16,
+    answer: Response,
+    cache: Option<CacheSeen>,
+    body: Vec<u8>,
+}
+
+impl Reply {
+    fn ok(&self) -> bool {
+        (200..=299).contains(&self.status) && self.answer.is_message
+    }
+}
+
+/// The text of a message that holds nothing but text.
+fn text_of(body: &[u8]) -> Option<String> {
+    let body: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let blocks = body.get("content")?.as_array()?;
+    blocks
+        .iter()
+        .map(|block| {
+            (block.get("type")? == "text").then_some(())?;
+            block.get("text")?.as_str()
+        })
+        .collect()
 }
 
 /// One paid cell. Every send is bounded from the job's price sheet, held
@@ -185,8 +256,75 @@ impl PaidCell<'_> {
     }
 
     /// Sends once, reads the whole answer, records what it reported and settles
-    /// the attempt. Anything but a message is an error.
+    /// the attempt. Anything but a message is an error. What a
+    /// [`Kind::Compressor`] or [`Kind::Renderer`] call reports is not the
+    /// cell's answer, model or cache state.
     pub async fn call(&mut self, kind: Kind, native: &NativeEnvelope) -> Result<(), RunError> {
+        let reply = self.exchange(kind, native).await?;
+        if !matches!(kind, Kind::Compressor | Kind::Renderer) {
+            if let Some(cache) = reply.cache {
+                self.seen.cache = cache;
+            }
+            if reply.answer.is_message {
+                self.seen.model = model_of(&reply.body);
+                self.seen.stop = Some(match reply.answer.stop {
+                    Stop::Finished => "finished",
+                    Stop::Refusal => "refusal",
+                    Stop::Truncated => "truncated",
+                    Stop::Paused => "paused",
+                    Stop::Unknown => "unknown",
+                });
+            }
+            if reply.ok() {
+                self.answer = Some(reply.body);
+                return Ok(());
+            }
+        } else if reply.ok() {
+            return Ok(());
+        }
+        Err(variant_error(ErrorCode::UpstreamRejected))
+    }
+
+    /// The one helper call of a cell: its text and the model it named. It gets
+    /// half of the time that is left, so that the main call keeps the rest.
+    pub(super) async fn ask(
+        &mut self,
+        native: &NativeEnvelope,
+    ) -> Result<(String, Option<String>), &'static str> {
+        let limit = self.budget.remaining() / 2;
+        let now = self.clock.now().map_err(|_| "helper_not_sent")?;
+        let clock = self.clock;
+        let counted = self.helpers;
+        let reply = tokio::select! {
+            biased;
+            reply = self.exchange(Kind::Compressor, native) => Some(reply),
+            _ = clock.sleep_until(now.monotonic + limit) => None,
+        };
+        let Some(reply) = reply else {
+            // Dropped mid-call: the attempt stays, with its cost unknown.
+            let sent = !self.budget.unresolved().is_empty();
+            self.helpers = counted + i64::from(sent);
+            return Err("helper_timeout");
+        };
+        let reply = reply.map_err(|error| {
+            if error.safe().delivery == DeliveryState::NotSent {
+                return "helper_not_sent";
+            }
+            // It may have been sent even if no response came back.
+            self.helpers = counted + 1;
+            match error.safe().code {
+                ErrorCode::Deadline => "helper_timeout",
+                _ => "helper_failed",
+            }
+        })?;
+        if !reply.ok() || reply.answer.stop != Stop::Finished {
+            return Err("helper_failed");
+        }
+        let text = text_of(&reply.body).ok_or("reply_malformed")?;
+        Ok((text, model_of(&reply.body)))
+    }
+
+    async fn exchange(&mut self, kind: Kind, native: &NativeEnvelope) -> Result<Reply, RunError> {
         let mut attempt = self.send(kind, native, &HeaderMap::new()).await?;
         let body = match attempt.read_to_end(MAX_RESPONSE_BYTES).await {
             Ok(body) => body,
@@ -198,25 +336,11 @@ impl PaidCell<'_> {
         let status = attempt.status();
         let answer = Response::read(&body);
         let measured = answer.usage.as_deref().map(Measurement::anthropic_messages);
-        if let Some(Measure::Measured(read)) =
-            measured.as_ref().map(|m| m.usage().cache_read_tokens)
-        {
-            self.seen.cache = if read > 0 {
-                CacheSeen::Warm
-            } else {
-                CacheSeen::Cold
-            };
-        }
-        if answer.is_message {
-            self.seen.model = model_of(&body);
-            self.seen.stop = Some(match answer.stop {
-                Stop::Finished => "finished",
-                Stop::Refusal => "refusal",
-                Stop::Truncated => "truncated",
-                Stop::Paused => "paused",
-                Stop::Unknown => "unknown",
-            });
-        }
+        let cache = match measured.as_ref().map(|m| m.usage().cache_read_tokens) {
+            Some(Measure::Measured(read)) if read > 0 => Some(CacheSeen::Warm),
+            Some(Measure::Measured(_)) => Some(CacheSeen::Cold),
+            _ => None,
+        };
         let source_id = attempt.id().as_str().to_owned();
         let evidence = match &measured {
             Some(measured) => self.usage_evidence(source_id, native, measured),
@@ -229,14 +353,12 @@ impl PaidCell<'_> {
             }),
         };
         attempt.finish(evidence).await?;
-        if (200..=299).contains(&status) && answer.is_message {
-            if !matches!(kind, Kind::Compressor | Kind::Renderer) {
-                self.answer = Some(body);
-            }
-            Ok(())
-        } else {
-            Err(variant_error(ErrorCode::UpstreamRejected))
-        }
+        Ok(Reply {
+            status,
+            answer,
+            cache,
+            body,
+        })
     }
 
     fn usage_evidence(
@@ -299,7 +421,7 @@ impl PaidCell<'_> {
     }
 
     /// The dearest price of what the body itself asks for.
-    fn bound(&self, native: &NativeEnvelope) -> Result<Reservation, Unbounded> {
+    pub(super) fn bound(&self, native: &NativeEnvelope) -> Result<Reservation, Unbounded> {
         let facts = Request::read(native.bytes()).ok_or(Unbounded::Overflow)?;
         let limits = Limits {
             max_input_tokens: facts.max_input_tokens.ok_or(Unbounded::Tool(Tool::Other))?,

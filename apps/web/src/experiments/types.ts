@@ -17,6 +17,8 @@ export interface VariantInfo {
   model: string | null;
   /** Whether the current price sheet covers that model. */
   priced: boolean;
+  /** Why a paid job cannot use this arm's helper. */
+  unavailable?: string | null;
 }
 
 export interface Catalog {

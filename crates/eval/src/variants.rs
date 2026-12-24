@@ -5,6 +5,7 @@
 //! [`Group::Compression`] may change only what the model is told, and one of
 //! [`Group::ModelChange`] only which model is told it. The two are never pooled.
 
+pub mod brief;
 pub mod cleanup;
 pub mod extract;
 
@@ -12,7 +13,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use zipthink_context::{Context, Grant};
+use zipthink_context::{Context, Grant, Profile};
 use zipthink_core::{ErrorCode, NativeEnvelope, Protocol, RunError, RunId, TraceId};
 
 use crate::{
@@ -106,6 +107,17 @@ pub struct Controls {
     pub cheap_model: Option<String>,
     pub effort: Option<Effort>,
     pub max_output_tokens: u64,
+    /// Set for a job with an arm that calls a helper.
+    pub helper: Option<HelperSpec>,
+}
+
+/// Which helper an arm's brief comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelperSpec {
+    /// The model asked for. `None` in an offline job, whose helper is scripted.
+    pub model: Option<String>,
+    /// The version of the instruction, the encoder and its checks.
+    pub encoder: String,
 }
 
 /// The controlled properties of one trial. Arms with one digest were given the
@@ -122,6 +134,8 @@ pub struct TrialSpec {
     pub tools: Vec<String>,
     pub max_output_tokens: u64,
     pub price_revision: Option<String>,
+    /// Only for an arm that calls a helper.
+    pub helper: Option<HelperSpec>,
 }
 
 /// The tool names a case's history calls, in order.
@@ -295,6 +309,8 @@ pub struct Trial {
     pub differences: Vec<String>,
     /// The model the response named.
     pub observed_model: Option<String>,
+    /// The model the helper's reply named, apart from the main call's.
+    pub helper_snapshot: Option<String>,
     pub observed_cache: CacheSeen,
     /// Why the answer ended, such as `finished` or `truncated`.
     pub stop: Option<String>,
@@ -469,11 +485,15 @@ fn invalid() -> RunError {
 /// The index an arm edits by, under the default grant. `None` if the request
 /// cannot be indexed.
 fn index(original: &[u8]) -> Option<Context> {
+    index_under(original, &Grant::default())
+}
+
+fn index_under(original: &[u8], grant: &Grant) -> Option<Context> {
     // Nothing is stored or traced here, so the IDs only fill the index.
     let run = RunId::new("run_00000000000000000000000000000000").ok()?;
     let trace = TraceId::new("trc_00000000000000000000000000000000").ok()?;
     let native = NativeEnvelope::parse(Protocol::AnthropicMessages, original).ok()?;
-    Context::index(&native, &run, &trace, &Grant::default()).ok()
+    Context::index(&native, &run, &trace, grant).ok()
 }
 
 pub(crate) fn register(variants: &mut Variants) {
@@ -482,4 +502,6 @@ pub(crate) fn register(variants: &mut Variants) {
     variants.register(Arc::new(Cheap));
     variants.register(Arc::new(cleanup::Cleanup));
     variants.register(Arc::new(extract::Extract));
+    variants.register(Arc::new(brief::Brief(Profile::Labeled)));
+    variants.register(Arc::new(brief::Brief(Profile::Keywords)));
 }

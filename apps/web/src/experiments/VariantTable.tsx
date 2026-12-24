@@ -1,4 +1,5 @@
 import type { Mode, VariantInfo } from "./types";
+import { why } from "./words";
 
 /** Why a variant cannot be part of a job in this mode, if it cannot. */
 export function blocked(variant: VariantInfo, all: VariantInfo[], mode: Mode): string | undefined {
@@ -7,6 +8,7 @@ export function blocked(variant: VariantInfo, all: VariantInfo[], mode: Mode): s
   if (variant.group === "model_change" && (!variant.model || variant.model === main)) {
     return "No separate cheap model is configured";
   }
+  if (mode === "paid" && variant.unavailable) return why(variant.unavailable);
   if (mode === "paid" && !variant.priced) return "No current price for its model";
   return undefined;
 }

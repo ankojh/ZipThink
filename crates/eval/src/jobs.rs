@@ -26,9 +26,10 @@ use zipthink_core::{
     Admission, AttemptId, Clock, EndpointId, ErrorCode, Event, EventSink, Fingerprint,
     IdempotencyKey, JobId, Limit, LimitScope, NativeEnvelope, Operation, PolicyV1, ProjectId,
     Protocol, RunError, RunHeader, RunRequest, RunStore, Scope, SinkError, StoreError, TraceId,
-    policy::{Alias, Storage, Usd},
+    config::DEFAULT_DATA_CLASS,
+    policy::{Alias, Mode, Storage, Usd},
 };
-use zipthink_providers::Transport;
+use zipthink_providers::{Ask, Transport};
 use zipthink_runtime::{Coordinator, RunSpec};
 
 pub use queue::{Claim, JobQueue};
@@ -37,7 +38,7 @@ pub use review::{
     RubricCheck, TrialScore,
 };
 pub(crate) use variant::variant_error;
-pub use variant::{PaidCell, Variant, Variants};
+pub use variant::{Accept, HelperPlan, HelperRoute, PaidCell, Variant, Variants};
 
 use queue::{CellEnd, Inserted, NewJob};
 use review::{Judging, SeenAnswers};
@@ -49,7 +50,7 @@ use crate::{
     schedule::schedule,
     score::{Answer, JudgeSettings},
     variants::{
-        Controls, Effort, Group, MAX_OUTPUT_TOKENS, Models, NO_MODEL, Trial, TrialSpec,
+        Controls, Effort, Group, HelperSpec, MAX_OUTPUT_TOKENS, Models, NO_MODEL, Trial, TrialSpec,
         differences, original_request, tool_names,
     },
 };
@@ -220,6 +221,8 @@ pub struct JobStatus {
     /// The judge's part of `cost`; the rest is what the policies spent.
     pub judge: Cost,
     pub durable: bool,
+    /// The helper this job froze, for a job with an arm that calls one.
+    pub helper: Option<HelperSpec>,
 }
 
 /// One step of a job's history. It holds no content.
@@ -372,6 +375,19 @@ impl Jobs {
         (variant.group(), model, priced)
     }
 
+    /// Why a paid submission with this arm would be refused for its helper.
+    /// Always `None` for an arm that calls none, and without paid jobs.
+    pub fn unavailable(&self, variant: &dyn Variant) -> Option<&'static str> {
+        variant.encoder()?;
+        let paid = self.parts.paid.as_ref()?;
+        let at = self.parts.clock.now().ok()?;
+        match helper_model(paid) {
+            Err(reason) => Some(reason),
+            Ok(model) if !covered(paid, model, at.unix_ms) => Some("helper_unpriced"),
+            Ok(_) => None,
+        }
+    }
+
     /// The price sheet a paid submission must name, if paid jobs can run.
     pub fn price_revision(&self) -> Option<&str> {
         let paid = self.parts.paid.as_ref();
@@ -478,6 +494,17 @@ impl Jobs {
             cheap_model: self.models.cheap.clone(),
             effort: request.effort,
             max_output_tokens: MAX_OUTPUT_TOKENS,
+            helper: variants
+                .iter()
+                .find_map(|v| v.encoder())
+                .map(|encoder| HelperSpec {
+                    model: (request.mode == JobMode::Paid)
+                        .then_some(self.parts.paid.as_ref())
+                        .flatten()
+                        .and_then(|paid| helper_model(paid).ok())
+                        .map(str::to_owned),
+                    encoder: encoder.to_owned(),
+                }),
         };
         let cells = u32::try_from(suite.cases().len())
             .ok()
@@ -592,6 +619,13 @@ impl Jobs {
             if !covered(paid, model, now.unix_ms) {
                 return invalid("price_revision", "model_not_priced");
             }
+            match self.unavailable(variant.as_ref()) {
+                Some("helper_unpriced") => {
+                    return invalid("price_revision", "model_not_priced");
+                }
+                Some(reason) => return invalid("variants", reason),
+                None => {}
+            }
         }
         let mode = ReplayMode::PaidReadOnly {
             connection: paid.connection.clone(),
@@ -630,7 +664,12 @@ impl Jobs {
             (None, JobMode::Paid) => return Err(JobError::Store),
         };
         let judge = self.judge_cost(project, &record.job_id).await?;
+        let controls = self
+            .parts
+            .queue
+            .controls(project.clone(), record.job_id.clone());
         Ok(JobStatus {
+            helper: controls.await?.helper,
             judge,
             job: record,
             cost,
@@ -848,7 +887,7 @@ impl Jobs {
             }
         }?;
         let end = match end {
-            CellEnd::Completed(_) => CellEnd::Completed(note),
+            CellEnd::Completed(helped) => CellEnd::Completed(note.or(helped)),
             other => other,
         };
         Ok((end, judging))
@@ -893,6 +932,7 @@ impl Jobs {
             tools: tool_names(&input),
             max_output_tokens: controls.max_output_tokens,
             price_revision: claim.price_revision.clone(),
+            helper: variant.encoder().and(controls.helper.clone()),
         };
         let group = variant.group();
         let allowed = group.allows(&differences);
@@ -924,6 +964,13 @@ impl Jobs {
         let script = variant.script(case).ok_or("variant_unavailable")?;
         let mut replay = ReplayContext::new(case, ReplayMode::Offline(script), Arc::new(NoEvents))
             .map_err(|_| "case_denied")?;
+        // The scripted helper stands in for one: no model, and nothing sent.
+        let helped = variant.encoder().map(|_| scripted(variant, &request));
+        let (request, note, differences) = match helped {
+            Some(Ok((helped, differences))) => (helped, None, Some(differences)),
+            Some(Err(reason)) => (request, Some(reason), None),
+            None => (request, None, None),
+        };
         replay.set_request(request);
         let lease = self.lease_ms(JobMode::Offline);
         match self.parts.queue.record_sent(claim.clone(), lease).await {
@@ -931,6 +978,11 @@ impl Jobs {
             // Cancelled or taken over: send nothing.
             Err(StoreError::Conflict) => return Err("lease_lost"),
             Err(_) => return Err("store_unavailable"),
+        }
+        if differences.is_some() {
+            let queue = &self.parts.queue;
+            let recorded = queue.record_helped(claim.clone(), differences, None);
+            recorded.await.map_err(|_| "store_unavailable")?;
         }
         self.changed();
         let run = variant.run_offline(trial, &mut replay).await;
@@ -945,7 +997,7 @@ impl Jobs {
             }
             None => None,
         };
-        Ok((CellEnd::Completed(None), judging))
+        Ok((CellEnd::Completed(note), judging))
     }
 
     async fn paid_trial(
@@ -985,6 +1037,11 @@ impl Jobs {
             answer: None,
             helpers: 0,
         };
+        // Whatever stops the helper, the main call sends the original.
+        let note = match variant.encoder() {
+            Some(_) => self.helped(claim, variant, &mut cell).await.err(),
+            None => None,
+        };
         let run = variant.run_paid(trial, &mut cell).await;
         let answer = cell.answer.take();
         let judging = match answer.as_deref().and_then(Answer::from_message) {
@@ -1002,7 +1059,77 @@ impl Jobs {
         }
         run.map_err(|error| reason(&error))?;
         observed.map_err(|_| "store_unavailable")?;
-        Ok((CellEnd::Completed(None), judging))
+        Ok((CellEnd::Completed(note), judging))
+    }
+
+    /// The helper step of a cell: at most one call, decided before any send,
+    /// paid from the job's cap and only once the main call's cost is held. On
+    /// success the cell's request is the helper's brief.
+    async fn helped(
+        &self,
+        claim: &Claim,
+        variant: &dyn Variant,
+        cell: &mut PaidCell<'_>,
+    ) -> Result<(), &'static str> {
+        let paid = cell.deps;
+        let project = self.parts.project.clone();
+        let controls = self.parts.queue.controls(project, claim.job.clone()).await;
+        let controls = controls.map_err(|_| "store_unavailable")?;
+        let frozen = controls.helper.ok_or("helper_not_configured")?;
+        if variant.encoder() != Some(frozen.encoder.as_str()) {
+            return Err("encoder_changed");
+        }
+        // The installation may have withdrawn or replaced it since.
+        let model = helper_model(paid)?;
+        if frozen.model.as_deref() != Some(model) {
+            return Err("helper_not_configured");
+        }
+        let allowed = &cell.case.spec().allowed_connections;
+        let route = HelperRoute {
+            connection: &paid.connection,
+            destinations: paid
+                .policy
+                .allowed_connections
+                .iter()
+                .filter(|c| allowed.iter().any(|a| a == c.as_str()))
+                .cloned()
+                .collect(),
+        };
+        let original = cell.request.bytes().to_vec();
+        let plan = variant.helper(&original, &route)?;
+        let body = serde_json::json!({
+            "model": model,
+            "max_tokens": plan.max_tokens,
+            "stream": false,
+            "system": plan.system,
+            "messages": [{"role": "user", "content": plan.user}],
+        });
+        let native = native(body.to_string().into_bytes())?;
+        if cell.bound(&native).is_err() {
+            return Err("helper_unpriced");
+        }
+        let main = cell.bound(&cell.request);
+        if main.is_err() {
+            return Err("main_not_reserved");
+        }
+        let coordinator = &paid.coordinator;
+        let held = coordinator.hold_main(&cell.budget, &main).await;
+        held.map_err(|_| "main_not_reserved")?;
+
+        let (reply, snapshot) = cell.ask(&native).await?;
+        let queue = &self.parts.queue;
+        let stored = queue.record_helped(claim.clone(), None, snapshot);
+        stored.await.map_err(|_| "store_unavailable")?;
+        let sent = (plan.accept)(&reply)?;
+        let differences = differences(&original, &sent);
+        if !variant.group().allows(&differences) {
+            return Err("invariant_failed");
+        }
+        let sent = self::native(sent)?;
+        let stored = queue.record_helped(claim.clone(), Some(differences), None);
+        stored.await.map_err(|_| "store_unavailable")?;
+        cell.request = sent;
+        Ok(())
     }
 
     /// A run of the job's submitter, for a cell's attempts or captured answer.
@@ -1036,6 +1163,57 @@ impl Jobs {
             trace,
         })
     }
+}
+
+/// The policy's helper model, if it may be asked at the paid connection.
+fn helper_model(paid: &PaidDeps) -> Result<&str, &'static str> {
+    let model = &paid.policy.compressor_model;
+    let ask = Ask {
+        protocol: Protocol::AnthropicMessages,
+        model: Some(model.as_str()),
+        data_class: DEFAULT_DATA_CLASS,
+        origin: None,
+    };
+    if !model.is_model()
+        || paid
+            .transport
+            .destination()
+            .permit(ask, &paid.policy)
+            .is_err()
+    {
+        return Err("helper_not_configured");
+    }
+    // The coordinator gives an observing policy no extra call at all.
+    if paid.policy.mode == Mode::Observe {
+        return Err("policy_observes");
+    }
+    if paid.policy.max_extra_calls == 0 {
+        return Err("no_extra_calls");
+    }
+    Ok(model.as_str())
+}
+
+fn native(body: Vec<u8>) -> Result<NativeEnvelope, &'static str> {
+    NativeEnvelope::parse(Protocol::AnthropicMessages, body).map_err(|_| "request_unreadable")
+}
+
+/// An offline arm's request and what it changed.
+fn scripted(
+    variant: &dyn Variant,
+    request: &NativeEnvelope,
+) -> Result<(NativeEnvelope, Vec<String>), &'static str> {
+    let connection = Alias::new("scripted").ok_or("unsupported_request")?;
+    let route = HelperRoute {
+        connection: &connection,
+        destinations: [connection.clone()].into(),
+    };
+    let plan = variant.helper(request.bytes(), &route)?;
+    let sent = (plan.accept)(&plan.scripted)?;
+    let differences = differences(request.bytes(), &sent);
+    if !variant.group().allows(&differences) {
+        return Err("invariant_failed");
+    }
+    Ok((native(sent)?, differences))
 }
 
 /// Whether the sheet prices `model` at this time.

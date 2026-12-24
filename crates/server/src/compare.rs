@@ -121,7 +121,7 @@ async fn suites(
         .map(|v| {
             let (group, model, priced) = jobs.describe(v.as_ref());
             json!({"id": v.id(), "modes": v.modes(), "group": group, "model": model,
-                "priced": priced})
+                "priced": priced, "unavailable": jobs.unavailable(v.as_ref())})
         })
         .collect();
     Ok(Json(json!({
@@ -224,6 +224,10 @@ fn view(status: &JobStatus) -> Value {
         },
         "cells": cells,
     });
+    // Which helper the brief arms of this job use.
+    if let Some(helper) = &status.helper {
+        body["helper"] = json!({"model": helper.model, "encoder": helper.encoder});
+    }
     // Part of the cost above, shown apart from what the policies spent.
     if status.judge != Default::default() {
         body["judge_cost"] = json!({

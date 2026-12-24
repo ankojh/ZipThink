@@ -31,5 +31,6 @@ attempt.finish(evidence).await?;
   run. `RunBudget::unresolved` lists the attempts; the ledger settles them when
   evidence arrives.
 - A 429 that was retried has no usage, so its hold stays too.
+- A helper call that got a 429 is not retried: the original request is sent.
 
 On shutdown, call `Coordinator::drain` before closing the store.
