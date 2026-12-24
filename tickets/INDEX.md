@@ -4,6 +4,8 @@
 
 The order below satisfies every direct dependency. Use the wave number to find work that can run at the same time. A wave is the earliest possible start if each dependency takes one time unit. It is not a duration estimate. Use the actual prerequisites to start early. Research never blocks a release.
 
+Each ticket contains three assignments. For example, run `python3 tickets/brief.py C03.2` to print the second accounting assignment in C03. Complete all three assignments before treating a ticket as complete. See the [agent guide](AGENTS-GUIDE.md).
+
 ## Release 1 · Foundation
 
 | Ticket | Outcome | Requires | Wave |
@@ -44,7 +46,7 @@ The order below satisfies every direct dependency. Use the wave number to find w
 | [D04](03-evaluation/D04.md) | Implement matched baselines and trial controls | [D03](03-evaluation/D03.md) | 13 |
 | [D05](03-evaluation/D05.md) | Score quality and collect blind reviews | [D01](03-evaluation/D01.md), [D04](03-evaluation/D04.md) | 14 |
 | [D06](03-evaluation/D06.md) | Calculate task economics, latency and uncertainty | [D04](03-evaluation/D04.md), [D05](03-evaluation/D05.md), [C06](02-observe/C06.md) | 15 |
-| [H03](03-evaluation/H03.md) | Run comparisons and review results in the browser | [H01](02-observe/H01.md), [D06](03-evaluation/D06.md) | 16 |
+| [H03](03-evaluation/H03.md) | Run comparisons and review results in the browser | [H01](02-observe/H01.md), [D06](03-evaluation/D06.md), [H02](02-observe/H02.md) | 16 |
 
 ## Release 4 · Independent compression paths
 
@@ -89,7 +91,7 @@ The order below satisfies every direct dependency. Use the wave number to find w
 | [I03](06-integrations/I03.md) | Publish the embedded Rust interface | [G04](05-control/G04.md), [D06](03-evaluation/D06.md), [F07](04-compression/F07.md) | 23 |
 | [I04](06-integrations/I04.md) | Add a typed TypeScript client and web integration | [I01](06-integrations/I01.md), [I02](06-integrations/I02.md), [H07](05-control/H07.md) | 26 |
 | [I05](06-integrations/I05.md) | Provide a versioned Pip event bridge | [I03](06-integrations/I03.md), [C05](02-observe/C05.md) | 24 |
-| [I06](06-integrations/I06.md) | Test repeated agent handoffs against full prose | [I03](06-integrations/I03.md), [F07](04-compression/F07.md), [D06](03-evaluation/D06.md) | 24 |
+| [I06](06-integrations/I06.md) | Test repeated agent handoffs against full prose | [I03](06-integrations/I03.md), [F07](04-compression/F07.md), [D06](03-evaluation/D06.md), [H03](03-evaluation/H03.md) | 24 |
 | [I07](06-integrations/I07.md) | Certify the compatibility matrix and client examples | [I01](06-integrations/I01.md), [I02](06-integrations/I02.md), [I04](06-integrations/I04.md), [I05](06-integrations/I05.md), [I06](06-integrations/I06.md), [I08](06-integrations/I08.md) | 27 |
 
 ## Release 7 · Production and release

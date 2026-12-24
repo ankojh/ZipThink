@@ -10,7 +10,34 @@
       "A02"
     ],
     "wave": 1,
-    "file": "01-foundation/A01.md"
+    "file": "01-foundation/A01.md",
+    "assignments": [
+      {
+        "id": "A01.1",
+        "title": "Create the two Rust targets",
+        "requires": [],
+        "test": "test_a01_1",
+        "command": "cargo test --locked --workspace test_a01_1"
+      },
+      {
+        "id": "A01.2",
+        "title": "Build the web entry point",
+        "requires": [
+          "A01.1"
+        ],
+        "test": "test_a01_2",
+        "command": "npm --prefix apps/web test -- -t test_a01_2"
+      },
+      {
+        "id": "A01.3",
+        "title": "Make CI reproduce both builds",
+        "requires": [
+          "A01.2"
+        ],
+        "test": "test_a01_3",
+        "command": "cargo test --locked --workspace && npm --prefix apps/web run build"
+      }
+    ]
   },
   {
     "id": "A02",
@@ -28,7 +55,36 @@
       "C01"
     ],
     "wave": 2,
-    "file": "01-foundation/A02.md"
+    "file": "01-foundation/A02.md",
+    "assignments": [
+      {
+        "id": "A02.1",
+        "title": "Separate wire bytes from domain data",
+        "requires": [
+          "A01.3"
+        ],
+        "test": "test_a02_1",
+        "command": "cargo test --locked --workspace test_a02_1"
+      },
+      {
+        "id": "A02.2",
+        "title": "Specify outcomes and errors",
+        "requires": [
+          "A02.1"
+        ],
+        "test": "test_a02_2",
+        "command": "cargo test --locked --workspace test_a02_2"
+      },
+      {
+        "id": "A02.3",
+        "title": "Expose the minimum service interfaces",
+        "requires": [
+          "A02.2"
+        ],
+        "test": "test_a02_3",
+        "command": "cargo test --locked --workspace test_a02_3"
+      }
+    ]
   },
   {
     "id": "A03",
@@ -49,7 +105,36 @@
       "H05"
     ],
     "wave": 3,
-    "file": "01-foundation/A03.md"
+    "file": "01-foundation/A03.md",
+    "assignments": [
+      {
+        "id": "A03.1",
+        "title": "Parse policy files strictly",
+        "requires": [
+          "A02.3"
+        ],
+        "test": "test_a03_1",
+        "command": "cargo test --locked --workspace test_a03_1"
+      },
+      {
+        "id": "A03.2",
+        "title": "Apply restrictions in order",
+        "requires": [
+          "A03.1"
+        ],
+        "test": "test_a03_2",
+        "command": "cargo test --locked --workspace test_a03_2"
+      },
+      {
+        "id": "A03.3",
+        "title": "Publish an immutable revision",
+        "requires": [
+          "A03.2"
+        ],
+        "test": "test_a03_3",
+        "command": "cargo test --locked --workspace test_a03_3"
+      }
+    ]
   },
   {
     "id": "A04",
@@ -69,7 +154,36 @@
       "G02"
     ],
     "wave": 3,
-    "file": "01-foundation/A04.md"
+    "file": "01-foundation/A04.md",
+    "assignments": [
+      {
+        "id": "A04.1",
+        "title": "Represent exact capability combinations",
+        "requires": [
+          "A02.3"
+        ],
+        "test": "test_a04_1",
+        "command": "cargo test --locked --workspace test_a04_1"
+      },
+      {
+        "id": "A04.2",
+        "title": "Resolve mixed requests",
+        "requires": [
+          "A04.1"
+        ],
+        "test": "test_a04_2",
+        "command": "cargo test --locked --workspace test_a04_2"
+      },
+      {
+        "id": "A04.3",
+        "title": "Generate the public matrix",
+        "requires": [
+          "A04.2"
+        ],
+        "test": "test_a04_3",
+        "command": "cargo test --locked --workspace test_a04_3"
+      }
+    ]
   },
   {
     "id": "A05",
@@ -88,7 +202,36 @@
       "D01"
     ],
     "wave": 3,
-    "file": "01-foundation/A05.md"
+    "file": "01-foundation/A05.md",
+    "assignments": [
+      {
+        "id": "A05.1",
+        "title": "Define a script and deterministic clock",
+        "requires": [
+          "A02.3"
+        ],
+        "test": "test_a05_1",
+        "command": "cargo test --locked --workspace test_a05_1"
+      },
+      {
+        "id": "A05.2",
+        "title": "Implement the mock provider",
+        "requires": [
+          "A05.1"
+        ],
+        "test": "test_a05_2",
+        "command": "cargo test --locked --workspace test_a05_2"
+      },
+      {
+        "id": "A05.3",
+        "title": "Simulate partial responses and cancellation",
+        "requires": [
+          "A05.2"
+        ],
+        "test": "test_a05_3",
+        "command": "cargo test --locked --workspace test_a05_3"
+      }
+    ]
   },
   {
     "id": "A06",
@@ -106,7 +249,38 @@
       "H01"
     ],
     "wave": 4,
-    "file": "01-foundation/A06.md"
+    "file": "01-foundation/A06.md",
+    "assignments": [
+      {
+        "id": "A06.1",
+        "title": "Initialize a private project",
+        "requires": [
+          "A03.3",
+          "A04.3",
+          "A05.3"
+        ],
+        "test": "test_a06_1",
+        "command": "cargo test --locked --workspace test_a06_1"
+      },
+      {
+        "id": "A06.2",
+        "title": "Collect safe diagnostics",
+        "requires": [
+          "A06.1"
+        ],
+        "test": "test_a06_2",
+        "command": "cargo test --locked --workspace test_a06_2"
+      },
+      {
+        "id": "A06.3",
+        "title": "Connect CLI commands and exit codes",
+        "requires": [
+          "A06.2"
+        ],
+        "test": "test_a06_3",
+        "command": "cargo test --locked --workspace test_a06_3"
+      }
+    ]
   },
   {
     "id": "B01",
@@ -124,7 +298,36 @@
       "J01"
     ],
     "wave": 5,
-    "file": "02-observe/B01.md"
+    "file": "02-observe/B01.md",
+    "assignments": [
+      {
+        "id": "B01.1",
+        "title": "Construct the local listener",
+        "requires": [
+          "A06.3"
+        ],
+        "test": "test_b01_1",
+        "command": "cargo test --locked --workspace test_b01_1"
+      },
+      {
+        "id": "B01.2",
+        "title": "Exchange a local sign-in code",
+        "requires": [
+          "B01.1"
+        ],
+        "test": "test_b01_2",
+        "command": "cargo test --locked --workspace test_b01_2"
+      },
+      {
+        "id": "B01.3",
+        "title": "Separate browser and API access",
+        "requires": [
+          "B01.2"
+        ],
+        "test": "test_b01_3",
+        "command": "cargo test --locked --workspace test_b01_3"
+      }
+    ]
   },
   {
     "id": "B02",
@@ -141,7 +344,38 @@
       "B03"
     ],
     "wave": 4,
-    "file": "02-observe/B02.md"
+    "file": "02-observe/B02.md",
+    "assignments": [
+      {
+        "id": "B02.1",
+        "title": "Resolve an allowed destination",
+        "requires": [
+          "A03.3",
+          "A04.3",
+          "A05.3"
+        ],
+        "test": "test_b02_1",
+        "command": "cargo test --locked --workspace test_b02_1"
+      },
+      {
+        "id": "B02.2",
+        "title": "Build the outgoing request",
+        "requires": [
+          "B02.1"
+        ],
+        "test": "test_b02_2",
+        "command": "cargo test --locked --workspace test_b02_2"
+      },
+      {
+        "id": "B02.3",
+        "title": "Prove that one dispatch means one send",
+        "requires": [
+          "B02.2"
+        ],
+        "test": "test_b02_3",
+        "command": "cargo test --locked --workspace test_b02_3"
+      }
+    ]
   },
   {
     "id": "C01",
@@ -158,7 +392,37 @@
       "C04"
     ],
     "wave": 4,
-    "file": "02-observe/C01.md"
+    "file": "02-observe/C01.md",
+    "assignments": [
+      {
+        "id": "C01.1",
+        "title": "Define scoped storage keys",
+        "requires": [
+          "A02.3",
+          "A05.3"
+        ],
+        "test": "test_c01_1",
+        "command": "cargo test --locked --workspace test_c01_1"
+      },
+      {
+        "id": "C01.2",
+        "title": "Implement the store boundary",
+        "requires": [
+          "C01.1"
+        ],
+        "test": "test_c01_2",
+        "command": "cargo test --locked --workspace test_c01_2"
+      },
+      {
+        "id": "C01.3",
+        "title": "Recover interrupted work",
+        "requires": [
+          "C01.2"
+        ],
+        "test": "test_c01_3",
+        "command": "cargo test --locked --workspace test_c01_3"
+      }
+    ]
   },
   {
     "id": "C02",
@@ -178,7 +442,37 @@
       "I02"
     ],
     "wave": 4,
-    "file": "02-observe/C02.md"
+    "file": "02-observe/C02.md",
+    "assignments": [
+      {
+        "id": "C02.1",
+        "title": "Normalize provider measurements",
+        "requires": [
+          "A04.3",
+          "A05.3"
+        ],
+        "test": "test_c02_1",
+        "command": "cargo test --locked --workspace test_c02_1"
+      },
+      {
+        "id": "C02.2",
+        "title": "Resolve the effective tariff",
+        "requires": [
+          "C02.1"
+        ],
+        "test": "test_c02_2",
+        "command": "cargo test --locked --workspace test_c02_2"
+      },
+      {
+        "id": "C02.3",
+        "title": "Calculate the charge breakdown",
+        "requires": [
+          "C02.2"
+        ],
+        "test": "test_c02_3",
+        "command": "cargo test --locked --workspace test_c02_3"
+      }
+    ]
   },
   {
     "id": "C03",
@@ -197,7 +491,38 @@
       "J02"
     ],
     "wave": 5,
-    "file": "02-observe/C03.md"
+    "file": "02-observe/C03.md",
+    "assignments": [
+      {
+        "id": "C03.1",
+        "title": "Reserve across all limits atomically",
+        "requires": [
+          "C01.3",
+          "C02.3",
+          "A03.3"
+        ],
+        "test": "test_c03_1",
+        "command": "cargo test --locked --workspace test_c03_1"
+      },
+      {
+        "id": "C03.2",
+        "title": "Make settlement idempotent",
+        "requires": [
+          "C03.1"
+        ],
+        "test": "test_c03_2",
+        "command": "cargo test --locked --workspace test_c03_2"
+      },
+      {
+        "id": "C03.3",
+        "title": "Reconcile after failure",
+        "requires": [
+          "C03.2"
+        ],
+        "test": "test_c03_3",
+        "command": "cargo test --locked --workspace test_c03_3"
+      }
+    ]
   },
   {
     "id": "B03",
@@ -218,7 +543,37 @@
       "J02"
     ],
     "wave": 6,
-    "file": "02-observe/B03.md"
+    "file": "02-observe/B03.md",
+    "assignments": [
+      {
+        "id": "B03.1",
+        "title": "Define the shared attempt budget",
+        "requires": [
+          "B02.3",
+          "C03.3"
+        ],
+        "test": "test_b03_1",
+        "command": "cargo test --locked --workspace test_b03_1"
+      },
+      {
+        "id": "B03.2",
+        "title": "Drive an attempt through settlement",
+        "requires": [
+          "B03.1"
+        ],
+        "test": "test_b03_2",
+        "command": "cargo test --locked --workspace test_b03_2"
+      },
+      {
+        "id": "B03.3",
+        "title": "Control time and cancellation",
+        "requires": [
+          "B03.2"
+        ],
+        "test": "test_b03_3",
+        "command": "cargo test --locked --workspace test_b03_3"
+      }
+    ]
   },
   {
     "id": "C04",
@@ -237,7 +592,37 @@
       "J01"
     ],
     "wave": 5,
-    "file": "02-observe/C04.md"
+    "file": "02-observe/C04.md",
+    "assignments": [
+      {
+        "id": "C04.1",
+        "title": "Separate request data from durable metadata",
+        "requires": [
+          "C01.3",
+          "A03.3"
+        ],
+        "test": "test_c04_1",
+        "command": "cargo test --locked --workspace test_c04_1"
+      },
+      {
+        "id": "C04.2",
+        "title": "Authorize every content operation",
+        "requires": [
+          "C04.1"
+        ],
+        "test": "test_c04_2",
+        "command": "cargo test --locked --workspace test_c04_2"
+      },
+      {
+        "id": "C04.3",
+        "title": "Finish deletion after restart",
+        "requires": [
+          "C04.2"
+        ],
+        "test": "test_c04_3",
+        "command": "cargo test --locked --workspace test_c04_3"
+      }
+    ]
   },
   {
     "id": "B04",
@@ -256,7 +641,38 @@
       "F02"
     ],
     "wave": 7,
-    "file": "02-observe/B04.md"
+    "file": "02-observe/B04.md",
+    "assignments": [
+      {
+        "id": "B04.1",
+        "title": "Decode a side view of Messages",
+        "requires": [
+          "B01.3",
+          "B03.3",
+          "C04.3"
+        ],
+        "test": "test_b04_1",
+        "command": "cargo test --locked --workspace test_b04_1"
+      },
+      {
+        "id": "B04.2",
+        "title": "Mount the authenticated route",
+        "requires": [
+          "B04.1"
+        ],
+        "test": "test_b04_2",
+        "command": "cargo test --locked --workspace test_b04_2"
+      },
+      {
+        "id": "B04.3",
+        "title": "Finalize native responses",
+        "requires": [
+          "B04.2"
+        ],
+        "test": "test_b04_3",
+        "command": "cargo test --locked --workspace test_b04_3"
+      }
+    ]
   },
   {
     "id": "B05",
@@ -274,7 +690,36 @@
       "H07"
     ],
     "wave": 8,
-    "file": "02-observe/B05.md"
+    "file": "02-observe/B05.md",
+    "assignments": [
+      {
+        "id": "B05.1",
+        "title": "Parse a bounded copy of SSE",
+        "requires": [
+          "B04.3"
+        ],
+        "test": "test_b05_1",
+        "command": "cargo test --locked --workspace test_b05_1"
+      },
+      {
+        "id": "B05.2",
+        "title": "Forward original bytes immediately",
+        "requires": [
+          "B05.1"
+        ],
+        "test": "test_b05_2",
+        "command": "cargo test --locked --workspace test_b05_2"
+      },
+      {
+        "id": "B05.3",
+        "title": "Handle terminal conditions",
+        "requires": [
+          "B05.2"
+        ],
+        "test": "test_b05_3",
+        "command": "cargo test --locked --workspace test_b05_3"
+      }
+    ]
   },
   {
     "id": "B06",
@@ -296,7 +741,37 @@
       "I08"
     ],
     "wave": 9,
-    "file": "02-observe/B06.md"
+    "file": "02-observe/B06.md",
+    "assignments": [
+      {
+        "id": "B06.1",
+        "title": "Index native blocks and actions",
+        "requires": [
+          "B05.3",
+          "A04.3"
+        ],
+        "test": "test_b06_1",
+        "command": "cargo test --locked --workspace test_b06_1"
+      },
+      {
+        "id": "B06.2",
+        "title": "Process caller-supplied results",
+        "requires": [
+          "B06.1"
+        ],
+        "test": "test_b06_2",
+        "command": "cargo test --locked --workspace test_b06_2"
+      },
+      {
+        "id": "B06.3",
+        "title": "Enforce the opaque route",
+        "requires": [
+          "B06.2"
+        ],
+        "test": "test_b06_3",
+        "command": "cargo test --locked --workspace test_b06_3"
+      }
+    ]
   },
   {
     "id": "C05",
@@ -316,7 +791,37 @@
       "I05"
     ],
     "wave": 8,
-    "file": "02-observe/C05.md"
+    "file": "02-observe/C05.md",
+    "assignments": [
+      {
+        "id": "C05.1",
+        "title": "Build trace projections",
+        "requires": [
+          "B04.3",
+          "C04.3"
+        ],
+        "test": "test_c05_1",
+        "command": "cargo test --locked --workspace test_c05_1"
+      },
+      {
+        "id": "C05.2",
+        "title": "Implement paged control routes",
+        "requires": [
+          "C05.1"
+        ],
+        "test": "test_c05_2",
+        "command": "cargo test --locked --workspace test_c05_2"
+      },
+      {
+        "id": "C05.3",
+        "title": "Record outcomes and inspect them",
+        "requires": [
+          "C05.2"
+        ],
+        "test": "test_c05_3",
+        "command": "cargo test --locked --workspace test_c05_3"
+      }
+    ]
   },
   {
     "id": "H01",
@@ -333,7 +838,37 @@
       "H03"
     ],
     "wave": 6,
-    "file": "02-observe/H01.md"
+    "file": "02-observe/H01.md",
+    "assignments": [
+      {
+        "id": "H01.1",
+        "title": "Serve the app and public settings",
+        "requires": [
+          "B01.3",
+          "A06.3"
+        ],
+        "test": "test_h01_1",
+        "command": "cargo test --locked --workspace test_h01_1"
+      },
+      {
+        "id": "H01.2",
+        "title": "Implement the session boundary",
+        "requires": [
+          "H01.1"
+        ],
+        "test": "test_h01_2",
+        "command": "npm --prefix apps/web test -- -t test_h01_2"
+      },
+      {
+        "id": "H01.3",
+        "title": "Guide the first connection",
+        "requires": [
+          "H01.2"
+        ],
+        "test": "test_h01_3",
+        "command": "npm --prefix apps/web run test:e2e -- --grep test_h01_3"
+      }
+    ]
   },
   {
     "id": "H02",
@@ -347,10 +882,42 @@
       "B06"
     ],
     "unlocks": [
+      "H03",
       "H04"
     ],
     "wave": 10,
-    "file": "02-observe/H02.md"
+    "file": "02-observe/H02.md",
+    "assignments": [
+      {
+        "id": "H02.1",
+        "title": "Own filters and pagination",
+        "requires": [
+          "H01.3",
+          "C05.3",
+          "B06.3"
+        ],
+        "test": "test_h02_1",
+        "command": "npm --prefix apps/web test -- -t test_h02_1"
+      },
+      {
+        "id": "H02.2",
+        "title": "Render the task hierarchy",
+        "requires": [
+          "H02.1"
+        ],
+        "test": "test_h02_2",
+        "command": "npm --prefix apps/web test -- -t test_h02_2"
+      },
+      {
+        "id": "H02.3",
+        "title": "Show the attempt timeline",
+        "requires": [
+          "H02.2"
+        ],
+        "test": "test_h02_3",
+        "command": "npm --prefix apps/web run test:e2e -- --grep test_h02_3"
+      }
+    ]
   },
   {
     "id": "C06",
@@ -367,7 +934,37 @@
       "I08"
     ],
     "wave": 9,
-    "file": "02-observe/C06.md"
+    "file": "02-observe/C06.md",
+    "assignments": [
+      {
+        "id": "C06.1",
+        "title": "Model observation windows",
+        "requires": [
+          "C02.3",
+          "C05.3"
+        ],
+        "test": "test_c06_1",
+        "command": "cargo test --locked --workspace test_c06_1"
+      },
+      {
+        "id": "C06.2",
+        "title": "Import and correct observations",
+        "requires": [
+          "C06.1"
+        ],
+        "test": "test_c06_2",
+        "command": "cargo test --locked --workspace test_c06_2"
+      },
+      {
+        "id": "C06.3",
+        "title": "Join outcomes without converting units",
+        "requires": [
+          "C06.2"
+        ],
+        "test": "test_c06_3",
+        "command": "cargo test --locked --workspace test_c06_3"
+      }
+    ]
   },
   {
     "id": "D01",
@@ -386,7 +983,37 @@
       "F01"
     ],
     "wave": 10,
-    "file": "03-evaluation/D01.md"
+    "file": "03-evaluation/D01.md",
+    "assignments": [
+      {
+        "id": "D01.1",
+        "title": "Specify the suite format",
+        "requires": [
+          "A05.3",
+          "B06.3"
+        ],
+        "test": "test_d01_1",
+        "command": "cargo test --locked --workspace test_d01_1"
+      },
+      {
+        "id": "D01.2",
+        "title": "Build the permanent cases",
+        "requires": [
+          "D01.1"
+        ],
+        "test": "test_d01_2",
+        "command": "cargo test --locked --workspace test_d01_2"
+      },
+      {
+        "id": "D01.3",
+        "title": "Freeze and lint manifests",
+        "requires": [
+          "D01.2"
+        ],
+        "test": "test_d01_3",
+        "command": "cargo test --locked --workspace test_d01_3"
+      }
+    ]
   },
   {
     "id": "D02",
@@ -402,7 +1029,37 @@
       "D03"
     ],
     "wave": 11,
-    "file": "03-evaluation/D02.md"
+    "file": "03-evaluation/D02.md",
+    "assignments": [
+      {
+        "id": "D02.1",
+        "title": "Construct a closed replay context",
+        "requires": [
+          "D01.3",
+          "C03.3"
+        ],
+        "test": "test_d02_1",
+        "command": "cargo test --locked --workspace test_d02_1"
+      },
+      {
+        "id": "D02.2",
+        "title": "Match recorded tool steps",
+        "requires": [
+          "D02.1"
+        ],
+        "test": "test_d02_2",
+        "command": "cargo test --locked --workspace test_d02_2"
+      },
+      {
+        "id": "D02.3",
+        "title": "Prove isolation across runs",
+        "requires": [
+          "D02.2"
+        ],
+        "test": "test_d02_3",
+        "command": "cargo test --locked --workspace test_d02_3"
+      }
+    ]
   },
   {
     "id": "D03",
@@ -420,7 +1077,38 @@
       "J02"
     ],
     "wave": 12,
-    "file": "03-evaluation/D03.md"
+    "file": "03-evaluation/D03.md",
+    "assignments": [
+      {
+        "id": "D03.1",
+        "title": "Admit and materialize a job",
+        "requires": [
+          "D02.3",
+          "B03.3",
+          "C05.3"
+        ],
+        "test": "test_d03_1",
+        "command": "cargo test --locked --workspace test_d03_1"
+      },
+      {
+        "id": "D03.2",
+        "title": "Lease and settle cells",
+        "requires": [
+          "D03.1"
+        ],
+        "test": "test_d03_2",
+        "command": "cargo test --locked --workspace test_d03_2"
+      },
+      {
+        "id": "D03.3",
+        "title": "Expose progress and cancellation",
+        "requires": [
+          "D03.2"
+        ],
+        "test": "test_d03_3",
+        "command": "cargo test --locked --workspace test_d03_3"
+      }
+    ]
   },
   {
     "id": "D04",
@@ -439,7 +1127,36 @@
       "F02"
     ],
     "wave": 13,
-    "file": "03-evaluation/D04.md"
+    "file": "03-evaluation/D04.md",
+    "assignments": [
+      {
+        "id": "D04.1",
+        "title": "Freeze a comparison pair",
+        "requires": [
+          "D03.3"
+        ],
+        "test": "test_d04_1",
+        "command": "cargo test --locked --workspace test_d04_1"
+      },
+      {
+        "id": "D04.2",
+        "title": "Counterbalance trial order",
+        "requires": [
+          "D04.1"
+        ],
+        "test": "test_d04_2",
+        "command": "cargo test --locked --workspace test_d04_2"
+      },
+      {
+        "id": "D04.3",
+        "title": "Run the baseline CLI",
+        "requires": [
+          "D04.2"
+        ],
+        "test": "test_d04_3",
+        "command": "cargo test --locked --workspace test_d04_3"
+      }
+    ]
   },
   {
     "id": "D05",
@@ -458,7 +1175,37 @@
       "F06"
     ],
     "wave": 14,
-    "file": "03-evaluation/D05.md"
+    "file": "03-evaluation/D05.md",
+    "assignments": [
+      {
+        "id": "D05.1",
+        "title": "Score obligations by stage",
+        "requires": [
+          "D01.3",
+          "D04.3"
+        ],
+        "test": "test_d05_1",
+        "command": "cargo test --locked --workspace test_d05_1"
+      },
+      {
+        "id": "D05.2",
+        "title": "Collect blind independent reviews",
+        "requires": [
+          "D05.1"
+        ],
+        "test": "test_d05_2",
+        "command": "cargo test --locked --workspace test_d05_2"
+      },
+      {
+        "id": "D05.3",
+        "title": "Calibrate an optional judge",
+        "requires": [
+          "D05.2"
+        ],
+        "test": "test_d05_3",
+        "command": "cargo test --locked --workspace test_d05_3"
+      }
+    ]
   },
   {
     "id": "D06",
@@ -484,7 +1231,38 @@
       "R04"
     ],
     "wave": 15,
-    "file": "03-evaluation/D06.md"
+    "file": "03-evaluation/D06.md",
+    "assignments": [
+      {
+        "id": "D06.1",
+        "title": "Aggregate distinct task trials",
+        "requires": [
+          "D04.3",
+          "D05.3",
+          "C06.3"
+        ],
+        "test": "test_d06_1",
+        "command": "cargo test --locked --workspace test_d06_1"
+      },
+      {
+        "id": "D06.2",
+        "title": "Compute time and paired uncertainty",
+        "requires": [
+          "D06.1"
+        ],
+        "test": "test_d06_2",
+        "command": "cargo test --locked --workspace test_d06_2"
+      },
+      {
+        "id": "D06.3",
+        "title": "Publish a common report",
+        "requires": [
+          "D06.2"
+        ],
+        "test": "test_d06_3",
+        "command": "cargo test --locked --workspace test_d06_3"
+      }
+    ]
   },
   {
     "id": "H03",
@@ -494,14 +1272,47 @@
     "workstream": "H",
     "requires": [
       "H01",
-      "D06"
+      "D06",
+      "H02"
     ],
     "unlocks": [
       "H05",
-      "H06"
+      "H06",
+      "I06"
     ],
     "wave": 16,
-    "file": "03-evaluation/H03.md"
+    "file": "03-evaluation/H03.md",
+    "assignments": [
+      {
+        "id": "H03.1",
+        "title": "Build the comparison form",
+        "requires": [
+          "H01.3",
+          "D06.3",
+          "H02.3"
+        ],
+        "test": "test_h03_1",
+        "command": "npm --prefix apps/web test -- -t test_h03_1"
+      },
+      {
+        "id": "H03.2",
+        "title": "Follow a job across reconnects",
+        "requires": [
+          "H03.1"
+        ],
+        "test": "test_h03_2",
+        "command": "npm --prefix apps/web test -- -t test_h03_2"
+      },
+      {
+        "id": "H03.3",
+        "title": "Present results and blind review",
+        "requires": [
+          "H03.2"
+        ],
+        "test": "test_h03_3",
+        "command": "npm --prefix apps/web run test:e2e -- --grep test_h03_3"
+      }
+    ]
   },
   {
     "id": "E01",
@@ -519,7 +1330,38 @@
       "E03"
     ],
     "wave": 11,
-    "file": "04-compression/E01.md"
+    "file": "04-compression/E01.md",
+    "assignments": [
+      {
+        "id": "E01.1",
+        "title": "Index native text without flattening it",
+        "requires": [
+          "D01.3",
+          "B06.3",
+          "A03.3"
+        ],
+        "test": "test_e01_1",
+        "command": "cargo test --locked --workspace test_e01_1"
+      },
+      {
+        "id": "E01.2",
+        "title": "Classify sensitive spans",
+        "requires": [
+          "E01.1"
+        ],
+        "test": "test_e01_2",
+        "command": "cargo test --locked --workspace test_e01_2"
+      },
+      {
+        "id": "E01.3",
+        "title": "Derive safe edit candidates",
+        "requires": [
+          "E01.2"
+        ],
+        "test": "test_e01_3",
+        "command": "cargo test --locked --workspace test_e01_3"
+      }
+    ]
   },
   {
     "id": "E02",
@@ -537,7 +1379,37 @@
       "F07"
     ],
     "wave": 12,
-    "file": "04-compression/E02.md"
+    "file": "04-compression/E02.md",
+    "assignments": [
+      {
+        "id": "E02.1",
+        "title": "Issue scoped source handles",
+        "requires": [
+          "E01.3",
+          "C04.3"
+        ],
+        "test": "test_e02_1",
+        "command": "cargo test --locked --workspace test_e02_1"
+      },
+      {
+        "id": "E02.2",
+        "title": "Validate resolution before copying",
+        "requires": [
+          "E02.1"
+        ],
+        "test": "test_e02_2",
+        "command": "cargo test --locked --workspace test_e02_2"
+      },
+      {
+        "id": "E02.3",
+        "title": "Add retained and caller stores",
+        "requires": [
+          "E02.2"
+        ],
+        "test": "test_e02_3",
+        "command": "cargo test --locked --workspace test_e02_3"
+      }
+    ]
   },
   {
     "id": "E03",
@@ -555,7 +1427,38 @@
       "E06"
     ],
     "wave": 14,
-    "file": "04-compression/E03.md"
+    "file": "04-compression/E03.md",
+    "assignments": [
+      {
+        "id": "E03.1",
+        "title": "Find exact repeat groups",
+        "requires": [
+          "E01.3",
+          "E02.3",
+          "D04.3"
+        ],
+        "test": "test_e03_1",
+        "command": "cargo test --locked --workspace test_e03_1"
+      },
+      {
+        "id": "E03.2",
+        "title": "Emit an invertible change list",
+        "requires": [
+          "E03.1"
+        ],
+        "test": "test_e03_2",
+        "command": "cargo test --locked --workspace test_e03_2"
+      },
+      {
+        "id": "E03.3",
+        "title": "Reject negative savings",
+        "requires": [
+          "E03.2"
+        ],
+        "test": "test_e03_3",
+        "command": "cargo test --locked --workspace test_e03_3"
+      }
+    ]
   },
   {
     "id": "E04",
@@ -572,7 +1475,37 @@
       "E06"
     ],
     "wave": 14,
-    "file": "04-compression/E04.md"
+    "file": "04-compression/E04.md",
+    "assignments": [
+      {
+        "id": "E04.1",
+        "title": "Build a request-local index",
+        "requires": [
+          "E02.3",
+          "D04.3"
+        ],
+        "test": "test_e04_1",
+        "command": "cargo test --locked --workspace test_e04_1"
+      },
+      {
+        "id": "E04.2",
+        "title": "Select related evidence together",
+        "requires": [
+          "E04.1"
+        ],
+        "test": "test_e04_2",
+        "command": "cargo test --locked --workspace test_e04_2"
+      },
+      {
+        "id": "E04.3",
+        "title": "Restore source order and register the variant",
+        "requires": [
+          "E04.2"
+        ],
+        "test": "test_e04_3",
+        "command": "cargo test --locked --workspace test_e04_3"
+      }
+    ]
   },
   {
     "id": "E05",
@@ -589,7 +1522,38 @@
       "E06"
     ],
     "wave": 15,
-    "file": "04-compression/E05.md"
+    "file": "04-compression/E05.md",
+    "assignments": [
+      {
+        "id": "E05.1",
+        "title": "Define brief profiles",
+        "requires": [
+          "E03.3",
+          "E04.3",
+          "B03.3"
+        ],
+        "test": "test_e05_1",
+        "command": "cargo test --locked --workspace test_e05_1"
+      },
+      {
+        "id": "E05.2",
+        "title": "Call the approved compressor",
+        "requires": [
+          "E05.1"
+        ],
+        "test": "test_e05_2",
+        "command": "cargo test --locked --workspace test_e05_2"
+      },
+      {
+        "id": "E05.3",
+        "title": "Bind the brief back to its origin",
+        "requires": [
+          "E05.2"
+        ],
+        "test": "test_e05_3",
+        "command": "cargo test --locked --workspace test_e05_3"
+      }
+    ]
   },
   {
     "id": "E06",
@@ -607,7 +1571,39 @@
       "E07"
     ],
     "wave": 16,
-    "file": "04-compression/E06.md"
+    "file": "04-compression/E06.md",
+    "assignments": [
+      {
+        "id": "E06.1",
+        "title": "Check original invariants",
+        "requires": [
+          "E03.3",
+          "E04.3",
+          "E05.3",
+          "D05.3"
+        ],
+        "test": "test_e06_1",
+        "command": "cargo test --locked --workspace test_e06_1"
+      },
+      {
+        "id": "E06.2",
+        "title": "Validate evidence and restore a group",
+        "requires": [
+          "E06.1"
+        ],
+        "test": "test_e06_2",
+        "command": "cargo test --locked --workspace test_e06_2"
+      },
+      {
+        "id": "E06.3",
+        "title": "Revalidate the final envelope",
+        "requires": [
+          "E06.2"
+        ],
+        "test": "test_e06_3",
+        "command": "cargo test --locked --workspace test_e06_3"
+      }
+    ]
   },
   {
     "id": "E07",
@@ -626,7 +1622,37 @@
       "R04"
     ],
     "wave": 17,
-    "file": "04-compression/E07.md"
+    "file": "04-compression/E07.md",
+    "assignments": [
+      {
+        "id": "E07.1",
+        "title": "Decode a bounded evidence request",
+        "requires": [
+          "E06.3",
+          "B03.3"
+        ],
+        "test": "test_e07_1",
+        "command": "cargo test --locked --workspace test_e07_1"
+      },
+      {
+        "id": "E07.2",
+        "title": "Rebuild the request safely",
+        "requires": [
+          "E07.1"
+        ],
+        "test": "test_e07_2",
+        "command": "cargo test --locked --workspace test_e07_2"
+      },
+      {
+        "id": "E07.3",
+        "title": "Bound the second main call",
+        "requires": [
+          "E07.2"
+        ],
+        "test": "test_e07_3",
+        "command": "cargo test --locked --workspace test_e07_3"
+      }
+    ]
   },
   {
     "id": "E08",
@@ -643,7 +1669,38 @@
       "G01"
     ],
     "wave": 18,
-    "file": "04-compression/E08.md"
+    "file": "04-compression/E08.md",
+    "assignments": [
+      {
+        "id": "E08.1",
+        "title": "Compose the input transformation",
+        "requires": [
+          "E07.3",
+          "B05.3",
+          "D06.3"
+        ],
+        "test": "test_e08_1",
+        "command": "cargo test --locked --workspace test_e08_1"
+      },
+      {
+        "id": "E08.2",
+        "title": "Deliver the native result",
+        "requires": [
+          "E08.1"
+        ],
+        "test": "test_e08_2",
+        "command": "cargo test --locked --workspace test_e08_2"
+      },
+      {
+        "id": "E08.3",
+        "title": "Compare both input variants",
+        "requires": [
+          "E08.2"
+        ],
+        "test": "test_e08_3",
+        "command": "cargo test --locked --workspace test_e08_3"
+      }
+    ]
   },
   {
     "id": "F01",
@@ -660,7 +1717,38 @@
       "F02"
     ],
     "wave": 11,
-    "file": "04-compression/F01.md"
+    "file": "04-compression/F01.md",
+    "assignments": [
+      {
+        "id": "F01.1",
+        "title": "Specify the discriminated decision",
+        "requires": [
+          "D01.3",
+          "A04.3",
+          "B06.3"
+        ],
+        "test": "test_f01_1",
+        "command": "cargo test --locked --workspace test_f01_1"
+      },
+      {
+        "id": "F01.2",
+        "title": "Define task-specific obligations",
+        "requires": [
+          "F01.1"
+        ],
+        "test": "test_f01_2",
+        "command": "cargo test --locked --workspace test_f01_2"
+      },
+      {
+        "id": "F01.3",
+        "title": "Separate exact artifacts and client formats",
+        "requires": [
+          "F01.2"
+        ],
+        "test": "test_f01_3",
+        "command": "cargo test --locked --workspace test_f01_3"
+      }
+    ]
   },
   {
     "id": "F02",
@@ -677,7 +1765,38 @@
       "F03"
     ],
     "wave": 14,
-    "file": "04-compression/F02.md"
+    "file": "04-compression/F02.md",
+    "assignments": [
+      {
+        "id": "F02.1",
+        "title": "Build a versioned compact request",
+        "requires": [
+          "F01.3",
+          "B04.3",
+          "D04.3"
+        ],
+        "test": "test_f02_1",
+        "command": "cargo test --locked --workspace test_f02_1"
+      },
+      {
+        "id": "F02.2",
+        "title": "Classify the native terminal state",
+        "requires": [
+          "F02.1"
+        ],
+        "test": "test_f02_2",
+        "command": "cargo test --locked --workspace test_f02_2"
+      },
+      {
+        "id": "F02.3",
+        "title": "Register a compact baseline",
+        "requires": [
+          "F02.2"
+        ],
+        "test": "test_f02_3",
+        "command": "cargo test --locked --workspace test_f02_3"
+      }
+    ]
   },
   {
     "id": "F03",
@@ -694,7 +1813,37 @@
       "F05"
     ],
     "wave": 15,
-    "file": "04-compression/F03.md"
+    "file": "04-compression/F03.md",
+    "assignments": [
+      {
+        "id": "F03.1",
+        "title": "Implement ordered decision checks",
+        "requires": [
+          "F02.3",
+          "D05.3"
+        ],
+        "test": "test_f03_1",
+        "command": "cargo test --locked --workspace test_f03_1"
+      },
+      {
+        "id": "F03.2",
+        "title": "Verify citations and receipts",
+        "requires": [
+          "F03.1"
+        ],
+        "test": "test_f03_2",
+        "command": "cargo test --locked --workspace test_f03_2"
+      },
+      {
+        "id": "F03.3",
+        "title": "Run at most one repair",
+        "requires": [
+          "F03.2"
+        ],
+        "test": "test_f03_3",
+        "command": "cargo test --locked --workspace test_f03_3"
+      }
+    ]
   },
   {
     "id": "F04",
@@ -709,7 +1858,36 @@
       "F06"
     ],
     "wave": 16,
-    "file": "04-compression/F04.md"
+    "file": "04-compression/F04.md",
+    "assignments": [
+      {
+        "id": "F04.1",
+        "title": "Create an ordered render plan",
+        "requires": [
+          "F03.3"
+        ],
+        "test": "test_f04_1",
+        "command": "cargo test --locked --workspace test_f04_1"
+      },
+      {
+        "id": "F04.2",
+        "title": "Render human content without changing data",
+        "requires": [
+          "F04.1"
+        ],
+        "test": "test_f04_2",
+        "command": "cargo test --locked --workspace test_f04_2"
+      },
+      {
+        "id": "F04.3",
+        "title": "Prove completeness and determinism",
+        "requires": [
+          "F04.2"
+        ],
+        "test": "test_f04_3",
+        "command": "cargo test --locked --workspace test_f04_3"
+      }
+    ]
   },
   {
     "id": "F05",
@@ -725,7 +1903,37 @@
       "F06"
     ],
     "wave": 16,
-    "file": "04-compression/F05.md"
+    "file": "04-compression/F05.md",
+    "assignments": [
+      {
+        "id": "F05.1",
+        "title": "Project the allowed renderer input",
+        "requires": [
+          "F03.3",
+          "B03.3"
+        ],
+        "test": "test_f05_1",
+        "command": "cargo test --locked --workspace test_f05_1"
+      },
+      {
+        "id": "F05.2",
+        "title": "Invoke one bounded helper",
+        "requires": [
+          "F05.1"
+        ],
+        "test": "test_f05_2",
+        "command": "cargo test --locked --workspace test_f05_2"
+      },
+      {
+        "id": "F05.3",
+        "title": "Compare against the template",
+        "requires": [
+          "F05.2"
+        ],
+        "test": "test_f05_3",
+        "command": "cargo test --locked --workspace test_f05_3"
+      }
+    ]
   },
   {
     "id": "F06",
@@ -743,7 +1951,38 @@
       "R04"
     ],
     "wave": 17,
-    "file": "04-compression/F06.md"
+    "file": "04-compression/F06.md",
+    "assignments": [
+      {
+        "id": "F06.1",
+        "title": "Match candidate assertions to obligations",
+        "requires": [
+          "F04.3",
+          "F05.3",
+          "D05.3"
+        ],
+        "test": "test_f06_1",
+        "command": "cargo test --locked --workspace test_f06_1"
+      },
+      {
+        "id": "F06.2",
+        "title": "Check action status independently",
+        "requires": [
+          "F06.1"
+        ],
+        "test": "test_f06_2",
+        "command": "cargo test --locked --workspace test_f06_2"
+      },
+      {
+        "id": "F06.3",
+        "title": "Choose the safe delivered result",
+        "requires": [
+          "F06.2"
+        ],
+        "test": "test_f06_3",
+        "command": "cargo test --locked --workspace test_f06_3"
+      }
+    ]
   },
   {
     "id": "F07",
@@ -764,7 +2003,39 @@
       "I06"
     ],
     "wave": 18,
-    "file": "04-compression/F07.md"
+    "file": "04-compression/F07.md",
+    "assignments": [
+      {
+        "id": "F07.1",
+        "title": "Negotiate recipient and delivery",
+        "requires": [
+          "F06.3",
+          "E02.3",
+          "B05.3",
+          "D06.3"
+        ],
+        "test": "test_f07_1",
+        "command": "cargo test --locked --workspace test_f07_1"
+      },
+      {
+        "id": "F07.2",
+        "title": "Orchestrate the output path",
+        "requires": [
+          "F07.1"
+        ],
+        "test": "test_f07_2",
+        "command": "cargo test --locked --workspace test_f07_2"
+      },
+      {
+        "id": "F07.3",
+        "title": "Encode and register the result",
+        "requires": [
+          "F07.2"
+        ],
+        "test": "test_f07_3",
+        "command": "cargo test --locked --workspace test_f07_3"
+      }
+    ]
   },
   {
     "id": "G01",
@@ -782,7 +2053,39 @@
       "G02"
     ],
     "wave": 19,
-    "file": "05-control/G01.md"
+    "file": "05-control/G01.md",
+    "assignments": [
+      {
+        "id": "G01.1",
+        "title": "Measure serialized alternatives",
+        "requires": [
+          "C02.3",
+          "D06.3",
+          "E08.3",
+          "F07.3"
+        ],
+        "test": "test_g01_1",
+        "command": "cargo test --locked --workspace test_g01_1"
+      },
+      {
+        "id": "G01.2",
+        "title": "Model cache and retry scenarios",
+        "requires": [
+          "G01.1"
+        ],
+        "test": "test_g01_2",
+        "command": "cargo test --locked --workspace test_g01_2"
+      },
+      {
+        "id": "G01.3",
+        "title": "Return explainable estimates",
+        "requires": [
+          "G01.2"
+        ],
+        "test": "test_g01_3",
+        "command": "cargo test --locked --workspace test_g01_3"
+      }
+    ]
   },
   {
     "id": "G02",
@@ -799,7 +2102,38 @@
       "G03"
     ],
     "wave": 20,
-    "file": "05-control/G02.md"
+    "file": "05-control/G02.md",
+    "assignments": [
+      {
+        "id": "G02.1",
+        "title": "Construct an eligibility table",
+        "requires": [
+          "G01.3",
+          "A03.3",
+          "A04.3"
+        ],
+        "test": "test_g02_1",
+        "command": "cargo test --locked --workspace test_g02_1"
+      },
+      {
+        "id": "G02.2",
+        "title": "Rank eligible choices deterministically",
+        "requires": [
+          "G02.1"
+        ],
+        "test": "test_g02_2",
+        "command": "cargo test --locked --workspace test_g02_2"
+      },
+      {
+        "id": "G02.3",
+        "title": "Return the plan and explanation",
+        "requires": [
+          "G02.2"
+        ],
+        "test": "test_g02_3",
+        "command": "cargo test --locked --workspace test_g02_3"
+      }
+    ]
   },
   {
     "id": "G03",
@@ -820,7 +2154,38 @@
       "J02"
     ],
     "wave": 21,
-    "file": "05-control/G03.md"
+    "file": "05-control/G03.md",
+    "assignments": [
+      {
+        "id": "G03.1",
+        "title": "Implement explicit runtime transitions",
+        "requires": [
+          "G02.3",
+          "E07.3",
+          "F07.3"
+        ],
+        "test": "test_g03_1",
+        "command": "cargo test --locked --workspace test_g03_1"
+      },
+      {
+        "id": "G03.2",
+        "title": "Integrate bounded recovery and fallback",
+        "requires": [
+          "G03.1"
+        ],
+        "test": "test_g03_2",
+        "command": "cargo test --locked --workspace test_g03_2"
+      },
+      {
+        "id": "G03.3",
+        "title": "Finalize all exits",
+        "requires": [
+          "G03.2"
+        ],
+        "test": "test_g03_3",
+        "command": "cargo test --locked --workspace test_g03_3"
+      }
+    ]
   },
   {
     "id": "G04",
@@ -840,7 +2205,38 @@
       "J03"
     ],
     "wave": 22,
-    "file": "05-control/G04.md"
+    "file": "05-control/G04.md",
+    "assignments": [
+      {
+        "id": "G04.1",
+        "title": "Provide a side-effect-free preview",
+        "requires": [
+          "G03.3",
+          "B01.3",
+          "C05.3"
+        ],
+        "test": "test_g04_1",
+        "command": "cargo test --locked --workspace test_g04_1"
+      },
+      {
+        "id": "G04.2",
+        "title": "Validate overrides and audit bypass",
+        "requires": [
+          "G04.1"
+        ],
+        "test": "test_g04_2",
+        "command": "cargo test --locked --workspace test_g04_2"
+      },
+      {
+        "id": "G04.3",
+        "title": "Enforce the switch under load",
+        "requires": [
+          "G04.2"
+        ],
+        "test": "test_g04_3",
+        "command": "cargo test --locked --workspace test_g04_3"
+      }
+    ]
   },
   {
     "id": "H04",
@@ -857,7 +2253,37 @@
       "H07"
     ],
     "wave": 23,
-    "file": "05-control/H04.md"
+    "file": "05-control/H04.md",
+    "assignments": [
+      {
+        "id": "H04.1",
+        "title": "Project changes and content separately",
+        "requires": [
+          "H02.3",
+          "G04.3"
+        ],
+        "test": "test_h04_1",
+        "command": "cargo test --locked --workspace test_h04_1"
+      },
+      {
+        "id": "H04.2",
+        "title": "Build the four-stage inspector",
+        "requires": [
+          "H04.1"
+        ],
+        "test": "test_h04_2",
+        "command": "npm --prefix apps/web test -- -t test_h04_2"
+      },
+      {
+        "id": "H04.3",
+        "title": "Explain fallback and clear stale data",
+        "requires": [
+          "H04.2"
+        ],
+        "test": "test_h04_3",
+        "command": "npm --prefix apps/web run test:e2e -- --grep test_h04_3"
+      }
+    ]
   },
   {
     "id": "H05",
@@ -876,7 +2302,39 @@
       "J05"
     ],
     "wave": 23,
-    "file": "05-control/H05.md"
+    "file": "05-control/H05.md",
+    "assignments": [
+      {
+        "id": "H05.1",
+        "title": "Persist policy revisions",
+        "requires": [
+          "A03.3",
+          "G04.3",
+          "D06.3",
+          "H03.3"
+        ],
+        "test": "test_h05_1",
+        "command": "cargo test --locked --workspace test_h05_1"
+      },
+      {
+        "id": "H05.2",
+        "title": "Activate with a revision precondition",
+        "requires": [
+          "H05.1"
+        ],
+        "test": "test_h05_2",
+        "command": "cargo test --locked --workspace test_h05_2"
+      },
+      {
+        "id": "H05.3",
+        "title": "Rollback through the same validator",
+        "requires": [
+          "H05.2"
+        ],
+        "test": "test_h05_3",
+        "command": "cargo test --locked --workspace test_h05_3"
+      }
+    ]
   },
   {
     "id": "H06",
@@ -894,7 +2352,38 @@
       "J01"
     ],
     "wave": 24,
-    "file": "05-control/H06.md"
+    "file": "05-control/H06.md",
+    "assignments": [
+      {
+        "id": "H06.1",
+        "title": "Build the schema-driven editor",
+        "requires": [
+          "H04.3",
+          "H05.3",
+          "H03.3"
+        ],
+        "test": "test_h06_1",
+        "command": "npm --prefix apps/web test -- -t test_h06_1"
+      },
+      {
+        "id": "H06.2",
+        "title": "Implement revision actions",
+        "requires": [
+          "H06.1"
+        ],
+        "test": "test_h06_2",
+        "command": "npm --prefix apps/web test -- -t test_h06_2"
+      },
+      {
+        "id": "H06.3",
+        "title": "Control capture and deletion",
+        "requires": [
+          "H06.2"
+        ],
+        "test": "test_h06_3",
+        "command": "npm --prefix apps/web run test:e2e -- --grep test_h06_3"
+      }
+    ]
   },
   {
     "id": "H07",
@@ -912,7 +2401,38 @@
       "J04"
     ],
     "wave": 25,
-    "file": "05-control/H07.md"
+    "file": "05-control/H07.md",
+    "assignments": [
+      {
+        "id": "H07.1",
+        "title": "Separate drafts from previews",
+        "requires": [
+          "H04.3",
+          "H06.3",
+          "B05.3"
+        ],
+        "test": "test_h07_1",
+        "command": "npm --prefix apps/web test -- -t test_h07_1"
+      },
+      {
+        "id": "H07.2",
+        "title": "Submit once through the shared engine",
+        "requires": [
+          "H07.1"
+        ],
+        "test": "test_h07_2",
+        "command": "cargo test --locked --workspace test_h07_2"
+      },
+      {
+        "id": "H07.3",
+        "title": "Render answers and follow-up turns",
+        "requires": [
+          "H07.2"
+        ],
+        "test": "test_h07_3",
+        "command": "npm --prefix apps/web run test:e2e -- --grep test_h07_3"
+      }
+    ]
   },
   {
     "id": "I01",
@@ -930,7 +2450,38 @@
       "I07"
     ],
     "wave": 22,
-    "file": "06-integrations/I01.md"
+    "file": "06-integrations/I01.md",
+    "assignments": [
+      {
+        "id": "I01.1",
+        "title": "Preserve Chat Completions bodies",
+        "requires": [
+          "B06.3",
+          "C02.3",
+          "G03.3"
+        ],
+        "test": "test_i01_1",
+        "command": "cargo test --locked --workspace test_i01_1"
+      },
+      {
+        "id": "I01.2",
+        "title": "Assemble stream observations",
+        "requires": [
+          "I01.1"
+        ],
+        "test": "test_i01_2",
+        "command": "cargo test --locked --workspace test_i01_2"
+      },
+      {
+        "id": "I01.3",
+        "title": "Map usage and certify supported combinations",
+        "requires": [
+          "I01.2"
+        ],
+        "test": "test_i01_3",
+        "command": "cargo test --locked --workspace test_i01_3"
+      }
+    ]
   },
   {
     "id": "I02",
@@ -949,7 +2500,38 @@
       "J01"
     ],
     "wave": 22,
-    "file": "06-integrations/I02.md"
+    "file": "06-integrations/I02.md",
+    "assignments": [
+      {
+        "id": "I02.1",
+        "title": "Bind continuation state to its owner",
+        "requires": [
+          "B06.3",
+          "C02.3",
+          "G03.3"
+        ],
+        "test": "test_i02_1",
+        "command": "cargo test --locked --workspace test_i02_1"
+      },
+      {
+        "id": "I02.2",
+        "title": "Track native response items",
+        "requires": [
+          "I02.1"
+        ],
+        "test": "test_i02_2",
+        "command": "cargo test --locked --workspace test_i02_2"
+      },
+      {
+        "id": "I02.3",
+        "title": "Handle terminal status and billing",
+        "requires": [
+          "I02.2"
+        ],
+        "test": "test_i02_3",
+        "command": "cargo test --locked --workspace test_i02_3"
+      }
+    ]
   },
   {
     "id": "I08",
@@ -966,7 +2548,38 @@
       "I07"
     ],
     "wave": 22,
-    "file": "06-integrations/I08.md"
+    "file": "06-integrations/I08.md",
+    "assignments": [
+      {
+        "id": "I08.1",
+        "title": "Define one offline runtime profile",
+        "requires": [
+          "B06.3",
+          "C06.3",
+          "G03.3"
+        ],
+        "test": "test_i08_1",
+        "command": "cargo test --locked --workspace test_i08_1"
+      },
+      {
+        "id": "I08.2",
+        "title": "Enforce local-only dispatch",
+        "requires": [
+          "I08.1"
+        ],
+        "test": "test_i08_2",
+        "command": "cargo test --locked --workspace test_i08_2"
+      },
+      {
+        "id": "I08.3",
+        "title": "Run conformance and a real smoke check",
+        "requires": [
+          "I08.2"
+        ],
+        "test": "test_i08_3",
+        "command": "cargo test --locked --workspace test_i08_3"
+      }
+    ]
   },
   {
     "id": "I03",
@@ -985,7 +2598,38 @@
       "J06"
     ],
     "wave": 23,
-    "file": "06-integrations/I03.md"
+    "file": "06-integrations/I03.md",
+    "assignments": [
+      {
+        "id": "I03.1",
+        "title": "Create the transport-free SDK",
+        "requires": [
+          "G04.3",
+          "D06.3",
+          "F07.3"
+        ],
+        "test": "test_i03_1",
+        "command": "cargo test --locked --workspace test_i03_1"
+      },
+      {
+        "id": "I03.2",
+        "title": "Wrap shared runtime operations",
+        "requires": [
+          "I03.1"
+        ],
+        "test": "test_i03_2",
+        "command": "cargo test --locked --workspace test_i03_2"
+      },
+      {
+        "id": "I03.3",
+        "title": "Ship consumer examples",
+        "requires": [
+          "I03.2"
+        ],
+        "test": "test_i03_3",
+        "command": "cargo test --locked --workspace test_i03_3"
+      }
+    ]
   },
   {
     "id": "I04",
@@ -1003,7 +2647,38 @@
       "J06"
     ],
     "wave": 26,
-    "file": "06-integrations/I04.md"
+    "file": "06-integrations/I04.md",
+    "assignments": [
+      {
+        "id": "I04.1",
+        "title": "Generate control API types",
+        "requires": [
+          "I01.3",
+          "I02.3",
+          "H07.3"
+        ],
+        "test": "test_i04_1",
+        "command": "npm --prefix packages/client test -- -t test_i04_1"
+      },
+      {
+        "id": "I04.2",
+        "title": "Implement a typed fetch transport",
+        "requires": [
+          "I04.1"
+        ],
+        "test": "test_i04_2",
+        "command": "npm --prefix packages/client test -- -t test_i04_2"
+      },
+      {
+        "id": "I04.3",
+        "title": "Migrate the browser screens",
+        "requires": [
+          "I04.2"
+        ],
+        "test": "test_i04_3",
+        "command": "npm --prefix apps/web run test:e2e -- --grep test_i04_3"
+      }
+    ]
   },
   {
     "id": "I05",
@@ -1020,7 +2695,37 @@
       "J06"
     ],
     "wave": 24,
-    "file": "06-integrations/I05.md"
+    "file": "06-integrations/I05.md",
+    "assignments": [
+      {
+        "id": "I05.1",
+        "title": "Define the event export format",
+        "requires": [
+          "I03.3",
+          "C05.3"
+        ],
+        "test": "test_i05_1",
+        "command": "cargo test --locked --workspace test_i05_1"
+      },
+      {
+        "id": "I05.2",
+        "title": "Build a bounded local bridge",
+        "requires": [
+          "I05.1"
+        ],
+        "test": "test_i05_2",
+        "command": "cargo test --locked --workspace test_i05_2"
+      },
+      {
+        "id": "I05.3",
+        "title": "Verify the reference consumer",
+        "requires": [
+          "I05.2"
+        ],
+        "test": "test_i05_3",
+        "command": "cargo test --locked --workspace test_i05_3"
+      }
+    ]
   },
   {
     "id": "I06",
@@ -1031,14 +2736,47 @@
     "requires": [
       "I03",
       "F07",
-      "D06"
+      "D06",
+      "H03"
     ],
     "unlocks": [
       "I07",
       "R03"
     ],
     "wave": 24,
-    "file": "06-integrations/I06.md"
+    "file": "06-integrations/I06.md",
+    "assignments": [
+      {
+        "id": "I06.1",
+        "title": "Create matched transfer arms",
+        "requires": [
+          "I03.3",
+          "F07.3",
+          "D06.3",
+          "H03.3"
+        ],
+        "test": "test_i06_1",
+        "command": "cargo test --locked --workspace test_i06_1"
+      },
+      {
+        "id": "I06.2",
+        "title": "Record the first lost fact",
+        "requires": [
+          "I06.1"
+        ],
+        "test": "test_i06_2",
+        "command": "cargo test --locked --workspace test_i06_2"
+      },
+      {
+        "id": "I06.3",
+        "title": "Show the comparison by hop",
+        "requires": [
+          "I06.2"
+        ],
+        "test": "test_i06_3",
+        "command": "npm --prefix apps/web run test:e2e -- --grep test_i06_3"
+      }
+    ]
   },
   {
     "id": "I07",
@@ -1060,7 +2798,41 @@
       "R01"
     ],
     "wave": 27,
-    "file": "06-integrations/I07.md"
+    "file": "06-integrations/I07.md",
+    "assignments": [
+      {
+        "id": "I07.1",
+        "title": "Build a compatibility case registry",
+        "requires": [
+          "I01.3",
+          "I02.3",
+          "I04.3",
+          "I05.3",
+          "I06.3",
+          "I08.3"
+        ],
+        "test": "test_i07_1",
+        "command": "cargo test --locked --workspace test_i07_1"
+      },
+      {
+        "id": "I07.2",
+        "title": "Compare native and gateway runs",
+        "requires": [
+          "I07.1"
+        ],
+        "test": "test_i07_2",
+        "command": "cargo test --locked --workspace test_i07_2"
+      },
+      {
+        "id": "I07.3",
+        "title": "Publish evidence and downgrade stale rows",
+        "requires": [
+          "I07.2"
+        ],
+        "test": "test_i07_3",
+        "command": "cargo test --locked --workspace test_i07_3"
+      }
+    ]
   },
   {
     "id": "J01",
@@ -1080,7 +2852,39 @@
       "R03"
     ],
     "wave": 25,
-    "file": "07-release/J01.md"
+    "file": "07-release/J01.md",
+    "assignments": [
+      {
+        "id": "J01.1",
+        "title": "Require a verified remote identity",
+        "requires": [
+          "B01.3",
+          "C04.3",
+          "H06.3",
+          "I02.3"
+        ],
+        "test": "test_j01_1",
+        "command": "cargo test --locked --workspace test_j01_1"
+      },
+      {
+        "id": "J01.2",
+        "title": "Apply a project authorization matrix",
+        "requires": [
+          "J01.1"
+        ],
+        "test": "test_j01_2",
+        "command": "cargo test --locked --workspace test_j01_2"
+      },
+      {
+        "id": "J01.3",
+        "title": "Propagate revocation and rotation",
+        "requires": [
+          "J01.2"
+        ],
+        "test": "test_j01_3",
+        "command": "npm --prefix apps/web run test:e2e -- --grep test_j01_3"
+      }
+    ]
   },
   {
     "id": "J02",
@@ -1099,7 +2903,39 @@
       "J04"
     ],
     "wave": 22,
-    "file": "07-release/J02.md"
+    "file": "07-release/J02.md",
+    "assignments": [
+      {
+        "id": "J02.1",
+        "title": "Build fair admission",
+        "requires": [
+          "B03.3",
+          "C03.3",
+          "G03.3",
+          "D03.3"
+        ],
+        "test": "test_j02_1",
+        "command": "cargo test --locked --workspace test_j02_1"
+      },
+      {
+        "id": "J02.2",
+        "title": "Bound slow paths",
+        "requires": [
+          "J02.1"
+        ],
+        "test": "test_j02_2",
+        "command": "cargo test --locked --workspace test_j02_2"
+      },
+      {
+        "id": "J02.3",
+        "title": "Drain and restart under a fixed load",
+        "requires": [
+          "J02.2"
+        ],
+        "test": "test_j02_3",
+        "command": "cargo test --locked --workspace test_j02_3"
+      }
+    ]
   },
   {
     "id": "J03",
@@ -1116,7 +2952,38 @@
       "J05"
     ],
     "wave": 26,
-    "file": "07-release/J03.md"
+    "file": "07-release/J03.md",
+    "assignments": [
+      {
+        "id": "J03.1",
+        "title": "Instrument state changes once",
+        "requires": [
+          "J02.3",
+          "G04.3",
+          "J01.3"
+        ],
+        "test": "test_j03_1",
+        "command": "cargo test --locked --workspace test_j03_1"
+      },
+      {
+        "id": "J03.2",
+        "title": "Expose scoped operating views",
+        "requires": [
+          "J03.1"
+        ],
+        "test": "test_j03_2",
+        "command": "npm --prefix apps/web run test:e2e -- --grep test_j03_2"
+      },
+      {
+        "id": "J03.3",
+        "title": "Exercise incident playbooks",
+        "requires": [
+          "J03.2"
+        ],
+        "test": "test_j03_3",
+        "command": "cargo test --locked --workspace test_j03_3"
+      }
+    ]
   },
   {
     "id": "J04",
@@ -1134,7 +3001,39 @@
       "J05"
     ],
     "wave": 28,
-    "file": "07-release/J04.md"
+    "file": "07-release/J04.md",
+    "assignments": [
+      {
+        "id": "J04.1",
+        "title": "Create a deterministic fault harness",
+        "requires": [
+          "J01.3",
+          "J02.3",
+          "I07.3",
+          "H07.3"
+        ],
+        "test": "test_j04_1",
+        "command": "cargo test --locked --workspace test_j04_1"
+      },
+      {
+        "id": "J04.2",
+        "title": "Verify privacy during failures",
+        "requires": [
+          "J04.1"
+        ],
+        "test": "test_j04_2",
+        "command": "cargo test --locked --workspace test_j04_2"
+      },
+      {
+        "id": "J04.3",
+        "title": "Prove the restore sequence",
+        "requires": [
+          "J04.2"
+        ],
+        "test": "test_j04_3",
+        "command": "cargo test --locked --workspace test_j04_3"
+      }
+    ]
   },
   {
     "id": "J05",
@@ -1154,7 +3053,40 @@
       "R02"
     ],
     "wave": 29,
-    "file": "07-release/J05.md"
+    "file": "07-release/J05.md",
+    "assignments": [
+      {
+        "id": "J05.1",
+        "title": "Bind the study result to a deployment",
+        "requires": [
+          "D06.3",
+          "H05.3",
+          "I07.3",
+          "J03.3",
+          "J04.3"
+        ],
+        "test": "test_j05_1",
+        "command": "cargo test --locked --workspace test_j05_1"
+      },
+      {
+        "id": "J05.2",
+        "title": "Evaluate explicit thresholds",
+        "requires": [
+          "J05.1"
+        ],
+        "test": "test_j05_2",
+        "command": "cargo test --locked --workspace test_j05_2"
+      },
+      {
+        "id": "J05.3",
+        "title": "Integrate activation and automatic reversal",
+        "requires": [
+          "J05.2"
+        ],
+        "test": "test_j05_3",
+        "command": "npm --prefix apps/web run test:e2e -- --grep test_j05_3"
+      }
+    ]
   },
   {
     "id": "J06",
@@ -1170,7 +3102,39 @@
     ],
     "unlocks": [],
     "wave": 30,
-    "file": "07-release/J06.md"
+    "file": "07-release/J06.md",
+    "assignments": [
+      {
+        "id": "J06.1",
+        "title": "Assemble versioned local artifacts",
+        "requires": [
+          "J05.3",
+          "I03.3",
+          "I04.3",
+          "I05.3"
+        ],
+        "test": "test_j06_1",
+        "command": "python3 -m unittest discover -s tests/release -p \"test_j06_1.py\""
+      },
+      {
+        "id": "J06.2",
+        "title": "Test installation and upgrade",
+        "requires": [
+          "J06.1"
+        ],
+        "test": "test_j06_2",
+        "command": "python3 -m unittest discover -s tests/release -p \"test_j06_2.py\""
+      },
+      {
+        "id": "J06.3",
+        "title": "Prepare release evidence",
+        "requires": [
+          "J06.2"
+        ],
+        "test": "test_j06_3",
+        "command": "python3 -m unittest discover -s tests/release -p \"test_j06_3.py\""
+      }
+    ]
   },
   {
     "id": "R01",
@@ -1184,7 +3148,37 @@
     ],
     "unlocks": [],
     "wave": 28,
-    "file": "08-research/R01.md"
+    "file": "08-research/R01.md",
+    "assignments": [
+      {
+        "id": "R01.1",
+        "title": "Freeze the experiment grid",
+        "requires": [
+          "I07.3",
+          "D06.3"
+        ],
+        "test": "test_r01_1",
+        "command": "python3 -m unittest discover -s research/formats/tests -p \"test_r01_1.py\""
+      },
+      {
+        "id": "R01.2",
+        "title": "Isolate each transformation",
+        "requires": [
+          "R01.1"
+        ],
+        "test": "test_r01_2",
+        "command": "python3 -m unittest discover -s research/formats/tests -p \"test_r01_2.py\""
+      },
+      {
+        "id": "R01.3",
+        "title": "Publish a replayable comparison",
+        "requires": [
+          "R01.2"
+        ],
+        "test": "test_r01_3",
+        "command": "python3 -m unittest discover -s research/formats/tests -p \"test_r01_3.py\""
+      }
+    ]
   },
   {
     "id": "R02",
@@ -1197,7 +3191,36 @@
     ],
     "unlocks": [],
     "wave": 30,
-    "file": "08-research/R02.md"
+    "file": "08-research/R02.md",
+    "assignments": [
+      {
+        "id": "R02.1",
+        "title": "Prepare a consented training set",
+        "requires": [
+          "J05.3"
+        ],
+        "test": "test_r02_1",
+        "command": "python3 -m unittest discover -s research/routing/tests -p \"test_r02_1.py\""
+      },
+      {
+        "id": "R02.2",
+        "title": "Compare a simple predictor to the rules",
+        "requires": [
+          "R02.1"
+        ],
+        "test": "test_r02_2",
+        "command": "python3 -m unittest discover -s research/routing/tests -p \"test_r02_2.py\""
+      },
+      {
+        "id": "R02.3",
+        "title": "Report performance and drift",
+        "requires": [
+          "R02.2"
+        ],
+        "test": "test_r02_3",
+        "command": "python3 -m unittest discover -s research/routing/tests -p \"test_r02_3.py\""
+      }
+    ]
   },
   {
     "id": "R03",
@@ -1212,7 +3235,38 @@
     ],
     "unlocks": [],
     "wave": 26,
-    "file": "08-research/R03.md"
+    "file": "08-research/R03.md",
+    "assignments": [
+      {
+        "id": "R03.1",
+        "title": "Isolate the memory experiment",
+        "requires": [
+          "E07.3",
+          "I06.3",
+          "J01.3"
+        ],
+        "test": "test_r03_1",
+        "command": "python3 -m unittest discover -s research/memory/tests -p \"test_r03_1.py\""
+      },
+      {
+        "id": "R03.2",
+        "title": "Compare four memory strategies",
+        "requires": [
+          "R03.1"
+        ],
+        "test": "test_r03_2",
+        "command": "python3 -m unittest discover -s research/memory/tests -p \"test_r03_2.py\""
+      },
+      {
+        "id": "R03.3",
+        "title": "Measure loss and clean up",
+        "requires": [
+          "R03.2"
+        ],
+        "test": "test_r03_3",
+        "command": "python3 -m unittest discover -s research/memory/tests -p \"test_r03_3.py\""
+      }
+    ]
   },
   {
     "id": "R04",
@@ -1227,6 +3281,37 @@
     ],
     "unlocks": [],
     "wave": 18,
-    "file": "08-research/R04.md"
+    "file": "08-research/R04.md",
+    "assignments": [
+      {
+        "id": "R04.1",
+        "title": "Create controlled evidence gaps",
+        "requires": [
+          "F06.3",
+          "E07.3",
+          "D06.3"
+        ],
+        "test": "test_r04_1",
+        "command": "python3 -m unittest discover -s research/sufficiency/tests -p \"test_r04_1.py\""
+      },
+      {
+        "id": "R04.2",
+        "title": "Constrain the smaller checker",
+        "requires": [
+          "R04.1"
+        ],
+        "test": "test_r04_2",
+        "command": "python3 -m unittest discover -s research/sufficiency/tests -p \"test_r04_2.py\""
+      },
+      {
+        "id": "R04.3",
+        "title": "Evaluate the incremental benefit",
+        "requires": [
+          "R04.2"
+        ],
+        "test": "test_r04_3",
+        "command": "python3 -m unittest discover -s research/sufficiency/tests -p \"test_r04_3.py\""
+      }
+    ]
   }
 ]

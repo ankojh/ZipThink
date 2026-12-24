@@ -2,9 +2,21 @@
 
 ZipThink is a web app and a Rust gateway for AI applications. Its job is to reduce **total cost per successful task** while it preserves user instructions, evidence and output requirements. A lower token count alone does not qualify a policy for use.
 
-The repository had no commits, source files or build system at inspection. These files specify proposed work. No endpoint, model support, saving or release result is verified by this plan. All implementation paths are proposals relative to the repository root.
+The repository was empty before the first planning commit. These files specify proposed work. No endpoint, model support, saving or release result is verified by this plan. All implementation paths are proposals relative to the repository root.
 
-## Start here
+## Start with one Sonnet assignment
+
+The 68 tickets contain **204 ordered assignments**. Each assignment specifies the change, a named test and the expected result. Each ticket includes an interface example and final acceptance checks. Release work has 192 assignments. The other 12 cover optional studies.
+
+From the repository root, run this command with Python 3.9 or later.
+
+```sh
+python3 tickets/brief.py A01.1
+```
+
+Give the output to the coding agent. After the first test passes, use `A01.2` for the web build and `A01.3` for CI. Use the [agent guide](AGENTS-GUIDE.md) for the review process. The [brief tool](brief.py) only reads local planning files. It does not start a model or execute the proposed test commands.
+
+## Work by ticket
 
 1. Give [A01](01-foundation/A01.md) and the [agent guide](AGENTS-GUIDE.md) to the first coding agent.
 2. Complete [A02](01-foundation/A02.md). Then assign [A03](01-foundation/A03.md), [A04](01-foundation/A04.md) and [A05](01-foundation/A05.md) to separate agents if available.
