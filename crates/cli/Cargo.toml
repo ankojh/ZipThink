@@ -1,0 +1,17 @@
+[package]
+name = "zipthink-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "zipthink"
+path = "src/main.rs"
+
+[dependencies]
+zipthink-core = { path = "../core" }
+
+[dev-dependencies]
+serde_json = "=1.0.157"
+tempfile = "=3.27.0"

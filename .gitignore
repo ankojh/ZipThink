@@ -1,0 +1,29 @@
+# Build outputs and installed packages
+target/
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+/secrets/
+*.local
+*.local.*
+
+# Runtime files: databases, traces, logs
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+/traces/
+*.trace
+*.log
+/.zipthink/
