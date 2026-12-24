@@ -2992,6 +2992,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zipthink-context"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "zipthink-core",
+ "zipthink-providers",
+]
+
+[[package]]
 name = "zipthink-core"
 version = "0.1.0"
 dependencies = [
@@ -3048,6 +3057,7 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rustls",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-rustls",

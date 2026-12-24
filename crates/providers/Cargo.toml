@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 zipthink-core = { path = "../core" }
 bytes = "=1.12.2"
+serde = "=1.0.230"
 serde_json = { version = "=1.0.157", features = ["raw_value"] }
 # No default features: no system proxy, decompression, cookies or HTTP/2.
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
