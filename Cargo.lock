@@ -2998,6 +2998,7 @@ dependencies = [
  "serde_json",
  "zipthink-core",
  "zipthink-providers",
+ "zipthink-test-support",
 ]
 
 [[package]]
@@ -3127,6 +3128,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "zeroize",
+ "zipthink-context",
  "zipthink-core",
  "zipthink-test-support",
 ]

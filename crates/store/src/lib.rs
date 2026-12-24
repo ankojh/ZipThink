@@ -8,6 +8,7 @@ pub mod content;
 pub mod history;
 mod memory;
 mod redact;
+pub mod sources;
 pub mod sqlite;
 
 pub use content::{
@@ -19,6 +20,7 @@ pub use history::{
     TaskFilter, TaskSummary, TraceDetail, TraceFilter, TraceSummary,
 };
 pub use memory::MemoryStore;
+pub use sources::{SessionSources, check_content_key};
 pub use sqlite::{MIGRATOR, OpenError, SqliteStore, store_error};
 
 use zipthink_core::{Clock, Event, PageRequest, StoreError};

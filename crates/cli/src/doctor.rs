@@ -9,13 +9,16 @@ use std::{
     net::{SocketAddr, TcpListener},
     os::unix::fs::MetadataExt,
     path::Path,
+    sync::Arc,
 };
 
 use serde::Serialize;
 use zipthink_core::{
     InstallationConfig, builtin_registry,
     config::{ConnectionReadiness, CredentialStatus},
+    policy::Retention,
 };
+use zipthink_store::{KeyError, check_content_key};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -98,6 +101,25 @@ impl Report {
             Ok(_) => self.check(name, Status::Ok, "owner_only"),
             Err(_) => self.check(name, Status::Warning, "unreadable"),
         }
+    }
+
+    /// Whether originals may be kept past their run, which needs the content
+    /// key. Nothing is opened or created.
+    fn retention(&mut self, config: &InstallationConfig, env: &dyn Fn(&str) -> Option<OsString>) {
+        let (status, code) =
+            if config.effective_policy().policy().source_retention != Retention::Session {
+                (Status::Ok, "request_only")
+            } else if let Some(key_ref) = &config.capture_key_env {
+                let value = env(key_ref);
+                match check_content_key(&(Arc::new(move |_: &str| value.clone()) as _), key_ref) {
+                    Ok(()) => (Status::Ok, "session"),
+                    Err(KeyError::Missing) => (Status::Missing, "content_key_missing"),
+                    Err(_) => (Status::Failed, "content_key_malformed"),
+                }
+            } else {
+                (Status::Missing, "content_key_not_configured")
+            };
+        self.check("privacy.source_retention", status, code);
     }
 
     /// Binds and releases the listen address. Binding sends no packet.
@@ -187,6 +209,7 @@ pub fn doctor(path: &Path, env: &dyn Fn(&str) -> Option<OsString>) -> Report {
         report.permissions("config.directory_permissions", directory);
     }
     report.port(config.listen);
+    report.retention(&config, env);
 
     let registry = match builtin_registry() {
         Ok(registry) => registry,

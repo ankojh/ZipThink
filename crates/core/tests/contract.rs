@@ -191,6 +191,7 @@ fn test_a02_3() {
     round_trip::<RunOutcome>("run-outcome");
     round_trip::<SafeError>("error");
     round_trip::<Event>("event");
+    round_trip::<SourceMapping>("source");
     let native = contract("examples/messages-request.json");
     assert_eq!(first.native().bytes(), native);
     assert_eq!(first.native().view().blocks.len(), 4);

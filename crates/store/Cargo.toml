@@ -23,4 +23,6 @@ tokio = { version = "=1.55.0", features = ["macros", "rt", "sync"] }
 [dev-dependencies]
 tempfile = "=3.27.0"
 tokio = { version = "=1.55.0", features = ["rt-multi-thread"] }
+# Test only: the caller store is tested beside the session store.
+zipthink-context = { path = "../context" }
 zipthink-test-support = { path = "../test-support" }

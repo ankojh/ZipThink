@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde_json::{Map, Value};
+use zeroize::Zeroizing;
 
 /// Recorded with each item. Change it when the rules change.
 pub(crate) const RULE: &str = "zipthink.redact.1";
@@ -147,6 +148,14 @@ fn arguments(value: Value, secrets: &[String]) -> Value {
         }
         other => other,
     }
+}
+
+/// Whether any rule would remove something from `text`, read as plain text or,
+/// if it is JSON, as tool arguments.
+pub(crate) fn would_redact(text: &str, secrets: &[String]) -> bool {
+    let kept = Zeroizing::new(scrub(text.to_owned(), secrets));
+    let json = serde_json::from_str::<Value>(text);
+    *kept != text || json.is_ok_and(|value| arguments(value.clone(), secrets) != value)
 }
 
 fn scrub(mut text: String, secrets: &[String]) -> String {

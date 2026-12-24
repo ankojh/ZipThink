@@ -10,6 +10,8 @@
 //! database, which [`SqliteStore::backup`] does not copy, and then in one
 //! transaction that denies every read. Removing the bytes is separate work that
 //! [`ContentStore::cleanup`] does in batches and resumes after a restart.
+//! Sources retained for a session ([`crate::sources`]) are removed in that same
+//! transaction, and expire in the same cleanup.
 
 use std::{
     collections::HashSet,
@@ -30,7 +32,7 @@ use sqlx::{Row, SqliteConnection, sqlite::SqliteRow};
 use zeroize::Zeroizing;
 use zipthink_core::{
     BoxFuture, Clock, NativeEnvelope, PrincipalId, ProjectId, RunId, Scope, StoreError, TraceId,
-    policy::{PolicyV1, Storage},
+    policy::{PolicyV1, Retention, Storage},
     run::Operation,
 };
 
@@ -137,7 +139,7 @@ impl From<StoreError> for ContentError {
     }
 }
 
-fn database(error: sqlx::Error) -> ContentError {
+pub(crate) fn database(error: sqlx::Error) -> ContentError {
     store_error(error).into()
 }
 
@@ -253,6 +255,10 @@ pub async fn resolve(
     let store = Arc::new(store);
     let opened = async {
         let content = ContentStore::open(store.clone(), clock).await?;
+        // Turning retention off ends what was retained, for good.
+        if policy.source_retention != Retention::Session {
+            content.drop_retained().await?;
+        }
         match capture {
             None => Ok((content, false)),
             Some(capture) => Ok((content.with_capture(capture).await?, true)),
@@ -272,7 +278,7 @@ pub async fn resolve(
     }
 }
 
-fn cipher(keys: &KeyLookup, key_ref: &str) -> Result<XChaCha20Poly1305, ContentError> {
+pub(crate) fn cipher(keys: &KeyLookup, key_ref: &str) -> Result<XChaCha20Poly1305, ContentError> {
     let malformed = ContentError::Key(KeyError::Malformed);
     if !(1..=128).contains(&key_ref.len()) {
         return Err(malformed);
@@ -291,7 +297,7 @@ fn cipher(keys: &KeyLookup, key_ref: &str) -> Result<XChaCha20Poly1305, ContentE
 }
 
 /// Length-prefixed, so that parts cannot run into each other.
-fn bound(parts: &[&str]) -> Vec<u8> {
+pub(crate) fn bound(parts: &[&str]) -> Vec<u8> {
     let mut data = Vec::new();
     for part in parts {
         data.extend((part.len() as u64).to_be_bytes());
@@ -300,7 +306,7 @@ fn bound(parts: &[&str]) -> Vec<u8> {
     data
 }
 
-fn seal(
+pub(crate) fn seal(
     cipher: &XChaCha20Poly1305,
     text: &[u8],
     aad: &[u8],
@@ -314,7 +320,7 @@ fn seal(
     Ok((nonce, sealed))
 }
 
-fn unseal(
+pub(crate) fn unseal(
     cipher: &XChaCha20Poly1305,
     nonce: Vec<u8>,
     sealed: &[u8],
@@ -358,7 +364,7 @@ fn key_check(key_ref: &str) -> Vec<u8> {
 }
 
 /// Refuses a key that differs from the one the reference was first used with.
-async fn check_key(
+pub(crate) async fn check_key(
     connection: &mut SqliteConnection,
     cipher: &XChaCha20Poly1305,
     key_ref: &str,
@@ -386,12 +392,15 @@ async fn check_key(
     Ok(())
 }
 
-/// The revocation list: a header naming it, then `project run` per line.
-struct RevocationList {
+/// The revocation list: a header naming it, then per line `project run`, or
+/// the digest of one source handle.
+pub(crate) struct RevocationList {
     file: File,
     /// Where the last complete entry ends.
     end: u64,
-    revoked: HashSet<(ProjectId, RunId)>,
+    pub(crate) revoked: HashSet<(ProjectId, RunId)>,
+    /// Digests of single source handles.
+    pub(crate) revoked_sources: HashSet<String>,
 }
 
 impl RevocationList {
@@ -428,15 +437,28 @@ impl RevocationList {
         if expected.is_some_and(|expected| expected != id) {
             return Err(refused);
         }
-        let revoked = lines
-            .map(|line| {
-                let (project, run) = line.split_once(' ')?;
-                Some((ProjectId::new(project).ok()?, RunId::new(run).ok()?))
-            })
-            .collect::<Option<_>>()
-            .ok_or(refused)?;
+        let mut revoked = HashSet::new();
+        let mut revoked_sources = HashSet::new();
+        for line in lines {
+            match line.split_once(' ') {
+                Some((project, run)) => {
+                    let project = ProjectId::new(project).map_err(|_| refused)?;
+                    revoked.insert((project, RunId::new(run).map_err(|_| refused)?));
+                }
+                None if line.len() == 64 && line.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                    revoked_sources.insert(line.to_owned());
+                }
+                None => return Err(refused),
+            }
+        }
         let end = text.len() as u64;
-        Ok((Self { file, end, revoked }, id))
+        let list = Self {
+            file,
+            end,
+            revoked,
+            revoked_sources,
+        };
+        Ok((list, id))
     }
 
     /// Returns once the entry is on disk and reads are denied.
@@ -445,7 +467,21 @@ impl RevocationList {
         if self.revoked.contains(&key) {
             return Ok(());
         }
-        let line = format!("{project} {run}\n");
+        self.append(&format!("{project} {run}\n"))?;
+        self.revoked.insert(key);
+        Ok(())
+    }
+
+    /// As [`Self::add`], for one source handle's digest.
+    pub(crate) fn add_source(&mut self, digest: &str) -> Result<(), ContentError> {
+        if !self.revoked_sources.contains(digest) {
+            self.append(&format!("{digest}\n"))?;
+            self.revoked_sources.insert(digest.to_owned());
+        }
+        Ok(())
+    }
+
+    fn append(&mut self, line: &str) -> Result<(), ContentError> {
         // Drops what an earlier failed write, on a full disk, left behind.
         self.file
             .set_len(self.end)
@@ -454,7 +490,6 @@ impl RevocationList {
             .and_then(|()| self.file.sync_data())
             .map_err(|_| ContentError::Unavailable)?;
         self.end += line.len() as u64;
-        self.revoked.insert(key);
         Ok(())
     }
 }
@@ -475,6 +510,8 @@ async fn revoke(
         "INSERT OR IGNORE INTO content_purges (project_id, run_id, kind, ref, version) \
          SELECT project_id, run_id, kind, ref, version FROM content_derived \
          WHERE project_id = ?1 AND run_id = ?2",
+        // At once: `secure_delete` overwrites the bytes.
+        "DELETE FROM retained_sources WHERE project_id = ?1 AND run_id = ?2",
     ] {
         sqlx::query(sql)
             .bind(project)
@@ -489,14 +526,14 @@ async fn revoke(
 
 /// Captured content beside a [`SqliteStore`].
 pub struct ContentStore {
-    store: Arc<SqliteStore>,
-    clock: Arc<dyn Clock>,
-    list: Arc<Mutex<RevocationList>>,
+    pub(crate) store: Arc<SqliteStore>,
+    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) list: Arc<Mutex<RevocationList>>,
     capture: Option<CaptureSettings>,
     purgers: RwLock<Vec<Arc<dyn DerivedPurger>>>,
 }
 
-fn lock(list: &Mutex<RevocationList>) -> MutexGuard<'_, RevocationList> {
+pub(crate) fn lock(list: &Mutex<RevocationList>) -> MutexGuard<'_, RevocationList> {
     // A set and an append-only file stay usable after a panic.
     list.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -515,6 +552,7 @@ impl ContentStore {
             .map_err(database)?;
         let (list, id) = RevocationList::open(store.directory(), expected.as_deref())?;
         let revoked: Vec<_> = list.revoked.iter().cloned().collect();
+        let sources: Vec<_> = list.revoked_sources.iter().cloned().collect();
         let at = now(&*clock)?;
         store
             .write(move |c| {
@@ -526,6 +564,13 @@ impl ContentStore {
                         .map_err(database)?;
                     for (project, run) in revoked {
                         revoke(c, project.as_str(), run.as_str(), at).await?;
+                    }
+                    for digest in sources {
+                        sqlx::query("DELETE FROM retained_sources WHERE handle_digest = ?1")
+                            .bind(digest)
+                            .execute(&mut *c)
+                            .await
+                            .map_err(database)?;
                     }
                     Ok::<_, ContentError>(())
                 })
@@ -769,6 +814,20 @@ impl ContentStore {
         (!revoked && now(&*self.clock).ok()? < until).then_some(text)
     }
 
+    async fn drop_retained(&self) -> Result<(), ContentError> {
+        self.store
+            .write(|c| {
+                Box::pin(async move {
+                    sqlx::query("DELETE FROM retained_sources")
+                        .execute(c)
+                        .await
+                        .map_err(database)?;
+                    Ok::<_, ContentError>(())
+                })
+            })
+            .await
+    }
+
     /// Makes all content of a trace's runs unreadable, in one transaction, and
     /// queues it for removal. Repeating it is safe. Returns the items the trace
     /// still has to remove.
@@ -779,7 +838,8 @@ impl ContentStore {
         let at = now(&*self.clock)?;
         let (project, trace) = (scope.project.clone(), trace.clone());
         let list = self.list.clone();
-        self.store
+        let pending = self
+            .store
             .write(move |c| {
                 Box::pin(async move {
                     let runs: Vec<String> = sqlx::query_scalar(
@@ -810,10 +870,13 @@ impl ContentStore {
                         .map_err(database)?;
                         pending += count as u64;
                     }
-                    Ok(pending)
+                    Ok::<_, ContentError>(pending)
                 })
             })
-            .await
+            .await?;
+        // Best effort, for retained sources the transaction removed.
+        let _ = self.store.truncate_wal().await;
+        Ok(pending)
     }
 
     /// Records an object derived from a run's live content, so that deletion
@@ -887,11 +950,13 @@ impl ContentStore {
     /// Queues up to `limit` expired objects, then removes up to `limit` queued
     /// ones, at most 100 of each. Each removal is committed on its own. A
     /// failed one, or a kind with no purger, stays queued behind the others.
-    /// Returns how many were removed.
+    /// Also removes up to `limit` expired retained sources. Returns how many
+    /// objects were removed.
     pub async fn cleanup(&self, limit: u32) -> Result<u32, ContentError> {
         let limit = limit.min(MAX_BATCH);
         let at = now(&*self.clock)?;
-        self.store
+        let expired = self
+            .store
             .write(move |c| {
                 Box::pin(async move {
                     for sql in [
@@ -917,7 +982,16 @@ impl ContentStore {
                             .await
                             .map_err(database)?;
                     }
-                    Ok::<_, ContentError>(())
+                    let expired = sqlx::query(
+                        "DELETE FROM retained_sources WHERE handle_digest IN (SELECT \
+                         handle_digest FROM retained_sources WHERE expires_at <= ?1 LIMIT ?2)",
+                    )
+                    .bind(at)
+                    .bind(limit)
+                    .execute(c)
+                    .await
+                    .map_err(database)?;
+                    Ok::<_, ContentError>(expired.rows_affected() as u32)
                 })
             })
             .await?;
@@ -942,11 +1016,11 @@ impl ContentStore {
                 removed += 1;
             }
         }
-        if removed > 0 {
+        if removed > 0 || expired > 0 {
             // Best effort: the next cleanup tries again.
             let _ = self.store.truncate_wal().await;
         }
-        Ok(removed)
+        Ok(removed + expired)
     }
 
     async fn purge(&self, id: i64, item: PurgeItem) -> Result<bool, ContentError> {

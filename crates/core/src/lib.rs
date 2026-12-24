@@ -16,6 +16,7 @@ pub mod policy;
 pub mod ports;
 pub mod record;
 pub mod run;
+pub mod sources;
 
 pub use actions::{ActionLog, ActionRef, ActionReport, ActionState, Reported, Trust};
 pub use config::{ApprovedSuite, InstallationConfig, JudgeConfig, builtin_registry};
@@ -43,6 +44,12 @@ pub use record::{
 pub use run::{
     CONTRACT_VERSION, Extensions, Measure, Operation, RunHeader, RunMeta, RunOutcome, RunRequest,
     Scope, TaskOutcome, Usage,
+};
+
+pub use sources::{
+    ByteRange, CallerRecord, CallerSources, HandleSource, NewSource, OsHandles, PutError,
+    Recovered, Resolve, SessionGrant, SourceCaller, SourceHandle, SourceLimits, SourceMapping,
+    SourceStore, Unavailable,
 };
 
 /// Version of the ZipThink core.

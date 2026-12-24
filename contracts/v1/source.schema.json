@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SourceMapping",
+  "description": "Ordered byte ranges of one revision of a source. It grants no access; the ranges are also in order and do not overlap.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["source", "revision", "ranges"],
+  "properties": {
+    "source": {
+      "description": "A block ID or another server-side name. Never a path or URL to open.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "revision": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "ranges": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["start", "end"],
+        "properties": {
+          "start": { "type": "integer", "minimum": 0 },
+          "end": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  }
+}
