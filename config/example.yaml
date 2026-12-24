@@ -1,0 +1,50 @@
+# ZipThink installation settings. `zipthink init` writes this file as it is.
+# Never put a key here: a connection names a server environment variable.
+version: 1
+project: mock-project
+# The connection profile that must be usable.
+selected: mock
+server:
+  listen: 127.0.0.1:8787
+connections:
+  - alias: mock
+    provider: mock
+    auth: {kind: none}
+    models: [mock-small]
+  # Example live connection. It stays unusable until you export ANTHROPIC_API_KEY,
+  # list exact model IDs here, add `claude` to policy.privacy.allowed_connections
+  # and set policy.limits.max_spend_usd above zero.
+  - alias: claude
+    provider: anthropic
+    base_url: https://api.anthropic.com
+    auth: {kind: api_key, env: ANTHROPIC_API_KEY}
+    models: []
+# The installation policy. Only this layer can grant permissions.
+policy:
+  version: 1
+  mode: observe
+  strategy: adaptive
+  models:
+    main: requested
+    compressor: mock-small
+    renderer: mock-small
+  allow_main_model_substitution: false
+  protect_current_user_message: true
+  preserve_cached_prefix: true
+  output:
+    audience: human
+    format: auto
+    streaming: preserve
+  limits:
+    max_extra_calls: 3
+    max_recovery_rounds: 1
+    max_repairs: 1
+    deadline_ms: 30000
+    # Zero permits free mock work only.
+    max_spend_usd: "0.00"
+    min_estimated_savings_fraction: 0.15
+  privacy:
+    capture_content: false
+    source_retention: request
+    storage: metadata
+    allowed_connections: [mock]

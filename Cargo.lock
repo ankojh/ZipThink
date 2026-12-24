@@ -994,9 +994,11 @@ dependencies = [
 name = "zipthink-cli"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
  "tempfile",
  "zipthink-core",
+ "zipthink-fixtures",
 ]
 
 [[package]]
@@ -1005,6 +1007,7 @@ version = "0.1.0"
 dependencies = [
  "getrandom",
  "jsonschema",
+ "rustix",
  "saphyr-parser",
  "serde",
  "serde_json",

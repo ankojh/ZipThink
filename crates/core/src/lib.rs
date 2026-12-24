@@ -1,9 +1,11 @@
 //! Shared ZipThink domain logic. This crate has no HTTP, SQL or browser dependencies.
 //!
 //! Wire bytes live in [`NativeEnvelope`]; everything serializable is content-free
-//! metadata. I/O is injected through the traits in [`ports`].
+//! metadata. Run I/O is injected through the traits in [`ports`]; [`config`]
+//! reads the one local settings file.
 
 pub mod capability;
+pub mod config;
 pub mod envelope;
 pub mod error;
 pub mod id;
@@ -11,6 +13,7 @@ pub mod policy;
 pub mod ports;
 pub mod run;
 
+pub use config::{InstallationConfig, builtin_registry};
 pub use envelope::{
     Block, BlockKind, BlockPath, EnvelopeMeta, Field, NativeEnvelope, ParsedView, Protocol, Role,
     Upstream,

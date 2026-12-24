@@ -8,10 +8,10 @@ use serde::de::{Deserializer as _, MapAccess, Visitor};
 use serde_json::value::RawValue;
 
 /// Largest accepted policy document.
-pub(super) const MAX_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_BYTES: usize = 64 * 1024;
 const MAX_DEPTH: usize = 8;
 
-pub(super) enum Node {
+pub(crate) enum Node {
     Null,
     Bool(bool),
     /// The number as written.
@@ -24,13 +24,13 @@ pub(super) enum Node {
 
 /// Why a document was rejected, and where. The path holds input keys, so it must
 /// be reduced to known names before anyone sees it.
-pub(super) struct Reject {
+pub(crate) struct Reject {
     pub path: Vec<Step>,
     pub reason: &'static str,
 }
 
 #[derive(Clone)]
-pub(super) enum Step {
+pub(crate) enum Step {
     Key(String),
     Index(usize),
 }
@@ -42,7 +42,7 @@ fn reject<T>(path: &[Step], reason: &'static str) -> Result<T, Reject> {
     })
 }
 
-pub(super) fn json(text: &str) -> Result<Node, Reject> {
+pub(crate) fn json(text: &str) -> Result<Node, Reject> {
     // This validates the whole syntax; the walk below only splits it.
     match serde_json::from_str::<&RawValue>(text) {
         Ok(raw) => walk(raw, &mut Vec::new()),
@@ -115,7 +115,7 @@ fn walk(raw: &RawValue, path: &mut Vec<Step>) -> Result<Node, Reject> {
 
 /// One YAML document. Aliases, anchors and tags are refused, so a small input
 /// cannot expand into a large tree.
-pub(super) fn yaml(text: &str) -> Result<Node, Reject> {
+pub(crate) fn yaml(text: &str) -> Result<Node, Reject> {
     let mut events = Parser::new_from_str(text);
     let mut next = move || match events.next() {
         Some(Ok((event, _))) => Ok(event),

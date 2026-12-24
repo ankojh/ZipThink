@@ -5,7 +5,7 @@
 //! request layers can then only narrow permissions, lower caps and add
 //! protections.
 
-mod document;
+pub(crate) mod document;
 mod value;
 
 use std::{
@@ -240,7 +240,7 @@ fn section(name: &str) -> bool {
 
 /// The longest prefix of a rejected path made of known names, so that an error
 /// never repeats an input key.
-fn known_path(path: &[Step]) -> String {
+pub(crate) fn known_path(path: &[Step]) -> String {
     let mut known = String::new();
     for step in path {
         match step {
@@ -283,6 +283,11 @@ impl PartialPolicy {
         }
         let text = std::str::from_utf8(bytes).map_err(|_| field_error("$", "not_utf8"))?;
         let root = parse(text).map_err(|e| field_error(known_path(&e.path), e.reason))?;
+        Self::from_node(&root)
+    }
+
+    /// Reads a parsed document, or one embedded in a larger one.
+    pub(crate) fn from_node(root: &Node) -> Result<Self, FieldError> {
         let Node::Map(entries) = root else {
             return Err(field_error("$", "expected_object"));
         };
@@ -293,7 +298,7 @@ impl PartialPolicy {
             Some(_) => return Err(field_error("version", "unsupported_version")),
         }
         let mut policy = Self::default();
-        for (key, node) in &entries {
+        for (key, node) in entries {
             if key == "version" {
                 continue;
             }

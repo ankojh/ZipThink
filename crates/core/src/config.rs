@@ -1,0 +1,497 @@
+//! The installation settings file: its location, safe loading and parsing.
+//!
+//! The format is strict: unknown keys are rejected, so a later component adds
+//! only optional keys, and every file that loads today keeps loading. Errors
+//! name a field and never quote the input. The file holds no secret, only the
+//! names of server environment variables.
+
+mod readiness;
+
+use std::{
+    collections::BTreeSet,
+    ffi::OsString,
+    fs::{File, Metadata, OpenOptions},
+    io::{ErrorKind, Read},
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+};
+
+use crate::{
+    capability::{Document, Registry, RegistryError},
+    error::FieldError,
+    id::ProjectId,
+    policy::{
+        Alias, EffectivePolicy, PartialPolicy, compile_policy,
+        document::{self, Node, Step},
+        known_path as policy_path,
+    },
+};
+pub use readiness::{ConnectionReadiness, CredentialStatus};
+
+/// The only settings file version.
+pub const CONFIG_VERSION: u32 = 1;
+
+/// The settings written by `zipthink init`, from `config/example.yaml`.
+pub const EXAMPLE_CONFIG: &str = include_str!("../../../config/example.yaml");
+
+/// The provider name of the scripted mock.
+pub const MOCK_PROVIDER: &str = "mock";
+
+const DEFAULT_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8787);
+const MAX_CONNECTIONS: usize = 32;
+
+macro_rules! embedded {
+    ($($path:literal),* $(,)?) => {
+        &[$(Document { path: $path, text: include_str!(concat!("../../../", $path)) }),*]
+    };
+}
+
+/// Every file under `config/capabilities/`, compiled into the binary.
+pub const CAPABILITY_DOCUMENTS: &[Document<'static>] = embedded![
+    "config/capabilities/mock.json",
+    "config/capabilities/fixtures/mock-text.json",
+    "config/capabilities/fixtures/mock-image.json",
+    "config/capabilities/fixtures/mock-image-text.json",
+    "config/capabilities/fixtures/mock-signed-text.json",
+];
+
+/// The registry compiled into the binary.
+pub fn builtin_registry() -> Result<Registry, RegistryError> {
+    Registry::load(CAPABILITY_DOCUMENTS)
+}
+
+/// How a connection authenticates to its provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthKind {
+    None,
+    ApiKey,
+    Bearer,
+    /// A kind this version does not know. Its text is not kept.
+    Unsupported,
+}
+
+impl AuthKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::ApiKey => "api_key",
+            Self::Bearer => "bearer",
+            Self::Unsupported => "unsupported",
+        }
+    }
+}
+
+/// A provider origin: scheme, host and port, with no path or credentials.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Endpoint {
+    pub https: bool,
+    /// Lower case. An IPv6 address has no brackets.
+    pub host: String,
+    pub port: u16,
+}
+
+impl Endpoint {
+    fn parse(text: &str) -> Option<Self> {
+        let (https, rest) = match text.split_once("://")? {
+            ("https", rest) => (true, rest),
+            ("http", rest) => (false, rest),
+            _ => return None,
+        };
+        let rest = rest.strip_suffix('/').unwrap_or(rest);
+        let (host, port) = if let Some(rest) = rest.strip_prefix('[') {
+            let (host, port) = rest.split_once(']')?;
+            host.parse::<std::net::Ipv6Addr>().ok()?;
+            (host, port)
+        } else {
+            let (host, port) = rest.split_at(rest.find(':').unwrap_or(rest.len()));
+            let valid = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b".-".contains(&b);
+            if host.is_empty() || !host.bytes().all(valid) {
+                return None;
+            }
+            (host, port)
+        };
+        let port = match port.strip_prefix(':') {
+            Some(port) if port.bytes().all(|b| b.is_ascii_digit()) => {
+                port.parse().ok().filter(|&port| port != 0)?
+            }
+            None if port.is_empty() => {
+                if https {
+                    443
+                } else {
+                    80
+                }
+            }
+            _ => return None,
+        };
+        Some(Self {
+            https,
+            host: host.into(),
+            port,
+        })
+    }
+
+    pub fn is_loopback(&self) -> bool {
+        self.host == "localhost" || self.host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    }
+}
+
+/// One named destination. `alias` is the profile name that policies use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Connection {
+    pub alias: Alias,
+    pub provider: Alias,
+    /// Only the mock may omit it: it then runs in process.
+    pub base_url: Option<Endpoint>,
+    pub auth: AuthKind,
+    /// The server environment variable that holds the credential.
+    pub env: Option<String>,
+    /// The model IDs this connection may be asked for.
+    pub models: BTreeSet<Alias>,
+}
+
+/// A validated settings file.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct InstallationConfig {
+    pub project: ProjectId,
+    /// The alias of the connection that must be usable.
+    pub selected: Alias,
+    /// Always a loopback address.
+    pub listen: SocketAddr,
+    pub connections: Vec<Connection>,
+    /// The installation policy layer.
+    pub policy: PartialPolicy,
+    effective: EffectivePolicy,
+}
+
+/// `$XDG_CONFIG_HOME/zipthink/config.yaml`, else under `$HOME/.config`.
+/// Relative values are ignored, so a working directory cannot supply settings.
+pub fn default_config_path(env: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let absolute = |name| env(name).map(PathBuf::from).filter(|p| p.is_absolute());
+    absolute("XDG_CONFIG_HOME")
+        .or_else(|| absolute("HOME").map(|home| home.join(".config")))
+        .map(|base| base.join("zipthink/config.yaml"))
+}
+
+/// Whether the current user owns the file or directory.
+pub fn owned_by_current_user(metadata: &Metadata) -> bool {
+    metadata.uid() == rustix::process::geteuid().as_raw()
+}
+
+fn error(field: impl Into<String>, reason: &str) -> FieldError {
+    FieldError {
+        field: field.into(),
+        reason: reason.into(),
+    }
+}
+
+/// Opens a regular file that only the current user can change. A symlink is
+/// refused.
+fn open(path: &Path) -> Result<(File, Metadata), FieldError> {
+    use rustix::fs::OFlags;
+    let fail = |reason| error("$", reason);
+    // Non-blocking, so that a FIFO cannot stall the caller.
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32)
+        .open(path)
+        .map_err(|e| {
+            if path.is_symlink() {
+                fail("symlink")
+            } else if e.kind() == ErrorKind::NotFound {
+                fail("not_found")
+            } else {
+                fail("unreadable")
+            }
+        })?;
+    let metadata = file.metadata().map_err(|_| fail("unreadable"))?;
+    if !metadata.is_file() {
+        Err(fail("not_a_file"))
+    } else if !owned_by_current_user(&metadata) {
+        Err(fail("wrong_owner"))
+    } else if metadata.mode() & 0o022 != 0 {
+        Err(fail("writable_by_others"))
+    } else {
+        Ok((file, metadata))
+    }
+}
+
+impl InstallationConfig {
+    /// Loads a settings file that only the current user can change.
+    pub fn load(path: &Path) -> Result<Self, FieldError> {
+        let (file, _) = open(path)?;
+        let mut bytes = Vec::new();
+        file.take(document::MAX_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| error("$", "unreadable"))?;
+        Self::from_yaml(&bytes)
+    }
+
+    pub fn from_yaml(bytes: &[u8]) -> Result<Self, FieldError> {
+        if bytes.len() > document::MAX_BYTES {
+            return Err(error("$", "too_large"));
+        }
+        let text = std::str::from_utf8(bytes).map_err(|_| error("$", "not_utf8"))?;
+        let root = document::yaml(text).map_err(|e| error(known_path(&e.path), e.reason))?;
+        read(&root)
+    }
+
+    /// The installation layer compiled over the safe defaults.
+    pub fn effective_policy(&self) -> &EffectivePolicy {
+        &self.effective
+    }
+
+    pub fn connection(&self, alias: &str) -> Option<&Connection> {
+        self.connections.iter().find(|c| c.alias.as_str() == alias)
+    }
+}
+
+/// The longest prefix of a rejected path made of known names.
+fn known_path(path: &[Step]) -> String {
+    const PATHS: &[&str] = &[
+        "version",
+        "project",
+        "selected",
+        "server",
+        "server.listen",
+        "connections",
+        "connections.alias",
+        "connections.provider",
+        "connections.base_url",
+        "connections.auth",
+        "connections.auth.kind",
+        "connections.auth.env",
+        "connections.models",
+        "policy",
+    ];
+    if let [Step::Key(first), rest @ ..] = path
+        && first == "policy"
+    {
+        return nested("policy", &policy_path(rest));
+    }
+    let (mut shown, mut names) = (String::new(), String::new());
+    for step in path {
+        match step {
+            Step::Key(key) => {
+                let next = nested(&names, key);
+                if key.contains('.') || !PATHS.contains(&next.as_str()) {
+                    break;
+                }
+                names = next;
+                shown = nested(&shown, key);
+            }
+            Step::Index(index) if !shown.is_empty() => shown = format!("{shown}[{index}]"),
+            Step::Index(_) => break,
+        }
+    }
+    if shown.is_empty() { "$".into() } else { shown }
+}
+
+fn nested(parent: &str, child: &str) -> String {
+    match (parent, child) {
+        ("", _) => child.into(),
+        (_, "$") => parent.into(),
+        _ => format!("{parent}.{child}"),
+    }
+}
+
+/// One mapping with a fixed set of keys.
+struct Section<'a> {
+    path: String,
+    entries: &'a [(String, Node)],
+}
+
+impl<'a> Section<'a> {
+    fn new(path: &str, node: &'a Node, keys: &[&str]) -> Result<Self, FieldError> {
+        let name = if path.is_empty() { "$" } else { path };
+        let Node::Map(entries) = node else {
+            return Err(error(name, "expected_object"));
+        };
+        if entries.iter().any(|(k, _)| !keys.contains(&k.as_str())) {
+            return Err(error(name, "unknown_key"));
+        }
+        Ok(Self {
+            path: path.into(),
+            entries,
+        })
+    }
+
+    fn field(&self, key: &str) -> String {
+        nested(&self.path, key)
+    }
+
+    fn get(&self, key: &str) -> Option<&'a Node> {
+        self.entries.iter().find(|(k, _)| k == key).map(|(_, n)| n)
+    }
+
+    fn need(&self, key: &str) -> Result<&'a Node, FieldError> {
+        self.get(key)
+            .ok_or_else(|| error(self.field(key), "required"))
+    }
+
+    fn text(&self, key: &str) -> Result<&'a str, FieldError> {
+        text(self.need(key)?, &self.field(key))
+    }
+
+    fn alias(&self, key: &str) -> Result<Alias, FieldError> {
+        alias(self.need(key)?, &self.field(key))
+    }
+}
+
+fn text<'a>(node: &'a Node, field: &str) -> Result<&'a str, FieldError> {
+    match node {
+        Node::Text(text) => Ok(text),
+        _ => Err(error(field, "expected_string")),
+    }
+}
+
+fn alias(node: &Node, field: &str) -> Result<Alias, FieldError> {
+    Alias::new(text(node, field)?).ok_or_else(|| error(field, "invalid_alias"))
+}
+
+fn list<'a>(node: &'a Node, field: &str, max: usize) -> Result<&'a [Node], FieldError> {
+    match node {
+        Node::List(items) if items.len() <= max => Ok(items),
+        Node::List(_) => Err(error(field, "too_many_items")),
+        _ => Err(error(field, "expected_list")),
+    }
+}
+
+fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
+    // The version comes first: a newer shape reports its version.
+    if let Node::Map(entries) = root {
+        match entries.iter().find(|(key, _)| key == "version") {
+            None => return Err(error("version", "required")),
+            Some((_, Node::Number(n))) if *n == CONFIG_VERSION.to_string() => {}
+            Some(_) => return Err(error("version", "unsupported_version")),
+        }
+    }
+    let keys = [
+        "version",
+        "project",
+        "selected",
+        "server",
+        "connections",
+        "policy",
+    ];
+    let top = Section::new("", root, &keys)?;
+    let project =
+        ProjectId::new(top.text("project")?).map_err(|_| error("project", "invalid_identifier"))?;
+    let selected = top.alias("selected")?;
+
+    let mut listen = DEFAULT_LISTEN;
+    if let Some(node) = top.get("server") {
+        let server = Section::new("server", node, &["listen"])?;
+        if server.get("listen").is_some() {
+            listen = server
+                .text("listen")?
+                .parse()
+                .map_err(|_| error("server.listen", "invalid_address"))?;
+        }
+        if !listen.ip().is_loopback() {
+            return Err(error("server.listen", "not_loopback"));
+        }
+    }
+
+    let mut connections: Vec<Connection> = Vec::new();
+    let items = list(top.need("connections")?, "connections", MAX_CONNECTIONS)?;
+    for (index, node) in items.iter().enumerate() {
+        let connection = read_connection(&format!("connections[{index}]"), node)?;
+        if connections.iter().any(|c| c.alias == connection.alias) {
+            let field = format!("connections[{index}].alias");
+            return Err(error(field, "duplicate_alias"));
+        }
+        connections.push(connection);
+    }
+    if !connections.iter().any(|c| c.alias == selected) {
+        return Err(error("selected", "unknown_connection"));
+    }
+
+    let in_policy = |e: FieldError| error(nested("policy", &e.field), &e.reason);
+    let policy = PartialPolicy::from_node(top.need("policy")?).map_err(in_policy)?;
+    let none = PartialPolicy::default();
+    let effective = compile_policy(&policy, &none, &none, &none).map_err(in_policy)?;
+    let allowed = &effective.policy().allowed_connections;
+    if !allowed
+        .iter()
+        .all(|alias| connections.iter().any(|c| &c.alias == alias))
+    {
+        let field = "policy.privacy.allowed_connections";
+        return Err(error(field, "unknown_connection"));
+    }
+
+    Ok(InstallationConfig {
+        project,
+        selected,
+        listen,
+        connections,
+        policy,
+        effective,
+    })
+}
+
+fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
+    let keys = ["alias", "provider", "base_url", "auth", "models"];
+    let section = Section::new(path, node, &keys)?;
+    let provider = section.alias("provider")?;
+
+    let base_url = match section.get("base_url") {
+        Some(_) => Some(
+            Endpoint::parse(section.text("base_url")?)
+                .ok_or_else(|| error(section.field("base_url"), "invalid_origin"))?,
+        ),
+        None if provider.as_str() == MOCK_PROVIDER => None,
+        None => return Err(error(section.field("base_url"), "required")),
+    };
+
+    let auth_path = section.field("auth");
+    let auth_section = Section::new(&auth_path, section.need("auth")?, &["kind", "env"])?;
+    let auth = match auth_section.text("kind")? {
+        "none" => AuthKind::None,
+        "api_key" => AuthKind::ApiKey,
+        "bearer" => AuthKind::Bearer,
+        _ => AuthKind::Unsupported,
+    };
+    let env = match auth_section.get("env") {
+        Some(_) if auth == AuthKind::None => {
+            return Err(error(auth_section.field("env"), "not_allowed"));
+        }
+        // Upper case only: a pasted key must not pass as a name and be shown.
+        Some(_) => {
+            let name = auth_section.text("env")?;
+            let valid = (1..=128).contains(&name.len())
+                && !name.starts_with(|c: char| c.is_ascii_digit())
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+            if !valid {
+                return Err(error(auth_section.field("env"), "invalid_env_name"));
+            }
+            Some(name.into())
+        }
+        None if matches!(auth, AuthKind::ApiKey | AuthKind::Bearer) => {
+            return Err(error(auth_section.field("env"), "required"));
+        }
+        None => None,
+    };
+
+    let mut models = BTreeSet::new();
+    if let Some(node) = section.get("models") {
+        let field = section.field("models");
+        for (index, item) in list(node, &field, 256)?.iter().enumerate() {
+            models.insert(alias(item, &format!("{field}[{index}]"))?);
+        }
+    }
+
+    Ok(Connection {
+        alias: section.alias("alias")?,
+        provider,
+        base_url,
+        auth,
+        env,
+        models,
+    })
+}

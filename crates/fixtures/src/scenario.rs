@@ -170,7 +170,32 @@ fn is_name(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
 }
 
+/// Every file under `fixtures/provider/v1/` that is a scenario, compiled in.
+const BUILTIN: &[(&str, &str)] = &[
+    (
+        "mock-success",
+        include_str!("../../../fixtures/provider/v1/mock-success.json"),
+    ),
+    (
+        "split-utf8-stream",
+        include_str!("../../../fixtures/provider/v1/split-utf8-stream.json"),
+    ),
+];
+
 impl Scenario {
+    /// The names [`builtin`](Self::builtin) accepts.
+    pub fn builtin_names() -> impl Iterator<Item = &'static str> {
+        BUILTIN.iter().map(|(name, _)| *name)
+    }
+
+    /// A committed scenario, available from any directory.
+    pub fn builtin(name: &str) -> Option<Result<Self, ScenarioError>> {
+        BUILTIN
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, json)| Self::from_json(json.as_bytes()))
+    }
+
     /// Parses and validates a scenario file.
     pub fn from_json(json: &[u8]) -> Result<Self, ScenarioError> {
         let scenario: Self = serde_json::from_slice(json).map_err(|_| ScenarioError {
