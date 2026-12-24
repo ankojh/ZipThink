@@ -17,36 +17,14 @@
 use std::{collections::HashMap, fmt::Write as _};
 
 use zipthink_core::{
-    ByteRange, NativeEnvelope, NewSource, Protocol, PutError, Role, SourceCaller, SourceHandle,
-    SourceMapping, SourceStore, Trust,
+    ByteRange, PutError, Role, SourceCaller, SourceHandle, SourceMapping, SourceStore, Trust,
 };
 
-use crate::{Block, BlockId, Context, LineRange, RawSpan, Source, TextSpan, map_block};
-
-/// The revision of a block's text in every mapping made here.
-pub const REVISION: u32 = 1;
-
-/// How the size of a whole serialized body is measured, before and after.
-pub trait Counting: Send + Sync {
-    fn method(&self) -> &'static str;
-
-    /// `None` when the size cannot be told with certainty.
-    fn count(&self, body: &[u8]) -> Option<u64>;
-}
-
-/// The bytes of the serialized body. It is not a provider's token count.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ByteCount;
-
-impl Counting for ByteCount {
-    fn method(&self) -> &'static str {
-        "bytes"
-    }
-
-    fn count(&self, body: &[u8]) -> Option<u64> {
-        u64::try_from(body.len()).ok()
-    }
-}
+pub use crate::splice::{ByteCount, Counting, REVISION};
+use crate::{
+    Block, BlockId, Context, LineRange, RawSpan, Source, TextSpan,
+    splice::{Free, Rejected, Splice, check, inside, retain, splice, unsplice},
+};
 
 /// Which operations run, and how their gain is measured.
 #[derive(Clone, Copy)]
@@ -159,6 +137,16 @@ struct Edit {
     copies: usize,
 }
 
+impl Splice for Edit {
+    fn at(&self) -> RawSpan {
+        self.at
+    }
+
+    fn note(&self) -> &str {
+        &self.marker
+    }
+}
+
 /// A proposed body and the typed record of it. `Debug` is not derived: the body
 /// is private content.
 pub struct Cleaned {
@@ -220,39 +208,16 @@ impl Cleaned {
         store: &dyn SourceStore,
         caller: &SourceCaller,
     ) -> Result<(), PutError> {
-        let blocks: HashMap<&BlockId, &Block> =
-            context.blocks().iter().map(|b| (&b.id, b)).collect();
-        let mut handles: HashMap<BlockId, SourceHandle> = HashMap::new();
+        let mut wanted = Vec::new();
         for change in &mut self.changes {
             if change.restoration == Restoration::Restored {
                 continue;
             }
             for occurrence in std::iter::once(&mut change.sample).chain(&mut change.references) {
-                let handle = match handles.get(&occurrence.block) {
-                    Some(handle) => handle.clone(),
-                    None => {
-                        let block = blocks.get(&occurrence.block).ok_or(PutError::Invalid)?;
-                        let text = block.text.as_ref().ok_or(PutError::Invalid)?.content();
-                        let all = TextSpan {
-                            start: 0,
-                            end: text.len(),
-                        };
-                        let allowed =
-                            map_block(block, REVISION, &[all]).ok_or(PutError::Invalid)?;
-                        let source = NewSource {
-                            allowed: &allowed,
-                            text,
-                            destinations: &block.destinations,
-                        };
-                        let handle = store.put(caller, source).await?;
-                        handles.insert(occurrence.block.clone(), handle.clone());
-                        handle
-                    }
-                };
-                occurrence.handle = Some(handle);
+                wanted.push((&occurrence.block, &mut occurrence.handle));
             }
         }
-        Ok(())
+        retain(context, store, caller, wanted).await
     }
 }
 
@@ -299,18 +264,10 @@ fn line_end(context: &Context, unit: Unit) -> &str {
 
 /// Lines and paragraphs of the blocks that may change, in order.
 fn units(context: &Context) -> (Vec<Unit>, Vec<Unit>) {
-    let mut free: HashMap<&BlockId, Vec<TextSpan>> = HashMap::new();
-    let eligible = context.eligible();
-    for interval in &eligible {
-        if let (Some(id), Some(span), false) =
-            (&interval.block, interval.text, interval.anchors.cached)
-        {
-            free.entry(id).or_default().push(span);
-        }
-    }
+    let free = Free::of(context);
     let (mut lines, mut paragraphs) = (Vec::new(), Vec::new());
     for (number, block) in context.blocks().iter().enumerate() {
-        let (Some(text), Some(free)) = (&block.text, free.get(&block.id)) else {
+        let (Some(text), Some(free)) = (&block.text, free.block(&block.id)) else {
             continue;
         };
         let content = text.content();
@@ -323,10 +280,6 @@ fn units(context: &Context) -> (Vec<Unit>, Vec<Unit>) {
                 text: span,
                 raw: text.raw_span(span)?,
             })
-        };
-        let inside = |span: TextSpan| {
-            let next = free.partition_point(|f| f.start <= span.start);
-            next.checked_sub(1).is_some_and(|i| span.end <= free[i].end)
         };
         // The paragraph being read: its first line, and whether all may change.
         let mut open: Option<(usize, bool)> = None;
@@ -360,7 +313,7 @@ fn units(context: &Context) -> (Vec<Unit>, Vec<Unit>) {
             end_of_last = start + body.len();
             // Indentation can be structure, as in code, so it is left alone.
             let span = TextSpan { start, end };
-            let may = !whole.starts_with(char::is_whitespace) && inside(span);
+            let may = !whole.starts_with(char::is_whitespace) && inside(free, span);
             open.get_or_insert((line, true)).1 &= may;
             if may {
                 lines.extend(unit(line, line, span));
@@ -579,51 +532,18 @@ fn occurrence(
     }
 }
 
-/// `edits` are in order and do not overlap.
-fn splice(original: &[u8], edits: &[Edit]) -> Vec<u8> {
-    let mut body = Vec::with_capacity(original.len());
-    let mut at = 0;
-    for edit in edits {
-        body.extend_from_slice(&original[at..edit.at.start]);
-        body.extend_from_slice(edit.marker.as_bytes());
-        at = edit.at.end;
-    }
-    body.extend_from_slice(&original[at..]);
-    body
-}
-
 /// The inverse of [`splice`], reading each sample from `body` itself.
 fn expand(body: &[u8], edits: &[Edit]) -> Option<Vec<u8>> {
-    // For each edit, where it ends in the original and how much shorter the
-    // body is up to there.
-    let mut shifts: Vec<(usize, isize)> = Vec::with_capacity(edits.len());
-    let mut shorter = 0isize;
-    for edit in edits {
-        shorter += (edit.at.end - edit.at.start) as isize - edit.marker.len() as isize;
-        shifts.push((edit.at.end, shorter));
-    }
-    let moved = |offset: usize| {
-        let before = shifts.partition_point(|&(end, _)| end <= offset);
-        let shift = before.checked_sub(1).map_or(0, |i| shifts[i].1);
-        offset.checked_add_signed(-shift)
-    };
-    let mut original = Vec::new();
-    let (mut read, mut done) = (0, 0isize);
-    for (edit, &(_, shorter)) in edits.iter().zip(&shifts) {
-        let at = edit.at.start.checked_add_signed(-done)?;
-        original.extend_from_slice(body.get(read..at)?);
+    unsplice(body, edits, |edit, moved, original| {
         let start = moved(edit.sample.start)?;
         let sample = body.get(start..start + (edit.sample.end - edit.sample.start))?;
-        // A paragraph's copy is the sample once; a line run is it many times.
+        // A paragraph's copy is the sample once; a line run is it many times,
+        // and the first paragraph run has nothing to give back.
         for _ in 0..edit.copies {
             original.extend_from_slice(sample);
         }
-        // The first paragraph run has nothing to give back.
-        read = at + edit.marker.len();
-        done = shorter;
-    }
-    original.extend_from_slice(body.get(read..)?);
-    Some(original)
+        Some(())
+    })
 }
 
 /// Proposes the cleanup of one request. The result is the original whenever it
@@ -679,17 +599,13 @@ pub fn clean(context: &Context, options: &Options<'_>) -> Cleaned {
         return result;
     }
     let body = splice(original, &edits);
-    let after = counting.count(&body);
-    let failure = match (before, after) {
-        (Some(before), Some(after)) if after >= before => Some(ChangeReason::NoGain),
-        (Some(_), Some(_)) => {
-            let parses =
-                NativeEnvelope::parse(Protocol::AnthropicMessages, body.as_slice()).is_ok();
-            let exact = expand(&body, &edits).is_some_and(|expanded| expanded == original);
-            (!parses || !exact).then_some(ChangeReason::Invariant)
-        }
-        _ => Some(ChangeReason::UncertainMeasurement),
-    };
+    let expanded = expand(&body, &edits);
+    let checked = check(original, &body, expanded, before, counting);
+    let failure = checked.err().map(|rejected| match rejected {
+        Rejected::NoGain => ChangeReason::NoGain,
+        Rejected::UncertainMeasurement => ChangeReason::UncertainMeasurement,
+        Rejected::Invariant => ChangeReason::Invariant,
+    });
     match failure {
         Some(reason) => {
             for change in &mut result.changes {
@@ -706,7 +622,7 @@ pub fn clean(context: &Context, options: &Options<'_>) -> Cleaned {
         None => {
             result.body = body;
             result.edits = edits;
-            result.after = after;
+            result.after = checked.ok();
         }
     }
     result

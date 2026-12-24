@@ -30,10 +30,19 @@ const WHY: Record<string, string> = {
   snapshot_differs: "the model snapshot differs",
   cache_differs: "the cache state differs",
   no_repeats: "cleanup found no exact repeats, so the original was sent",
-  no_gain: "cleanup would not have made the request smaller, so the original was sent",
+  no_gain: "the shorter request would not have been smaller, so the original was sent",
   uncertain_measurement: "the size could not be measured for sure, so the original was sent",
-  invariant_failed: "cleanup failed its own check, so the original was sent",
-  unsupported_request: "cleanup cannot read this request, so the original was sent",
+  invariant_failed: "the change failed its own check, so the original was sent",
+  unsupported_request: "the request cannot be read for this change, so the original was sent",
+  no_query: "the request has no words to search for, so the original was sent",
+  no_match: "no passage matched the request, so the original was sent",
+  nothing_to_select: "nothing may be left out, so the original was sent",
+  nothing_omitted: "every passage was needed, so the original was sent",
+  missing_reference: "a reference has no target, so the original was sent",
+  ambiguous_reference: "a reference has two targets, so the original was sent",
+  uncertain_reference: "a reference is unclear, so the original was sent",
+  over_limit: "the best evidence does not fit the maximum, so the original was sent",
+  floor_unreachable: "too little could be kept under the maximum, so the original was sent",
 };
 
 export const why = (code: string | null) =>

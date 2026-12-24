@@ -3,13 +3,16 @@
 //! [`Context::index`] walks a body without changing it. [`Context::eligible`]
 //! lists what a later step may edit and [`Context::check_edit`] maps an edit of
 //! decoded text to raw bytes. [`sources`] keeps originals in request memory for
-//! recovery and [`dedup`] replaces exact repeats. This crate does no I/O and
+//! recovery, [`dedup`] replaces exact repeats and [`extract`] leaves out the
+//! passages that do not bear on the current request. This crate does no I/O and
 //! makes no model call; time comes only from an injected clock.
 
 pub mod blocks;
 pub mod dedup;
+pub mod extract;
 pub mod protect;
 pub mod sources;
+mod splice;
 
 pub use blocks::{
     Anchors, Block, BlockId, Context, EditPolicy, Grant, Interval, LineRange, NativePath, RawSpan,
@@ -18,6 +21,10 @@ pub use blocks::{
 pub use dedup::{
     ByteCount, Change, ChangeReason, Cleaned, Counting, Occurrence, Operation, Options,
     Restoration, clean,
+};
+pub use extract::{
+    Citation, Group, Link, Omission, OmissionReason, Passage, Report, Score, Selection,
+    SelectionOptions, select,
 };
 pub use protect::{Protected, Reason, protect};
 pub use sources::{CallerStore, RunSources, RunSourcesGuard, map_block};

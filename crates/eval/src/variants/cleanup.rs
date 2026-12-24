@@ -1,11 +1,11 @@
 //! The original request with exact repeats replaced by numbered references.
 
-use zipthink_context::{Context, Grant, Options, clean};
-use zipthink_core::{NativeEnvelope, Protocol, RunError, RunId, TraceId};
+use zipthink_context::{Options, clean};
+use zipthink_core::RunError;
 
 use crate::{
     jobs::{JobMode, Variant},
-    variants::Controls,
+    variants::{Controls, index},
 };
 
 /// One main call of the job's model. The cleanup runs here, so there is no
@@ -36,11 +36,7 @@ impl Variant for Cleanup {
 }
 
 fn cleaned(original: &[u8]) -> Option<(Vec<u8>, Option<&'static str>)> {
-    // Nothing is stored or traced here, so the IDs only fill the index.
-    let run = RunId::new("run_00000000000000000000000000000000").ok()?;
-    let trace = TraceId::new("trc_00000000000000000000000000000000").ok()?;
-    let native = NativeEnvelope::parse(Protocol::AnthropicMessages, original).ok()?;
-    let context = Context::index(&native, &run, &trace, &Grant::default()).ok()?;
+    let context = index(original)?;
     let cleaned = clean(&context, &Options::default());
     Some((cleaned.body().to_vec(), cleaned.suppressed()))
 }

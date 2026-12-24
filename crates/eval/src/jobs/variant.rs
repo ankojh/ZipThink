@@ -121,7 +121,7 @@ pub(crate) fn variant_error(code: ErrorCode) -> RunError {
 pub struct Variants(BTreeMap<String, Arc<dyn Variant>>);
 
 impl Variants {
-    /// The matched baselines: `direct`, `brevity`, `cheap` and `cleanup`.
+    /// The matched baselines: `direct`, `brevity`, `cheap`, `cleanup` and `extract`.
     pub fn builtin() -> Self {
         let mut variants = Self::default();
         crate::variants::register(&mut variants);

@@ -6,12 +6,14 @@
 //! [`Group::ModelChange`] only which model is told it. The two are never pooled.
 
 pub mod cleanup;
+pub mod extract;
 
 use std::{collections::BTreeSet, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use zipthink_core::{ErrorCode, RunError};
+use zipthink_context::{Context, Grant};
+use zipthink_core::{ErrorCode, NativeEnvelope, Protocol, RunError, RunId, TraceId};
 
 use crate::{
     cases::{ProviderInput, ProviderPart, Speaker},
@@ -464,9 +466,20 @@ fn invalid() -> RunError {
     crate::jobs::variant_error(ErrorCode::Unsupported)
 }
 
+/// The index an arm edits by, under the default grant. `None` if the request
+/// cannot be indexed.
+fn index(original: &[u8]) -> Option<Context> {
+    // Nothing is stored or traced here, so the IDs only fill the index.
+    let run = RunId::new("run_00000000000000000000000000000000").ok()?;
+    let trace = TraceId::new("trc_00000000000000000000000000000000").ok()?;
+    let native = NativeEnvelope::parse(Protocol::AnthropicMessages, original).ok()?;
+    Context::index(&native, &run, &trace, &Grant::default()).ok()
+}
+
 pub(crate) fn register(variants: &mut Variants) {
     variants.register(Arc::new(Direct));
     variants.register(Arc::new(Brevity));
     variants.register(Arc::new(Cheap));
     variants.register(Arc::new(cleanup::Cleanup));
+    variants.register(Arc::new(extract::Extract));
 }
