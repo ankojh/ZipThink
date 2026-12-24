@@ -9,11 +9,16 @@
 //!
 //! [`ledger`] holds those bounds against spending limits in SQLite and settles
 //! them.
+//!
+//! [`allowance`] records what a subscription or local connection was observed
+//! to use. It is never priced and never reaches the ledger.
 
+pub mod allowance;
 pub mod ledger;
 pub mod pricing;
 pub mod usage;
 
+pub use allowance::{AccountBasis, Allowances, ImportError, Window, WindowId, WindowReport};
 pub use ledger::{Charge, Evidence, HoldState, Ledger, LedgerError, Reserve, Settlement};
 pub use pricing::{
     Category, Gap, Item, Limits, Query, RateRef, RateSheet, Receipt, Reconciliation, Reservation,

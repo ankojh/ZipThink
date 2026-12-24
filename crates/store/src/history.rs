@@ -364,7 +364,7 @@ impl History {
         let mut items = Vec::new();
         for row in rows.iter().take(limit as usize) {
             let task = id(row, "id", TaskId::new)?;
-            let attempts = attempts(&mut snapshot, project, None, Some(&task)).await?;
+            let attempts = attempts(&mut snapshot, project, Attempts::Task(&task)).await?;
             items.push(TaskSummary {
                 session_id: maybe_id(row, "session_id", SessionId::new)?,
                 created_at_unix_ms: time(row, "created_at")?,
@@ -435,6 +435,82 @@ impl History {
             });
         Ok(Page { items, next })
     }
+}
+
+impl History {
+    /// The tasks confirmed `succeeded` that completed in `[from, to)`, each
+    /// once. A task completes at the last delivered or failed event of its
+    /// runs, or at its last run's admission if none was recorded; the time an
+    /// outcome was recorded does not move it.
+    pub async fn completions(
+        &self,
+        project: &ProjectId,
+        from: u64,
+        to: u64,
+    ) -> Result<Vec<Completion>, StoreError> {
+        const SQL: &str = concat!(
+            "SELECT id, started_at, completed_at, metered FROM (SELECT t.id, \
+             (SELECT MIN(r.created_at) FROM runs r WHERE r.project_id = t.project_id \
+              AND r.task_id = t.id) AS started_at, \
+             COALESCE((SELECT MAX(e.at_unix_ms) FROM events e JOIN runs r \
+              ON r.project_id = e.project_id AND r.id = e.run_id \
+              WHERE r.project_id = t.project_id AND r.task_id = t.id \
+              AND e.kind IN ('delivered', 'failed') AND e.stage <> 'storage'), \
+             (SELECT MAX(r.created_at) FROM runs r WHERE r.project_id = t.project_id \
+              AND r.task_id = t.id)) AS completed_at, \
+             EXISTS (SELECT 1 FROM attempts a JOIN runs r \
+              ON r.project_id = a.project_id AND r.id = a.run_id \
+              JOIN reservations v ON v.project_id = a.project_id AND v.attempt_id = a.id \
+              WHERE r.project_id = t.project_id AND r.task_id = t.id \
+              AND a.dispatched_at IS NOT NULL AND v.amount > 0 \
+              AND NOT EXISTS (SELECT 1 FROM helper_attempts h \
+               WHERE h.project_id = a.project_id AND h.attempt_id = a.id)) AS metered \
+             FROM tasks t WHERE t.project_id = ?1 AND ",
+            success!(),
+            " = 'succeeded') WHERE completed_at >= ?2 AND completed_at < ?3 \
+             ORDER BY completed_at, id"
+        );
+        let rows = sqlx::query(SQL)
+            .bind(project.as_str())
+            .bind(millis(from)?)
+            .bind(millis(to)?)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(store_error)?;
+        rows.iter()
+            .map(|row| {
+                Ok(Completion {
+                    task_id: id(row, "id", TaskId::new)?,
+                    started_at_unix_ms: time(row, "started_at")?,
+                    completed_at_unix_ms: time(row, "completed_at")?,
+                    metered: row.try_get("metered").map_err(store_error)?,
+                })
+            })
+            .collect()
+    }
+
+    /// What the helper attempts created in `[from, to)` cost.
+    pub async fn helper_costs(
+        &self,
+        project: &ProjectId,
+        from: u64,
+        to: u64,
+    ) -> Result<Costs, StoreError> {
+        let mut snapshot = self.pool.begin().await.map_err(store_error)?;
+        let among = Attempts::Helpers(millis(from)?, millis(to)?);
+        Ok(Costs::of(&attempts(&mut snapshot, project, among).await?))
+    }
+}
+
+/// A confirmed task and when its work ran.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Completion {
+    pub task_id: TaskId,
+    /// Admission of its first run.
+    pub started_at_unix_ms: u64,
+    pub completed_at_unix_ms: u64,
+    /// Whether a priced call answered any of it. Helper calls do not count.
+    pub metered: bool,
 }
 
 impl SqliteStore {
@@ -632,7 +708,7 @@ async fn run(
         };
         events.push((time(row, "seq")?, event));
     }
-    let attempts = attempts(c, project, Some(&run), None).await?;
+    let attempts = attempts(c, project, Attempts::Run(&run)).await?;
     let folded = fold(&run, created, route.as_ref(), &events, &attempts);
     let result = outcomes(c, project, &task).await?;
     let summary = TraceSummary {
@@ -652,13 +728,25 @@ async fn run(
     Ok((summary, folded, result))
 }
 
-/// The attempts of a run or of a task, with what the ledger says of each.
+/// Which attempts to read.
+enum Attempts<'a> {
+    Run(&'a RunId),
+    Task(&'a TaskId),
+    /// Helper calls created from the first time up to the second.
+    Helpers(i64, i64),
+}
+
+/// Attempts with what the ledger says of each.
 async fn attempts(
     c: &mut SqliteConnection,
     project: &ProjectId,
-    run: Option<&RunId>,
-    task: Option<&TaskId>,
+    among: Attempts<'_>,
 ) -> Result<Vec<AttemptFacts>, StoreError> {
+    let (run, task, window) = match among {
+        Attempts::Run(run) => (Some(run), None, None),
+        Attempts::Task(task) => (None, Some(task), None),
+        Attempts::Helpers(from, to) => (None, None, Some((from, to))),
+    };
     // Every scope of an attempt's reservation has the same amount and state.
     let rows = sqlx::query(
         "SELECT a.id, a.run_id, a.state, a.created_at, a.dispatched_at, \
@@ -677,11 +765,16 @@ async fn attempts(
          LEFT JOIN reservations v ON v.project_id = a.project_id AND v.attempt_id = a.id \
           AND v.scope_kind = 'project' \
          WHERE a.project_id = ?1 AND (?2 IS NULL OR a.run_id = ?2) \
-         AND (?3 IS NULL OR r.task_id = ?3)",
+         AND (?3 IS NULL OR r.task_id = ?3) \
+         AND (?4 IS NULL OR (a.created_at >= ?4 AND a.created_at < ?5 AND EXISTS \
+          (SELECT 1 FROM helper_attempts h WHERE h.project_id = a.project_id \
+           AND h.attempt_id = a.id)))",
     )
     .bind(project.as_str())
     .bind(run.map(RunId::as_str))
     .bind(task.map(TaskId::as_str))
+    .bind(window.map(|w| w.0))
+    .bind(window.map(|w| w.1))
     .fetch_all(c)
     .await
     .map_err(store_error)?;

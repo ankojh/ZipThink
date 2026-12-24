@@ -478,6 +478,15 @@ impl Coordinator {
         // From here a dropped future keeps the hold: the mark may have landed.
         guard.advance(Phase::Sent);
         guard.run = Some((shared.clone(), call.kind.answers()));
+        if !call.kind.answers()
+            && let Some(ledger) = self.durable(budget)
+            && let Err(error) = ledger
+                .note_helper(shared.spec.project.clone(), guard.attempt.clone())
+                .await
+        {
+            done(guard.release(None)).await;
+            return Err(error.into_run_error(shared.spec.trace.clone()));
+        }
         if let Some(ledger) = self.durable(budget)
             && let Err(error) = ledger
                 .mark_dispatch(shared.spec.project.clone(), guard.attempt.clone())

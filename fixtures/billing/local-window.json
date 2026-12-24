@@ -1,0 +1,12 @@
+{
+  "connection": "workstation",
+  "source_id": "gpu-log",
+  "window_id": "run-1",
+  "revision": 1,
+  "unit": "requests",
+  "origin": "manual",
+  "observed_at_unix_ms": 1000000,
+  "start_unix_ms": 0,
+  "end_unix_ms": 1000000,
+  "compute_ms": 5400000
+}

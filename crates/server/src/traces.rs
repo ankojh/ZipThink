@@ -103,13 +103,17 @@ impl Traces {
 }
 
 /// The query of a list, with each value read at most once.
-struct Query<'a> {
+pub(crate) struct Query<'a> {
     request: &'a TraceId,
     values: BTreeMap<String, String>,
 }
 
 impl<'a> Query<'a> {
-    fn parse(uri: &Uri, allowed: &[&str], request: &'a TraceId) -> Result<Self, LocalError> {
+    pub(crate) fn parse(
+        uri: &Uri,
+        allowed: &[&str],
+        request: &'a TraceId,
+    ) -> Result<Self, LocalError> {
         let mut query = Self {
             request,
             values: BTreeMap::new(),
@@ -129,11 +133,11 @@ impl<'a> Query<'a> {
         Ok(query)
     }
 
-    fn refuse(&self, field: &str, reason: &'static str) -> LocalError {
+    pub(crate) fn refuse(&self, field: &str, reason: &'static str) -> LocalError {
         LocalError::new(ErrorCode::MalformedRequest, self.request).with_field(field, reason)
     }
 
-    fn read<T>(
+    pub(crate) fn read<T>(
         &self,
         name: &str,
         parse: impl FnOnce(&str) -> Option<T>,
@@ -144,7 +148,7 @@ impl<'a> Query<'a> {
             .transpose()
     }
 
-    fn time(&self, name: &str) -> Result<Option<u64>, LocalError> {
+    pub(crate) fn time(&self, name: &str) -> Result<Option<u64>, LocalError> {
         self.read(name, |v| {
             v.parse().ok().filter(|v| i64::try_from(*v).is_ok())
         })
@@ -154,7 +158,7 @@ impl<'a> Query<'a> {
         self.read("outcome", word)
     }
 
-    fn limit(&self) -> Result<u32, LocalError> {
+    pub(crate) fn limit(&self) -> Result<u32, LocalError> {
         let limit = self.read("limit", |v| v.parse::<u64>().ok().filter(|v| *v > 0))?;
         Ok(limit.map_or(DEFAULT_LIMIT, |v| v.min(u64::from(MAX_PAGE_LIMIT)) as u32))
     }
@@ -176,7 +180,7 @@ impl<'a> Query<'a> {
         *Fingerprint::of(&parts).as_bytes()
     }
 
-    fn after(
+    pub(crate) fn after(
         &self,
         key: &[u8; 32],
         list: &str,
@@ -197,6 +201,21 @@ impl<'a> Query<'a> {
         })
     }
 
+    /// The signed cursor that continues after `next`.
+    pub(crate) fn cursor(
+        &self,
+        key: &[u8; 32],
+        list: &str,
+        scope: &Scope,
+        next: Option<Position>,
+    ) -> Option<String> {
+        next.map(|next| {
+            let position = format!("{}/{}", next.created_at_unix_ms, next.id);
+            let signature = self.signature(key, list, scope, &position);
+            format!("{}.{}", hex(position.as_bytes()), hex(&signature))
+        })
+    }
+
     fn respond<T: Serialize>(
         &self,
         key: &[u8; 32],
@@ -204,11 +223,7 @@ impl<'a> Query<'a> {
         scope: &Scope,
         page: Page<T>,
     ) -> Response {
-        let next_cursor = page.next.map(|next| {
-            let position = format!("{}/{}", next.created_at_unix_ms, next.id);
-            let signature = self.signature(key, list, scope, &position);
-            format!("{}.{}", hex(position.as_bytes()), hex(&signature))
-        });
+        let next_cursor = self.cursor(key, list, scope, page.next);
         json(serde_json::json!({ "items": page.items, "next_cursor": next_cursor }))
     }
 }
@@ -232,11 +247,11 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-fn json(body: impl Serialize) -> Response {
+pub(crate) fn json(body: impl Serialize) -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
 }
 
-fn unavailable(request: &TraceId) -> LocalError {
+pub(crate) fn unavailable(request: &TraceId) -> LocalError {
     LocalError::new(ErrorCode::StoreUnavailable, request)
 }
 

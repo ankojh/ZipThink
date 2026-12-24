@@ -10,7 +10,7 @@ use zipthink_core::{
 use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{CancellationToken, Transport, header::HeaderMap};
 use zipthink_runtime::{Attempt, Call, Coordinator, Kind, Permit, RunBudget, RunSpec};
-use zipthink_store::SqliteStore;
+use zipthink_store::{History, SqliteStore};
 use zipthink_test_support::{FakeClock, within};
 
 const BODY: &str = r#"{"model":"mock-small","messages":[]}"#;
@@ -226,6 +226,11 @@ async fn test_b03_1() {
     assert_eq!(reason(&repair.err().unwrap()), "extra_calls_exhausted");
     assert_eq!(h.script.sends(), 4);
     assert_eq!(h.totals().await, (40, 0, 0));
+    // Only the compressor and renderer charges count as helpers.
+    let history = History::of(&h.store);
+    let project = project();
+    let helpers = history.helper_costs(&project, 0, i64::MAX as u64).await;
+    assert_eq!(helpers.unwrap().known_nanousd, Some(usd(20)));
 }
 
 #[tokio::test]

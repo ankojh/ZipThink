@@ -109,7 +109,14 @@ pub fn run(
     runtime.block_on(async {
         let clock: Arc<dyn Clock> = clock;
         match native::open(path, &config, registry, env, clock).await {
-            Ok(native) => serve(address, Arc::new(auth), ready, native, connections, &web).await,
+            Ok(native) => {
+                let Some(control) = native.control_routes(&config) else {
+                    eprintln!("serve failed: the operating system cannot supply randomness");
+                    return ExitCode::from(1);
+                };
+                let routes = control.merge(connections);
+                serve(address, Arc::new(auth), ready, native, routes, &web).await
+            }
             Err(message) => refuse(&message),
         }
     })
@@ -120,7 +127,7 @@ async fn serve(
     auth: Arc<Authenticator>,
     ready: bool,
     native: Native,
-    connections: axum::Router,
+    control: axum::Router,
     web: &Path,
 ) -> ExitCode {
     // Registered before listening, so that no signal is missed.
@@ -150,10 +157,6 @@ async fn serve(
             "native API routes are closed: set the variable named by server.api_key_env to open them"
         );
     }
-    let Some(control) = native.control_routes() else {
-        eprintln!("serve failed: the operating system cannot supply randomness");
-        return ExitCode::from(1);
-    };
     offer_codes(auth.clone());
 
     let shutdown = Shutdown::new();
@@ -170,7 +173,6 @@ async fn serve(
         .access_log(log)
         .native_routes(native.native_routes())
         .control_routes(control)
-        .control_routes(connections)
         .web_app(asset_routes(web))
         .route_body_limit(MESSAGES_PATH, MESSAGES_BODY_LIMIT)
         .serve(listener, shutdown)

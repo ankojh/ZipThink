@@ -15,8 +15,8 @@ pub use content::{
     KeyError, KeyLookup, MAX_ITEM_BYTES, Persistence, PurgeItem, PurgeKind, resolve,
 };
 pub use history::{
-    History, OpenHistoryError, OutcomeError, Page, Position, SessionSummary, TaskFilter,
-    TaskSummary, TraceDetail, TraceFilter, TraceSummary,
+    Completion, History, OpenHistoryError, OutcomeError, Page, Position, SessionSummary,
+    TaskFilter, TaskSummary, TraceDetail, TraceFilter, TraceSummary,
 };
 pub use memory::MemoryStore;
 pub use sqlite::{MIGRATOR, OpenError, SqliteStore, store_error};

@@ -30,6 +30,13 @@ connections:
     base_url: https://api.anthropic.com
     auth: {kind: api_key, env: ANTHROPIC_API_KEY}
     models: []
+  # Example subscription, only for recording observed allowance windows. Nothing
+  # is sent to it and no login is stored. `accounting` is metered when omitted;
+  # it may be `subscription` or `local` for a provider that ZipThink never prices.
+  # - alias: coding-plan
+  #   provider: external
+  #   accounting: subscription
+  #   auth: {kind: none}
 # The installation policy. Only this layer can grant permissions.
 policy:
   version: 1

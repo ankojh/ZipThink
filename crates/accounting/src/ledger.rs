@@ -186,6 +186,31 @@ impl Ledger {
             .await
     }
 
+    /// Marks a reserved attempt as a helper call, so that reports can subtotal
+    /// its charges apart. It changes no hold or limit.
+    pub async fn note_helper(
+        &self,
+        project: ProjectId,
+        attempt: AttemptId,
+    ) -> Result<(), StoreError> {
+        self.store
+            .write(move |c| {
+                Box::pin(async move {
+                    sqlx::query(
+                        "INSERT OR IGNORE INTO helper_attempts (project_id, attempt_id) \
+                         VALUES (?1, ?2)",
+                    )
+                    .bind(project.as_str())
+                    .bind(attempt.as_str())
+                    .execute(c)
+                    .await
+                    .map(drop)
+                    .map_err(store_error)
+                })
+            })
+            .await
+    }
+
     /// Records, durably and in one step, that the attempt is about to be sent.
     /// Send only after `Ok`.
     pub async fn mark_dispatch(

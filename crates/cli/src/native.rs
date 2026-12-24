@@ -15,7 +15,8 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, environment_lookup};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    MAX_CONCURRENT_CALLS, Messages, MessagesParts, content_routes, messages_routes, trace_routes,
+    MAX_CONCURRENT_CALLS, Messages, MessagesParts, allowance_routes, content_routes,
+    messages_routes, trace_routes,
 };
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 
@@ -171,12 +172,14 @@ impl Native {
     }
 
     /// Routes for the gateway's control router.
-    pub fn control_routes(&self) -> Option<Router> {
+    pub fn control_routes(&self, config: &InstallationConfig) -> Option<Router> {
         let content = self
             .content
             .clone()
             .map_or_else(Router::new, content_routes);
-        Some(content.merge(trace_routes(self.store.clone(), self.clock.clone())?))
+        let allowances = allowance_routes(config, self.store.clone(), self.clock.clone())?;
+        let traces = trace_routes(self.store.clone(), self.clock.clone())?;
+        Some(content.merge(traces).merge(allowances))
     }
 
     /// Call after the gateway has stopped: finishes every request and ledger

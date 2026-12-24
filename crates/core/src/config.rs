@@ -90,6 +90,20 @@ impl AuthKind {
     }
 }
 
+/// How a connection's use is accounted for. It changes no dispatch and grants
+/// no spend.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountBasis {
+    /// Priced per use from rate sheets and held by the ledger.
+    #[default]
+    Metered,
+    /// A flat plan. Never priced; its allowance is observed, not measured.
+    Subscription,
+    /// Local hardware. Never priced; compute time is not money.
+    Local,
+}
+
 /// A provider origin: scheme, host and port, with no path or credentials.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
@@ -152,7 +166,8 @@ impl Endpoint {
 pub struct Connection {
     pub alias: Alias,
     pub provider: Alias,
-    /// Only the mock may omit it: it then runs in process.
+    /// Only the mock, which then runs in process, and a connection that is not
+    /// metered may omit it.
     pub base_url: Option<Endpoint>,
     pub auth: AuthKind,
     /// The server environment variable that holds the credential.
@@ -164,6 +179,8 @@ pub struct Connection {
     pub data_classes: BTreeSet<Alias>,
     /// The `anthropic-version` to send when the caller gives none.
     pub api_version: Option<String>,
+    /// `metered` when the key is omitted.
+    pub accounting: AccountBasis,
 }
 
 impl Connection {
@@ -316,6 +333,7 @@ fn known_path(path: &[Step]) -> String {
         "connections.models",
         "connections.data_classes",
         "connections.api_version",
+        "connections.accounting",
         "policy",
     ];
     if let [Step::Key(first), rest @ ..] = path
@@ -538,16 +556,33 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         "models",
         "data_classes",
         "api_version",
+        "accounting",
     ];
     let section = Section::new(path, node, &keys)?;
     let provider = section.alias("provider")?;
+
+    let accounting = match section.get("accounting") {
+        None => AccountBasis::Metered,
+        Some(_) => match section.text("accounting")? {
+            "metered" => AccountBasis::Metered,
+            "subscription" => AccountBasis::Subscription,
+            "local" => AccountBasis::Local,
+            _ => return Err(error(section.field("accounting"), "invalid_basis")),
+        },
+    };
+    // The calls to these providers are priced, so they are metered.
+    if accounting != AccountBasis::Metered
+        && matches!(provider.as_str(), MOCK_PROVIDER | "anthropic")
+    {
+        return Err(error(section.field("accounting"), "provider_is_priced"));
+    }
 
     let base_url = match section.get("base_url") {
         Some(_) => Some(
             Endpoint::parse(section.text("base_url")?)
                 .ok_or_else(|| error(section.field("base_url"), "invalid_origin"))?,
         ),
-        None if provider.as_str() == MOCK_PROVIDER => None,
+        None if provider.as_str() == MOCK_PROVIDER || accounting != AccountBasis::Metered => None,
         None => return Err(error(section.field("base_url"), "required")),
     };
 
@@ -559,6 +594,10 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         "bearer" => AuthKind::Bearer,
         _ => AuthKind::Unsupported,
     };
+    // No login data of a subscription account is ever configured.
+    if accounting == AccountBasis::Subscription && auth != AuthKind::None {
+        return Err(error(auth_section.field("kind"), "not_allowed"));
+    }
     let env = match auth_section.get("env") {
         Some(_) if auth == AuthKind::None => {
             return Err(error(auth_section.field("env"), "not_allowed"));
@@ -598,6 +637,7 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         models,
         data_classes,
         api_version,
+        accounting,
     })
 }
 
