@@ -3011,7 +3011,9 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "zipthink-core",
+ "zipthink-fixtures",
 ]
 
 [[package]]

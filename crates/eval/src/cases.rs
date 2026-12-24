@@ -21,6 +21,7 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use zipthink_core::{ActionState, Fingerprint, NativeActionId};
+pub use zipthink_fixtures::RecordedTool;
 
 const MANIFEST: &str = "manifest.json";
 const HISTORY: &str = "history.json";
@@ -197,17 +198,6 @@ pub struct Simulator {
 pub struct TrustedAction {
     pub call_id: NativeActionId,
     pub state: ActionState,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RecordedTool {
-    pub turn: u32,
-    pub call_id: NativeActionId,
-    pub name: String,
-    pub arguments: String,
-    pub is_error: bool,
-    pub result: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -934,7 +924,7 @@ impl fmt::Display for SuiteError {
 
 impl std::error::Error for SuiteError {}
 
-fn is_label(text: &str) -> bool {
+pub(crate) fn is_label(text: &str) -> bool {
     (1..=64).contains(&text.len())
         && text
             .bytes()
