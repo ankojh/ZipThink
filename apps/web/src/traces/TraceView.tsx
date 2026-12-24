@@ -17,10 +17,11 @@ import {
 } from "./format";
 import type { Trace } from "./types";
 
-/** The list this trace was opened from. Only the sessions view is a target. */
+/** The view this trace was opened from: the session list or an experiment. */
 function returnTarget(search: string): string {
   const target = localPath(new URLSearchParams(search).get("return") ?? "/sessions");
-  return /^\/sessions($|\?)/.test(target) ? target : "/sessions";
+  const known = /^\/sessions($|\?)|^\/experiments\/[A-Za-z0-9._:-]+$/.test(target);
+  return known ? target : "/sessions";
 }
 
 /** One run's metadata. It never asks for content. */
@@ -35,7 +36,9 @@ export function TraceView({ id }: { id: string }) {
   return (
     <>
       <p className="pages">
-        <Link href={back}>Back to sessions</Link>
+        <Link href={back}>
+          {back.startsWith("/experiments/") ? "Back to the experiment" : "Back to sessions"}
+        </Link>
         <button type="button" onClick={result.reload}>
           Reload
         </button>

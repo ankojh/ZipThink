@@ -184,6 +184,8 @@ pub struct JobCell {
     pub reason: Option<String>,
     /// The ledger attempts it dispatched.
     pub attempts: Vec<AttemptId>,
+    /// The trace of its stored run, if it dispatched any attempt.
+    pub trace_id: Option<TraceId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -356,6 +358,18 @@ impl Jobs {
 
     pub fn variants(&self) -> &Variants {
         &self.parts.variants
+    }
+
+    /// The variant's group, the model it asks for (if one is configured), and
+    /// whether the current price sheet covers that model.
+    pub fn describe<'a>(&'a self, variant: &'a dyn Variant) -> (Group, Option<&'a str>, bool) {
+        let model = self.paid_model(variant);
+        let now = self.parts.clock.now();
+        let priced = match (&self.parts.paid, model, now) {
+            (Some(paid), Some(model), Ok(now)) => covered(paid, model, now.unix_ms),
+            _ => false,
+        };
+        (variant.group(), model, priced)
     }
 
     /// The price sheet a paid submission must name, if paid jobs can run.
@@ -571,21 +585,11 @@ impl Jobs {
             return invalid("price_revision", "not_the_current_sheet");
         }
         let now = self.parts.clock.now().map_err(|_| JobError::Store)?;
-        let one = Limits {
-            max_input_tokens: 1,
-            max_output_tokens: 1,
-            tools: &[],
-        };
         for variant in variants {
             let Some(model) = self.paid_model(variant.as_ref()) else {
                 return invalid("variants", "model_not_configured");
             };
-            let covered = {
-                let asked = (model, "standard", None);
-                let connection = &paid.price_connection;
-                variant::dearest(&paid.prices, connection, asked, &one, now.unix_ms).is_ok()
-            };
-            if !covered {
+            if !covered(paid, model, now.unix_ms) {
                 return invalid("price_revision", "model_not_priced");
             }
         }
@@ -1027,6 +1031,24 @@ impl Jobs {
             trace,
         })
     }
+}
+
+/// Whether the sheet prices `model` at this time.
+fn covered(paid: &PaidDeps, model: &str, at_unix_ms: u64) -> bool {
+    let one = Limits {
+        max_input_tokens: 1,
+        max_output_tokens: 1,
+        tools: &[],
+    };
+    let asked = (model, "standard", None);
+    variant::dearest(
+        &paid.prices,
+        &paid.price_connection,
+        asked,
+        &one,
+        at_unix_ms,
+    )
+    .is_ok()
 }
 
 /// The public code of an error, such as `budget_exceeded`.

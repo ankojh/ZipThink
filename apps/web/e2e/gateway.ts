@@ -23,8 +23,11 @@ export interface Gateway {
 
 const quote = (word: string) => `'${word.replaceAll("'", "'\\''")}'`;
 
-/** `edit` changes the configuration before the server reads it. */
-export async function startGateway(edit = (config: string) => config): Promise<Gateway> {
+/** `edit` changes the configuration before the server reads it; `more` adds server variables. */
+export async function startGateway(
+  edit = (config: string) => config,
+  more: NodeJS.ProcessEnv = {},
+): Promise<Gateway> {
   const directory = mkdtempSync(join(tmpdir(), "zipthink-e2e-"));
   const config = join(directory, "config.yaml");
   // The example, plus a connection whose key is set and must never be shown.
@@ -44,6 +47,7 @@ export async function startGateway(edit = (config: string) => config): Promise<G
     XDG_DATA_HOME: join(directory, "data"),
     ZIPTHINK_API_KEY: PROJECT_KEY,
     ZIPTHINK_E2E_PLANTED: PLANTED_KEY,
+    ...more,
   };
   const binary = join(ROOT, "target/debug/zipthink");
   const command = [binary, "serve", "--config", config, "--listen", "127.0.0.1:0"];

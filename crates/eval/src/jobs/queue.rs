@@ -9,7 +9,9 @@ use std::sync::Arc;
 use sqlx::{Connection as _, Row as _, SqliteConnection, sqlite::SqliteRow};
 use tokio::sync::Mutex;
 use zipthink_accounting::DispatchGate;
-use zipthink_core::{AttemptId, BoxFuture, Clock, JobId, PrincipalId, ProjectId, StoreError};
+use zipthink_core::{
+    AttemptId, BoxFuture, Clock, JobId, PrincipalId, ProjectId, StoreError, TraceId,
+};
 use zipthink_store::{SqliteStore, store_error};
 
 use super::{
@@ -824,9 +826,13 @@ async fn record(
     .map_err(store_error)?
     .ok_or(StoreError::NotFound)?;
     let attempts = sqlx::query(
-        "SELECT ordinal, attempt_id FROM job_attempts WHERE job_id = ?1 ORDER BY ordinal, rowid",
+        "SELECT j.ordinal, j.attempt_id, r.trace_id FROM job_attempts j \
+         LEFT JOIN attempts a ON a.project_id = ?2 AND a.id = j.attempt_id \
+         LEFT JOIN runs r ON r.project_id = a.project_id AND r.id = a.run_id \
+         WHERE j.job_id = ?1 ORDER BY j.ordinal, j.rowid",
     )
     .bind(job.as_str())
+    .bind(project.as_str())
     .fetch_all(&mut *c)
     .await
     .map_err(store_error)?;
@@ -849,17 +855,18 @@ async fn record(
             state: CellState::parse(&get::<String>(&row, "state")?)?,
             reason: get(&row, "reason")?,
             attempts: Vec::new(),
+            trace_id: None,
         });
     }
     for attempt in attempts {
         let ordinal = small(&attempt, "ordinal")? as usize;
         let id = AttemptId::new(get::<String>(&attempt, "attempt_id")?)
             .map_err(|_| StoreError::Unavailable)?;
-        cells
-            .get_mut(ordinal)
-            .ok_or(StoreError::Unavailable)?
-            .attempts
-            .push(id);
+        let cell = cells.get_mut(ordinal).ok_or(StoreError::Unavailable)?;
+        cell.attempts.push(id);
+        if let Some(trace) = get::<Option<String>>(&attempt, "trace_id")? {
+            cell.trace_id = Some(TraceId::new(trace).map_err(|_| StoreError::Unavailable)?);
+        }
     }
     let cap: Option<i64> = get(&row, "cap")?;
     Ok(JobRecord {

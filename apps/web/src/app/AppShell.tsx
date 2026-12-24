@@ -9,6 +9,7 @@ const SECTIONS = [
   ["/setup", "Setup"],
   ["/sessions", "Sessions"],
   ["/experiments", "Experiments"],
+  ["/review", "Review"],
   ["/settings", "Settings"],
 ] as const;
 

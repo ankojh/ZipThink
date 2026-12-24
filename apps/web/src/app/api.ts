@@ -12,6 +12,8 @@ export class ApiError extends Error {
     readonly code?: string,
     /** The first rejected input, such as `storage` or `cursor`. */
     readonly field?: string,
+    /** Why that input was rejected, such as `required_for_paid`. */
+    readonly reason?: string,
   ) {
     super(kind);
     this.name = "ApiError";
@@ -24,6 +26,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** A 401 answers this call only and does not end the signed-in session. */
   anonymous?: boolean;
+  /** Sent as `Idempotency-Key`: the same key is the same submission. */
+  idempotencyKey?: string;
 }
 
 const PREFIX = "/zipthink/v1/";
@@ -39,13 +43,14 @@ function failure(status: number): FailureKind {
 const stable = (value: unknown) =>
   typeof value === "string" && /^[a-z0-9_.-]{1,64}$/.test(value) ? value : undefined;
 
-/** The code and field of `{"error": SafeError}`. */
-async function refusal(response: Response): Promise<[string?, string?]> {
+/** The code, field and reason of `{"error": SafeError}`. */
+async function refusal(response: Response): Promise<[string?, string?, string?]> {
   try {
     const { error } = (await response.json()) as {
-      error?: { code?: unknown; fields?: { field?: unknown }[] };
+      error?: { code?: unknown; fields?: { field?: unknown; reason?: unknown }[] };
     };
-    return [stable(error?.code), stable(error?.fields?.[0]?.field)];
+    const first = error?.fields?.[0];
+    return [stable(error?.code), stable(first?.field), stable(first?.reason)];
   } catch {
     return [];
   }
@@ -77,7 +82,7 @@ export class ApiClient {
     if (url.origin !== window.location.origin || !url.pathname.startsWith(PREFIX)) {
       throw new Error("not a control route");
     }
-    const { method = "GET", body, signal, anonymous } = options;
+    const { method = "GET", body, signal, anonymous, idempotencyKey } = options;
     const controller = new AbortController();
     const cancel = () => controller.abort();
     if (signal?.aborted) cancel();
@@ -86,6 +91,7 @@ export class ApiClient {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers["content-type"] = "application/json";
     if (method !== "GET" && this.#csrf) headers["x-zipthink-csrf"] = this.#csrf;
+    if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
     const stopIfCancelled = () => {
       if (controller.signal.aborted) throw new DOMException("cancelled", "AbortError");
     };
@@ -115,12 +121,68 @@ export class ApiClient {
           this.reset();
           this.onUnauthorized();
         }
-        const [code, field] = data as [string?, string?];
-        throw new ApiError(failure(response.status), response.status, code, field);
+        const [code, field, reason] = data as [string?, string?, string?];
+        throw new ApiError(failure(response.status), response.status, code, field, reason);
       }
       return data as T;
     } finally {
       signal?.removeEventListener("abort", cancel);
+      this.#inFlight.delete(controller);
+    }
+  }
+
+  /**
+   * Reads a server-sent stream, handing `onText` each piece of text until it
+   * returns false, the server ends it, or `signal` cancels it.
+   */
+  async stream(
+    path: string,
+    signal: AbortSignal,
+    onText: (text: string) => Promise<boolean>,
+  ): Promise<void> {
+    if (!path.startsWith(PREFIX)) throw new Error("not a control route");
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    if (signal.aborted) cancel();
+    signal.addEventListener("abort", cancel);
+    this.#inFlight.add(controller);
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    const read = async <T>(step: () => Promise<T>): Promise<T> => {
+      try {
+        return await step();
+      } catch {
+        if (controller.signal.aborted) throw new DOMException("cancelled", "AbortError");
+        throw new ApiError("offline");
+      }
+    };
+    try {
+      const response = await read(() =>
+        fetch(path, {
+          credentials: "same-origin",
+          cache: "no-store",
+          redirect: "error",
+          signal: controller.signal,
+        }),
+      );
+      if (!response.ok) {
+        if (response.status === 401) {
+          this.reset();
+          this.onUnauthorized();
+        }
+        const [code, field, reason] = await refusal(response);
+        throw new ApiError(failure(response.status), response.status, code, field, reason);
+      }
+      if (response.status === 204 || !response.body) return;
+      reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      for (;;) {
+        const { done, value } = await read(() => reader!.read());
+        if (done || controller.signal.aborted) return;
+        if (!(await onText(decoder.decode(value, { stream: true })))) return;
+      }
+    } finally {
+      void reader?.cancel().catch(() => {});
+      signal.removeEventListener("abort", cancel);
       this.#inFlight.delete(controller);
     }
   }

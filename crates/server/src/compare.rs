@@ -118,7 +118,11 @@ async fn suites(
     let variants: Vec<Value> = jobs
         .variants()
         .iter()
-        .map(|v| json!({"id": v.id(), "modes": v.modes()}))
+        .map(|v| {
+            let (group, model, priced) = jobs.describe(v.as_ref());
+            json!({"id": v.id(), "modes": v.modes(), "group": group, "model": model,
+                "priced": priced})
+        })
         .collect();
     Ok(Json(json!({
         "suites": suites,
@@ -170,7 +174,7 @@ fn view(status: &JobStatus) -> Value {
         .cells
         .iter()
         .map(|c| {
-            json!({
+            let mut cell = json!({
                 "cell": c.ordinal,
                 "case_id": c.case_id,
                 "variant": c.variant_id,
@@ -179,7 +183,12 @@ fn view(status: &JobStatus) -> Value {
                 "state": c.state,
                 "reason": c.reason,
                 "attempts": c.attempts,
-            })
+            });
+            // Only a cell that sent a request has a stored trace to open.
+            if let Some(trace) = &c.trace_id {
+                cell["trace_id"] = json!(trace);
+            }
+            cell
         })
         .collect();
     let usd = |nanos: u64| {

@@ -1,6 +1,9 @@
 import { AppShell } from "./app/AppShell";
 import { Page } from "./app/Page";
 import { Link, usePath } from "./app/router";
+import { JobProgress } from "./experiments/JobProgress";
+import { NewExperiment } from "./experiments/NewExperiment";
+import { ReviewPage } from "./review/ReviewPage";
 import { SessionProvider, useSession } from "./app/SessionProvider";
 import { SessionList } from "./sessions/SessionList";
 import { ConnectionSetup } from "./setup/ConnectionSetup";
@@ -23,7 +26,10 @@ const PROBLEMS = {
 
 function Root() {
   const { state, refresh } = useSession();
+  const path = usePath().replace(/(.)\/$/, "$1");
   if (state.phase === "signed_in") {
+    // Blind review has a layout of its own, with nothing about any experiment.
+    if (path === "/review") return <ReviewPage />;
     return (
       <AppShell project={state.project}>
         <Routes />
@@ -63,6 +69,14 @@ function Routes() {
       </Page>
     );
   }
+  const job = /^\/experiments\/([A-Za-z0-9._:-]{1,128})$/.exec(path)?.[1];
+  if (job && job !== "new") {
+    return (
+      <Page key={path} title="Experiment">
+        <JobProgress id={job} />
+      </Page>
+    );
+  }
   switch (path) {
     case "/":
     case "/setup":
@@ -80,7 +94,19 @@ function Routes() {
     case "/experiments":
       return (
         <Page key="experiments" title="Experiments">
-          <p>Comparisons are not available in this version yet.</p>
+          <p>
+            A comparison runs a frozen suite of cases under several policies. Its address is the job:
+            open it again to resume watching.
+          </p>
+          <p>
+            <Link href="/experiments/new">New comparison</Link>
+          </p>
+        </Page>
+      );
+    case "/experiments/new":
+      return (
+        <Page key="new-experiment" title="New comparison">
+          <NewExperiment />
         </Page>
       );
     case "/settings":
