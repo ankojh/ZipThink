@@ -321,10 +321,21 @@ pub struct ReplayContext {
     events: Arc<dyn EventSink>,
     /// IDs count from the start of the trial.
     sends: u64,
+    /// The request a job's runner prepared for this trial.
+    request: Option<NativeEnvelope>,
     output: TempDir,
 }
 
 impl ReplayContext {
+    /// The prepared request of a job's trial; `None` outside one.
+    pub fn request(&self) -> Option<&NativeEnvelope> {
+        self.request.as_ref()
+    }
+
+    pub(crate) fn set_request(&mut self, request: NativeEnvelope) {
+        self.request = Some(request);
+    }
+
     pub fn new(case: &Case, mode: ReplayMode, events: Arc<dyn EventSink>) -> Result<Self, Denied> {
         let spec = case.spec();
         admit(spec, &mode)?;
@@ -354,6 +365,7 @@ impl ReplayContext {
             tools: ToolReplay::new(case.case_id(), spec.simulator.recorded_tools.clone()),
             events,
             sends: 0,
+            request: None,
             output: output_dir().map_err(|_| deny(DenyReason::OutputDirectory))?,
         })
     }

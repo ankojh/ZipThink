@@ -5,6 +5,8 @@
 pub mod cases;
 pub mod jobs;
 pub mod replay;
+pub mod schedule;
+pub mod variants;
 
 pub use cases::{Case, CaseV1, ManifestV1, ProviderInput, Split, Suite, SuiteError, freeze};
 pub use replay::{ReplayContext, ReplayMode};

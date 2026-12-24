@@ -11,10 +11,15 @@ use zipthink_core::{
     ProjectId, Protocol, RunError, Scope, policy::Alias, policy::Usd, run::Operation,
 };
 use zipthink_eval::{
-    Suite, freeze,
+    Case, Suite, freeze,
     jobs::{
         CellState, JobError, JobMode, JobQueue, JobRequest, Jobs, JobsParts, PaidCell, PaidDeps,
         SuiteSource, TrialKey, Variant, Variants,
+    },
+    schedule::schedule,
+    variants::{
+        BREVITY_INSTRUCTION, CacheSeen, Controls, Group, Models, Verdict, differences,
+        original_request, pairings,
     },
 };
 use zipthink_fixtures::{MockServer, Scenario, Script};
@@ -27,7 +32,10 @@ const EXAMPLE: &str = include_str!("../../../config/example.yaml");
 const PRICES: &str = r#"{"version":"test-1","synthetic":true,"rows":[{"connection":"mock",
 "model":"mock-small","currency":"USD","tier":"standard","location":"global",
 "effective_from":"2020-01-01",
-"per_mtok":{"input":"2","cache_read":"1","cache_write":"3","output":"5"}}]}"#;
+"per_mtok":{"input":"2","cache_read":"1","cache_write":"3","output":"5"}},
+{"connection":"mock","model":"mock-small-2026-01-01","currency":"USD","tier":"standard",
+"location":"global","effective_from":"2020-01-01",
+"per_mtok":{"input":"1","cache_read":"1","cache_write":"1","output":"1"}}]}"#;
 const OK: &str = r#""response":{"chunks":[{"text":"{}"}]}"#;
 const STALL: &str = r#""fault":"stall""#;
 
@@ -121,11 +129,10 @@ async fn harness(cases: usize, steps: &[&str]) -> Harness {
         "provider: mock\n    base_url: \"http://{}\"\n",
         server.addr()
     );
-    let yaml = EXAMPLE.replacen("provider: mock\n", &base, 1).replacen(
-        "max_spend_usd: \"0.00\"",
-        "max_spend_usd: \"1\"",
-        1,
-    );
+    let yaml = EXAMPLE
+        .replacen("provider: mock\n", &base, 1)
+        .replacen("[mock-small]", "[mock-small, mock-small-2026-01-01]", 1)
+        .replacen("max_spend_usd: \"0.00\"", "max_spend_usd: \"1\"", 1);
     let config = InstallationConfig::from_yaml(yaml.as_bytes()).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let data = directory.path().join("data");
@@ -152,12 +159,16 @@ async fn harness(cases: usize, steps: &[&str]) -> Harness {
 impl Harness {
     /// The jobs of one process over this installation.
     fn jobs(&self) -> Arc<Jobs> {
-        let clock = Arc::new(self.clock.clone());
-        let connection = self.config.connection("mock").unwrap();
         let mut variants = Variants::default();
         for name in ["direct", "brevity", "cheap"] {
             variants.register(Arc::new(Probe(name)));
         }
+        self.jobs_of(variants)
+    }
+
+    fn jobs_of(&self, variants: Variants) -> Arc<Jobs> {
+        let clock = Arc::new(self.clock.clone());
+        let connection = self.config.connection("mock").unwrap();
         let paid = PaidDeps {
             coordinator: Coordinator::new(clock.clone(), Some(self.ledger.clone())),
             ledger: self.ledger.clone(),
@@ -168,7 +179,7 @@ impl Harness {
             connection: Alias::new("mock").unwrap(),
             policy: Arc::new(self.config.effective_policy().policy().clone()),
         };
-        Arc::new(Jobs::new(JobsParts {
+        let jobs = Jobs::new(JobsParts {
             project: project(),
             queue: JobQueue::durable(self.store.clone(), clock.clone()),
             suites: vec![SuiteSource {
@@ -178,6 +189,10 @@ impl Harness {
             variants,
             paid: Some(paid),
             clock,
+        });
+        Arc::new(jobs.with_models(Models {
+            main: Some("mock-small".into()),
+            cheap: Some("mock-small-2026-01-01".into()),
         }))
     }
 
@@ -311,4 +326,157 @@ async fn two_workers_cannot_pass_the_job_cap() {
     assert!(reasons.contains(&"budget_exceeded"), "{reasons:?}");
     let exposure = status.cost.held.nanos() + status.cost.unresolved.nanos();
     assert!(exposure > 0 && exposure <= 12_000_000, "{exposure}");
+}
+
+/// A scripted message naming `model`, with the given usage counters.
+fn answer(model: &str, usage: Value) -> String {
+    let body = json!({"type": "message", "role": "assistant", "model": model,
+        "content": [], "stop_reason": "end_turn", "usage": usage});
+    format!(
+        r#""response":{{"chunks":[{{"text":{}}}]}}"#,
+        json!(body.to_string())
+    )
+}
+
+/// Compression in name, but it changes the model.
+struct Swapped;
+
+impl Variant for Swapped {
+    fn id(&self) -> &str {
+        "swapped"
+    }
+
+    fn modes(&self) -> &[JobMode] {
+        &[JobMode::Offline]
+    }
+
+    fn prepare(&self, original: &[u8], _: &Controls) -> Result<Vec<u8>, RunError> {
+        let text = String::from_utf8_lossy(original);
+        Ok(text.replace("mock-small", "mock-other").into_bytes())
+    }
+}
+
+#[tokio::test]
+async fn test_d04_1() {
+    let controls = Controls {
+        model: "mock-small".into(),
+        cheap_model: Some("mock-small-2026-01-01".into()),
+        effort: None,
+        max_output_tokens: 4096,
+    };
+    let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/suites/core");
+    let core = Suite::load(&core).unwrap();
+    let builtin = Variants::builtin();
+    // Every case, with and without tools and system text.
+    for case in core.cases() {
+        let original = original_request(&case.provider_input(), &controls);
+        let sent = |name| {
+            let variant = builtin.get(name).unwrap();
+            variant.prepare(&original, &controls).unwrap()
+        };
+        assert_eq!(sent("direct"), original);
+        assert_eq!(differences(&original, &sent("cheap")), ["~/model"]);
+        let brief = sent("brevity");
+        let changed = differences(&original, &brief);
+        assert_eq!(changed.len(), 1, "{changed:?}");
+        let added = changed[0].strip_prefix('+').unwrap();
+        let brief: Value = serde_json::from_slice(&brief).unwrap();
+        let added = brief.pointer(added).unwrap();
+        assert_eq!(added["text"], BREVITY_INSTRUCTION);
+    }
+
+    // Through a job, against answers from two snapshots of one alias.
+    let usage = json!({"input_tokens": 1, "output_tokens": 1});
+    let (old, new) = (
+        answer("snapshot-1", usage.clone()),
+        answer("snapshot-2", usage),
+    );
+    let h = harness(1, &[&old, &new]).await;
+    let mut variants = Variants::builtin();
+    variants.register(Arc::new(Swapped));
+    let jobs = h.jobs_of(variants);
+    let request = h.request(&["direct", "brevity"], 1, Some("1"));
+    let paid = jobs.create(&scope(), &key("a"), request).await.unwrap();
+    within(jobs.run_job(paid.job_id.clone())).await.unwrap();
+    let status = jobs.status(&project(), paid.job_id.clone()).await.unwrap();
+    let trials = jobs.trials(&project(), paid.job_id).await.unwrap();
+    assert_eq!(trials[0].spec.digest, trials[1].spec.digest);
+    let pair = pairings(&status.job.cells, &trials);
+    assert_eq!(pair[0].verdict, Verdict::SnapshotDiffers);
+
+    let request = h.request(&["direct", "cheap", "swapped"], 1, None);
+    let offline = jobs.create(&scope(), &key("b"), request).await.unwrap();
+    within(jobs.run_job(offline.job_id.clone())).await.unwrap();
+    let status = jobs.status(&project(), offline.job_id.clone()).await;
+    let cells = status.unwrap().job.cells;
+    let trials = jobs.trials(&project(), offline.job_id).await.unwrap();
+    for pair in pairings(&cells, &trials) {
+        let cell = &cells[pair.ordinal as usize];
+        if cell.variant_id == "cheap" {
+            assert_eq!(pair.verdict, Verdict::ModelChange);
+            assert_eq!(trials[pair.ordinal as usize].group, Group::ModelChange);
+        } else {
+            assert_eq!(cell.reason.as_deref(), Some("controls_changed"));
+            assert_eq!(pair.verdict, Verdict::Partial);
+        }
+    }
+    let unsupported = json!({"suite_digest": "", "variants": ["direct"], "repeats": 1,
+        "mode": "offline", "effort": "extreme"});
+    assert!(serde_json::from_value::<JobRequest>(unsupported).is_err());
+}
+
+#[tokio::test]
+async fn test_d04_2() {
+    // One response reports a cache read. The rest say nothing about the cache.
+    let warm = answer(
+        "mock-small",
+        json!({"input_tokens": 1, "output_tokens": 1, "cache_read_input_tokens": 7}),
+    );
+    let silent = answer("mock-small", json!({"input_tokens": 1, "output_tokens": 1}));
+    let mut steps = vec![warm.as_str()];
+    steps.extend([silent.as_str(); 8]);
+    let h = harness(1, &steps).await;
+    let jobs = h.jobs_of(Variants::builtin());
+    let three = ["brevity", "cheap", "direct"];
+    let mut request = h.request(&three, 3, Some("1"));
+    request.seed = 7;
+    request.cache = vec![zipthink_eval::jobs::Stratum::Warm];
+    let first = jobs.create(&scope(), &key("a"), request.clone()).await;
+    let first = first.unwrap().job_id;
+    let second = jobs.create(&scope(), &key("b"), request).await.unwrap();
+
+    let cells = async |job| jobs.status(&project(), job).await.unwrap().job.cells;
+    let order = |cells: &[zipthink_eval::jobs::JobCell]| -> Vec<String> {
+        cells.iter().map(|c| c.variant_id.clone()).collect()
+    };
+    let stored = order(&cells(first.clone()).await);
+    assert_eq!(stored, order(&cells(second.job_id).await));
+    let mut starts: Vec<&String> = stored.iter().step_by(3).collect();
+    starts.sort();
+    assert_eq!(starts, three);
+    // The stored order is a function of the seed and names alone.
+    let case = h
+        .suite
+        .cases()
+        .iter()
+        .map(Case::case_id)
+        .collect::<Vec<_>>();
+    let names = three.map(String::from);
+    let again = schedule(7, &case, &names, 3, &[zipthink_eval::jobs::Stratum::Warm]);
+    let again: Vec<String> = again.into_iter().map(|slot| slot.variant_id).collect();
+    assert_eq!(stored, again);
+
+    within(jobs.run_job(first.clone())).await.unwrap();
+    let cells = cells(first.clone()).await;
+    let trials = jobs.trials(&project(), first).await.unwrap();
+    assert!(cells.iter().all(|c| c.state == CellState::Completed));
+    let seen: Vec<_> = trials.iter().map(|t| t.observed_cache).collect();
+    assert_eq!(seen[0], CacheSeen::Warm);
+    assert!(seen[1..].iter().all(|seen| *seen == CacheSeen::Unknown));
+    // No pair with a silent side counts as warm.
+    let pairs = pairings(&cells, &trials);
+    assert_eq!(pairs.len(), 6);
+    assert!(pairs.iter().all(|pair| pair.cache == CacheSeen::Unknown));
+    // The second job ran nothing: only its own cells are claimed.
+    assert_eq!(h.script.sends(), 9);
 }

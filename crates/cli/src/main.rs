@@ -2,6 +2,7 @@
 //! failure, 2 invalid usage or configuration, 3 the selected connection is
 //! unavailable.
 
+mod compare;
 mod doctor;
 mod init;
 mod inspect;
@@ -17,7 +18,10 @@ const USAGE: &str = "usage: zipthink --version
        zipthink init [--config PATH] [--json]
        zipthink doctor --offline [--config PATH] [--json]
        zipthink serve [--mode observe] [--listen IP:PORT] [--web DIR] [--config PATH]
-       zipthink inspect TRACE_ID [--config PATH] [--json]";
+       zipthink inspect TRACE_ID [--config PATH] [--json]
+       zipthink compare --suite NAME --policies LIST [--offline] [--repeat N] [--seed N]
+                        [--effort LEVEL] [--config PATH]
+       zipthink compare ... --metered --max-spend USD --price-revision REV";
 
 #[derive(Default)]
 struct Options {
@@ -64,6 +68,9 @@ fn main() -> ExitCode {
     if rest.is_empty() && (command == "--version" || command == "-V") {
         println!("zipthink {}", zipthink_core::VERSION);
         return ExitCode::SUCCESS;
+    }
+    if command == "compare" {
+        return compare::run(rest, &env);
     }
     let init = command == "init";
     let serve = command == "serve";

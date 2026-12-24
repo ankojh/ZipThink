@@ -30,13 +30,20 @@ use zipthink_providers::Transport;
 use zipthink_runtime::{Coordinator, RunSpec};
 
 pub use queue::{Claim, JobQueue};
+pub(crate) use variant::variant_error;
 pub use variant::{PaidCell, Variant, Variants};
 
 use queue::{CellEnd, Inserted, NewJob};
+use variant::Seen;
 
 use crate::{
     cases::{Case, Suite},
     replay::{ReplayContext, ReplayMode, admit},
+    schedule::schedule,
+    variants::{
+        Controls, Effort, Group, MAX_OUTPUT_TOKENS, Models, NO_MODEL, Trial, TrialSpec,
+        differences, original_request, tool_names,
+    },
 };
 
 pub const MAX_REPEATS: u32 = 20;
@@ -141,6 +148,9 @@ pub struct JobRequest {
     /// The price sheet version. Required for paid jobs.
     #[serde(default)]
     pub price_revision: Option<String>,
+    /// Sent with every arm. The provider's default when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<Effort>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -270,6 +280,7 @@ pub struct JobsParts {
 /// Submits, runs, reports and cancels the comparison jobs of one installation.
 pub struct Jobs {
     parts: JobsParts,
+    models: Models,
     /// Moves after every stored change.
     changes: watch::Sender<u64>,
     /// The cancellation of each cell a worker of this process holds.
@@ -304,11 +315,22 @@ impl Jobs {
     pub fn new(parts: JobsParts) -> Self {
         Self {
             parts,
+            models: Models::default(),
             changes: watch::Sender::new(0),
             active: Mutex::default(),
             stop: CancellationToken::new(),
             workers: Mutex::default(),
         }
+    }
+
+    /// The models the installation authorizes for comparisons.
+    pub fn with_models(mut self, models: Models) -> Self {
+        self.models = models;
+        self
+    }
+
+    pub fn models(&self) -> &Models {
+        &self.models
     }
 
     pub fn variants(&self) -> &Variants {
@@ -405,8 +427,23 @@ impl Jobs {
             if !variant.modes().contains(&request.mode) {
                 return invalid("variants", "mode_not_supported");
             }
+            if variant.group() == Group::ModelChange {
+                match &self.models.cheap {
+                    None => return invalid("variants", "cheap_model_not_configured"),
+                    Some(cheap) if Some(cheap) == self.models.main.as_ref() => {
+                        return invalid("variants", "cheap_model_is_main_model");
+                    }
+                    Some(_) => {}
+                }
+            }
             variants.push(variant);
         }
+        let controls = Controls {
+            model: self.models.main.clone().unwrap_or_else(|| NO_MODEL.into()),
+            cheap_model: self.models.cheap.clone(),
+            effort: request.effort,
+            max_output_tokens: MAX_OUTPUT_TOKENS,
+        };
         let cells = u32::try_from(suite.cases().len())
             .ok()
             .and_then(|n| n.checked_mul(u32::try_from(variants.len()).ok()?))
@@ -433,17 +470,14 @@ impl Jobs {
                 .await
                 .map_err(|_| JobError::Store)?;
         }
-        let mut grid = Vec::new();
-        for repeat in 0..request.repeats {
-            for case in suite.cases() {
-                for stratum in &request.cache {
-                    for variant in &request.variants {
-                        let cell = (case.case_id().to_owned(), variant.clone(), repeat, *stratum);
-                        grid.push(cell);
-                    }
-                }
-            }
-        }
+        let ids: Vec<&str> = suite.cases().iter().map(Case::case_id).collect();
+        let grid = schedule(
+            request.seed,
+            &ids,
+            &request.variants,
+            request.repeats,
+            &request.cache,
+        );
         let total = grid.len();
         let job = NewJob {
             id: job_id.clone(),
@@ -458,6 +492,7 @@ impl Jobs {
             cap: cap.map(Usd::nanos),
             price_revision: request.price_revision,
             cells: grid,
+            controls,
         };
         match queue.insert(job).await? {
             Inserted::Created => {
@@ -479,6 +514,14 @@ impl Jobs {
             durable: self.parts.queue.is_durable(),
             outbound_calls: mode == JobMode::Paid,
         }
+    }
+
+    /// The model a variant's paid calls ask for.
+    fn paid_model<'a>(&'a self, variant: &'a dyn Variant) -> Option<&'a str> {
+        variant.paid_model().or(match variant.group() {
+            Group::Compression => self.models.main.as_deref(),
+            Group::ModelChange => self.models.cheap.as_deref(),
+        })
     }
 
     fn check_paid(
@@ -513,11 +556,14 @@ impl Jobs {
             tools: &[],
         };
         for variant in variants {
-            let covered = variant.paid_model().is_some_and(|model| {
+            let Some(model) = self.paid_model(variant.as_ref()) else {
+                return invalid("variants", "model_not_configured");
+            };
+            let covered = {
                 let asked = (model, "standard", None);
                 let connection = &paid.price_connection;
                 variant::dearest(&paid.prices, connection, asked, &one, now.unix_ms).is_ok()
-            });
+            };
             if !covered {
                 return invalid("price_revision", "model_not_priced");
             }
@@ -533,6 +579,12 @@ impl Jobs {
             return invalid("suite_digest", "case_not_allowed_for_connection");
         }
         Ok(())
+    }
+
+    /// What each cell that got as far as a request sent and saw, by ordinal.
+    /// Set it against the cells with [`crate::variants::pairings`].
+    pub async fn trials(&self, project: &ProjectId, job: JobId) -> Result<Vec<Trial>, JobError> {
+        Ok(self.parts.queue.trials(project.clone(), job).await?)
     }
 
     pub async fn status(&self, project: &ProjectId, job: JobId) -> Result<JobStatus, JobError> {
@@ -666,10 +718,14 @@ impl Jobs {
     /// Claims the next cell of this installation. A claim that records no
     /// dispatch intent can be taken over once its lease runs out.
     pub async fn claim(&self) -> Result<Option<Claim>, StoreError> {
+        self.claim_of(None).await
+    }
+
+    async fn claim_of(&self, only: Option<JobId>) -> Result<Option<Claim>, StoreError> {
         // Long enough for either mode; the dispatch intent renews it.
         let lease = self.lease_ms(JobMode::Paid);
         let project = self.parts.project.clone();
-        let (claim, changed) = self.parts.queue.claim(project, lease).await?;
+        let (claim, changed) = self.parts.queue.claim(project, only, lease).await?;
         if changed {
             self.changed();
         }
@@ -682,6 +738,18 @@ impl Jobs {
             Some(claim) => self.run(claim).await.map(|()| true),
             None => Ok(false),
         }
+    }
+
+    /// Runs one job's cells one at a time, in their stored order, for a
+    /// process that starts no workers. No other job's cell is touched.
+    pub async fn run_job(&self, job: JobId) -> Result<(), StoreError> {
+        while !self.is_halted() {
+            match self.claim_of(Some(job.clone())).await? {
+                Some(claim) => self.run(claim).await?,
+                None => break,
+            }
+        }
+        Ok(())
     }
 
     /// Runs a claimed cell and records how it ended.
@@ -730,16 +798,76 @@ impl Jobs {
             cache_stratum: claim.stratum,
             variant_id: claim.variant_id.clone(),
         };
+        let request = self.prepare(claim, variant.as_ref(), case).await?;
         match claim.mode {
             JobMode::Offline => {
-                self.offline_trial(claim, variant.as_ref(), case, &trial)
+                self.offline_trial(claim, variant.as_ref(), case, &trial, request)
                     .await
             }
             JobMode::Paid => {
-                self.paid_trial(claim, variant.as_ref(), case, &trial, token)
+                self.paid_trial(claim, variant.as_ref(), case, &trial, request, token)
                     .await
             }
         }
+    }
+
+    /// Materializes a cell's request from the job's frozen controls, stores its
+    /// record, and refuses one that changes more than its group may.
+    async fn prepare(
+        &self,
+        claim: &Claim,
+        variant: &dyn Variant,
+        case: &Case,
+    ) -> Result<NativeEnvelope, &'static str> {
+        let queue = &self.parts.queue;
+        let project = self.parts.project.clone();
+        let controls = queue.controls(project, claim.job.clone()).await;
+        let controls = controls.map_err(|_| "controls_missing")?;
+        let input = case.provider_input();
+        let original = original_request(&input, &controls);
+        let sent = variant.prepare(&original, &controls);
+        let sent = sent.map_err(|error| reason(&error))?;
+        let differences = differences(&original, &sent);
+        let native = NativeEnvelope::parse(Protocol::AnthropicMessages, sent)
+            .map_err(|_| "request_unreadable")?;
+        let price_revision = claim.price_revision.as_deref().unwrap_or_default();
+        let digest = Fingerprint::of(&[
+            b"zipthink.spec.1",
+            case.digest().as_bytes(),
+            price_revision.as_bytes(),
+            &original,
+        ]);
+        let spec = TrialSpec {
+            digest: digest
+                .as_bytes()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect(),
+            case_digest: case.digest().to_owned(),
+            cache_intent: claim.stratum,
+            model: native.view().model.clone().unwrap_or_default(),
+            effort: controls.effort,
+            tools: tool_names(&input),
+            max_output_tokens: controls.max_output_tokens,
+            price_revision: claim.price_revision.clone(),
+        };
+        let group = variant.group();
+        let allowed = group.allows(&differences);
+        queue
+            .record_trial(claim.clone(), group, spec, differences)
+            .await
+            .map_err(|_| "store_unavailable")?;
+        if !allowed {
+            return Err("controls_changed");
+        }
+        // The installation may have withdrawn a model since the job was made.
+        if claim.mode == JobMode::Paid && variant.paid_model().is_none() {
+            let authorized = self.paid_model(variant);
+            if authorized.is_none() || native.view().model.as_deref() != authorized {
+                return Err("model_not_authorized");
+            }
+        }
+        Ok(native)
     }
 
     async fn offline_trial(
@@ -748,10 +876,12 @@ impl Jobs {
         variant: &dyn Variant,
         case: &Case,
         trial: &TrialKey,
+        request: NativeEnvelope,
     ) -> Result<CellEnd, &'static str> {
         let script = variant.script(case).ok_or("variant_unavailable")?;
         let mut replay = ReplayContext::new(case, ReplayMode::Offline(script), Arc::new(NoEvents))
             .map_err(|_| "case_denied")?;
+        replay.set_request(request);
         let lease = self.lease_ms(JobMode::Offline);
         match self.parts.queue.record_sent(claim.clone(), lease).await {
             Ok(()) => {}
@@ -771,6 +901,7 @@ impl Jobs {
         variant: &dyn Variant,
         case: &Case,
         trial: &TrialKey,
+        request: NativeEnvelope,
         token: &CancellationToken,
     ) -> Result<CellEnd, &'static str> {
         let paid = self.parts.paid.as_ref().ok_or("paid_not_available")?;
@@ -793,13 +924,17 @@ impl Jobs {
             clock: self.parts.clock.as_ref(),
             case,
             budget: budget.clone(),
+            request,
+            seen: Seen::default(),
         };
         let run = variant.run_paid(trial, &mut cell).await;
+        let observed = self.parts.queue.observe(claim.clone(), cell.seen).await;
         // Whatever the variant reports, an unsettled send is unresolved.
         if !budget.unresolved().is_empty() {
             return Ok(CellEnd::Unresolved("cost_unknown"));
         }
         run.map_err(|error| reason(&error))?;
+        observed.map_err(|_| "store_unavailable")?;
         Ok(CellEnd::Completed)
     }
 

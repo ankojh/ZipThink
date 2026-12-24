@@ -14,9 +14,17 @@ use zipthink_store::{SqliteStore, store_error};
 
 use super::{
     CellState, JobCell, JobEvent, JobMode, JobRecord, JobState, MAX_WAITING_JOBS, Stratum,
+    variant::Seen,
+};
+use crate::{
+    schedule::{ORDER_VERSION, Slot},
+    variants::{BREVITY_VERSION, CacheSeen, Controls, Effort, Group, Trial, TrialSpec},
 };
 
-const SCHEMA: &str = include_str!("../../../../migrations/0006_jobs.sql");
+const SCHEMA: [&str; 2] = [
+    include_str!("../../../../migrations/0006_jobs.sql"),
+    include_str!("../../../../migrations/0007_job_trials.sql"),
+];
 
 type Write<'c, T> = BoxFuture<'c, Result<T, StoreError>>;
 
@@ -47,7 +55,8 @@ pub(super) struct NewJob {
     pub cap: Option<u64>,
     pub price_revision: Option<String>,
     /// Case, variant, repeat and cache stratum, in running order.
-    pub cells: Vec<(String, String, u32, Stratum)>,
+    pub cells: Vec<Slot>,
+    pub controls: Controls,
 }
 
 pub(super) enum Inserted {
@@ -99,10 +108,12 @@ impl JobQueue {
         let mut connection = SqliteConnection::connect("sqlite::memory:")
             .await
             .map_err(store_error)?;
-        sqlx::raw_sql(SCHEMA)
-            .execute(&mut connection)
-            .await
-            .map_err(store_error)?;
+        for schema in SCHEMA {
+            sqlx::raw_sql(schema)
+                .execute(&mut connection)
+                .await
+                .map_err(store_error)?;
+        }
         Ok(Self {
             db: Db::Memory(Arc::new(Mutex::new(connection))),
             clock,
@@ -164,16 +175,54 @@ impl JobQueue {
         self.write(move |c| Box::pin(insert(c, job, at))).await
     }
 
+    /// What the job holds still.
+    pub(super) async fn controls(
+        &self,
+        project: ProjectId,
+        job: JobId,
+    ) -> Result<Controls, StoreError> {
+        self.read(move |c| Box::pin(controls(c, project, job)))
+            .await
+    }
+
+    /// Stores what a claimed cell is about to send. A claim that was taken
+    /// over writes nothing.
+    pub(super) async fn record_trial(
+        &self,
+        claim: Claim,
+        group: Group,
+        spec: TrialSpec,
+        differences: Vec<String>,
+    ) -> Result<(), StoreError> {
+        self.write(move |c| Box::pin(record_trial(c, claim, group, spec, differences)))
+            .await
+    }
+
+    /// Stores what the response of a claimed cell reported.
+    pub(super) async fn observe(&self, claim: Claim, seen: Seen) -> Result<(), StoreError> {
+        self.write(move |c| Box::pin(observe(c, claim, seen))).await
+    }
+
+    /// The trial records of a job's cells, by ordinal.
+    pub(super) async fn trials(
+        &self,
+        project: ProjectId,
+        job: JobId,
+    ) -> Result<Vec<Trial>, StoreError> {
+        self.read(move |c| Box::pin(trials(c, project, job))).await
+    }
+
     /// Takes the next queued cell of the oldest open job, or a cell whose lease
     /// ran out before a dispatch intent was recorded. A sent cell whose lease
     /// ran out becomes unresolved and is never claimed again.
     pub(super) async fn claim(
         &self,
         project: ProjectId,
+        only: Option<JobId>,
         lease_ms: u64,
     ) -> Result<(Option<Claim>, bool), StoreError> {
         let at = self.now()?;
-        self.write(move |c| Box::pin(claim(c, project, at, lease_ms)))
+        self.write(move |c| Box::pin(claim(c, project, only, at, lease_ms)))
             .await
     }
 
@@ -403,17 +452,32 @@ async fn insert(c: &mut SqliteConnection, job: NewJob, at: i64) -> Result<Insert
     .execute(&mut *c)
     .await
     .map_err(store_error)?;
-    for (ordinal, (case, variant, repeat, stratum)) in (0u32..).zip(&job.cells) {
+    let controls = &job.controls;
+    sqlx::query(
+        "INSERT INTO job_controls (job_id, model, cheap_model, effort, max_output_tokens, \
+         brevity_version, order_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    )
+    .bind(job.id.as_str())
+    .bind(&controls.model)
+    .bind(&controls.cheap_model)
+    .bind(controls.effort.map(Effort::as_str))
+    .bind(i64::try_from(controls.max_output_tokens).map_err(|_| StoreError::Unavailable)?)
+    .bind(BREVITY_VERSION)
+    .bind(ORDER_VERSION)
+    .execute(&mut *c)
+    .await
+    .map_err(store_error)?;
+    for (ordinal, slot) in (0u32..).zip(&job.cells) {
         sqlx::query(
             "INSERT INTO job_cells (job_id, ordinal, case_id, variant_id, repeat, cache_stratum, \
              state) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'queued')",
         )
         .bind(job.id.as_str())
         .bind(ordinal)
-        .bind(case)
-        .bind(variant)
-        .bind(repeat)
-        .bind(stratum.as_str())
+        .bind(&slot.case_id)
+        .bind(&slot.variant_id)
+        .bind(slot.repeat)
+        .bind(slot.cache_stratum.as_str())
         .execute(&mut *c)
         .await
         .map_err(store_error)?;
@@ -422,10 +486,143 @@ async fn insert(c: &mut SqliteConnection, job: NewJob, at: i64) -> Result<Insert
     Ok(Inserted::Created)
 }
 
+async fn controls(
+    c: &mut SqliteConnection,
+    project: ProjectId,
+    job: JobId,
+) -> Result<Controls, StoreError> {
+    let row = sqlx::query(
+        "SELECT k.model, k.cheap_model, k.effort, k.max_output_tokens FROM job_controls k \
+         JOIN jobs j ON j.id = k.job_id WHERE j.id = ?1 AND j.project_id = ?2",
+    )
+    .bind(job.as_str())
+    .bind(project.as_str())
+    .fetch_optional(c)
+    .await
+    .map_err(store_error)?
+    .ok_or(StoreError::NotFound)?;
+    Ok(Controls {
+        model: get(&row, "model")?,
+        cheap_model: get(&row, "cheap_model")?,
+        effort: get::<Option<String>>(&row, "effort")?
+            .map(|text| Effort::parse(&text).ok_or(StoreError::Unavailable))
+            .transpose()?,
+        max_output_tokens: u64::try_from(get::<i64>(&row, "max_output_tokens")?)
+            .map_err(|_| StoreError::Unavailable)?,
+    })
+}
+
+async fn record_trial(
+    c: &mut SqliteConnection,
+    claim: Claim,
+    group: Group,
+    spec: TrialSpec,
+    differences: Vec<String>,
+) -> Result<(), StoreError> {
+    let json = |list: &[String]| serde_json::to_string(list).map_err(|_| StoreError::Unavailable);
+    sqlx::query(
+        "INSERT OR REPLACE INTO job_trials (job_id, ordinal, variant_group, spec_digest, \
+         case_digest, model, tools, differences) \
+         SELECT job_id, ordinal, ?4, ?5, ?6, ?7, ?8, ?9 FROM job_cells \
+         WHERE job_id = ?1 AND ordinal = ?2 AND generation = ?3 AND state = 'leased'",
+    )
+    .bind(claim.job.as_str())
+    .bind(claim.ordinal)
+    .bind(claim.generation)
+    .bind(group.as_str())
+    .bind(&spec.digest)
+    .bind(&spec.case_digest)
+    .bind(&spec.model)
+    .bind(json(&spec.tools)?)
+    .bind(json(&differences)?)
+    .execute(c)
+    .await
+    .map_err(store_error)?;
+    Ok(())
+}
+
+async fn observe(c: &mut SqliteConnection, claim: Claim, seen: Seen) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE job_trials SET observed_model = ?4, observed_cache = ?5, stop = ?6 \
+         WHERE job_id = ?1 AND ordinal = ?2 AND EXISTS (SELECT 1 FROM job_cells \
+         WHERE job_id = ?1 AND ordinal = ?2 AND generation = ?3)",
+    )
+    .bind(claim.job.as_str())
+    .bind(claim.ordinal)
+    .bind(claim.generation)
+    .bind(seen.model)
+    .bind(seen.cache.as_str())
+    .bind(seen.stop)
+    .execute(c)
+    .await
+    .map_err(store_error)?;
+    Ok(())
+}
+
+async fn trials(
+    c: &mut SqliteConnection,
+    project: ProjectId,
+    job: JobId,
+) -> Result<Vec<Trial>, StoreError> {
+    let controls = controls(c, project, job.clone()).await?;
+    let revision: Option<String> =
+        sqlx::query_scalar("SELECT price_revision FROM jobs WHERE id = ?1")
+            .bind(job.as_str())
+            .fetch_one(&mut *c)
+            .await
+            .map_err(store_error)?;
+    let rows = sqlx::query(
+        "SELECT t.ordinal, t.variant_group, t.spec_digest, t.case_digest, t.model, t.tools, \
+         t.differences, t.observed_model, t.observed_cache, t.stop, c.cache_stratum \
+         FROM job_trials t JOIN job_cells c ON c.job_id = t.job_id AND c.ordinal = t.ordinal \
+         WHERE t.job_id = ?1 ORDER BY t.ordinal",
+    )
+    .bind(job.as_str())
+    .fetch_all(c)
+    .await
+    .map_err(store_error)?;
+    let list = |row: &SqliteRow, name| {
+        serde_json::from_str::<Vec<String>>(&get::<String>(row, name)?)
+            .map_err(|_| StoreError::Unavailable)
+    };
+    let mut trials = Vec::with_capacity(rows.len());
+    for row in rows {
+        trials.push(Trial {
+            ordinal: small(&row, "ordinal")?,
+            group: match get::<String>(&row, "variant_group")?.as_str() {
+                "compression" => Group::Compression,
+                "model_change" => Group::ModelChange,
+                _ => return Err(StoreError::Unavailable),
+            },
+            spec: TrialSpec {
+                digest: get(&row, "spec_digest")?,
+                case_digest: get(&row, "case_digest")?,
+                cache_intent: Stratum::parse(&get::<String>(&row, "cache_stratum")?)?,
+                model: get(&row, "model")?,
+                effort: controls.effort,
+                tools: list(&row, "tools")?,
+                max_output_tokens: controls.max_output_tokens,
+                price_revision: revision.clone(),
+            },
+            differences: list(&row, "differences")?,
+            observed_model: get(&row, "observed_model")?,
+            observed_cache: match get::<String>(&row, "observed_cache")?.as_str() {
+                "cold" => CacheSeen::Cold,
+                "warm" => CacheSeen::Warm,
+                "unknown" => CacheSeen::Unknown,
+                _ => return Err(StoreError::Unavailable),
+            },
+            stop: get(&row, "stop")?,
+        });
+    }
+    Ok(trials)
+}
+
 /// Also says whether it changed anything.
 async fn claim(
     c: &mut SqliteConnection,
     project: ProjectId,
+    only: Option<JobId>,
     at: i64,
     lease_ms: u64,
 ) -> Result<(Option<Claim>, bool), StoreError> {
@@ -439,7 +636,8 @@ async fn claim(
          lease_expires_unix_ms = ?3 \
          WHERE (job_id, ordinal) = (SELECT c.job_id, c.ordinal FROM job_cells c \
            JOIN jobs j ON j.id = c.job_id \
-           WHERE j.project_id = ?1 AND j.state IN ('queued', 'running') AND (c.state = 'queued' \
+           WHERE j.project_id = ?1 AND (?4 IS NULL OR j.id = ?4) \
+           AND j.state IN ('queued', 'running') AND (c.state = 'queued' \
              OR (c.state = 'leased' AND c.lease_expires_unix_ms < ?2)) \
            ORDER BY j.created_at_unix_ms, j.id, c.ordinal LIMIT 1) \
          RETURNING job_id, ordinal, generation, case_id, variant_id, repeat, cache_stratum",
@@ -447,6 +645,7 @@ async fn claim(
     .bind(project.as_str())
     .bind(at)
     .bind(later(at, lease_ms))
+    .bind(only.as_ref().map(JobId::as_str))
     .fetch_optional(&mut *c)
     .await
     .map_err(store_error)?;

@@ -4,21 +4,29 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use serde_json::json;
-use zipthink_accounting::{Limits, Query, RateSheet, Reservation, Tool, Unbounded};
+use zipthink_accounting::{
+    Evidence, Limits, Measurement, Query, RateSheet, Receipt, Reservation, Tool, Unbounded,
+};
 use zipthink_core::{
-    BoxFuture, Clock, ErrorCode, NativeEnvelope, Protocol, RunError, Stage,
+    BoxFuture, Clock, ErrorCode, Measure, NativeEnvelope, RunError, Stage,
     config::DEFAULT_DATA_CLASS,
+    policy::{Alias, Usd},
 };
 use zipthink_fixtures::Scenario;
-use zipthink_providers::{anthropic::messages::Request, header::HeaderMap};
+use zipthink_providers::{
+    anthropic::messages::{Request, Response, Stop, unbilled_error},
+    header::HeaderMap,
+};
 use zipthink_runtime::{Attempt, Call, Kind, RunBudget};
 
 use super::{JobMode, PaidDeps, TrialKey};
 use crate::{
     cases::Case,
     replay::{ReplayContext, SendError, admit_request},
+    variants::{CacheSeen, Controls, Group},
 };
+
+const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 /// One arm of a comparison. Each cell is one call of one of the two `run`
 /// methods; neither may repeat a call that may have been sent.
@@ -29,39 +37,70 @@ pub trait Variant: Send + Sync {
     /// The modes it can really run.
     fn modes(&self) -> &[JobMode];
 
-    /// The scripted responses of an offline trial.
-    fn script(&self, _case: &Case) -> Option<Scenario> {
-        None
+    /// Which comparison it belongs to.
+    fn group(&self) -> Group {
+        Group::Compression
     }
 
+    /// The request this arm sends, made from the original one. It may differ
+    /// only where its [`Group`] allows, or the cell fails before any send.
+    fn prepare(&self, original: &[u8], _controls: &Controls) -> Result<Vec<u8>, RunError> {
+        Ok(original.to_vec())
+    }
+
+    /// The scripted responses of an offline trial.
+    fn script(&self, _case: &Case) -> Option<Scenario> {
+        Scenario::from_json(OFFLINE_SCRIPT.as_bytes()).ok()
+    }
+
+    /// Sends [`ReplayContext::request`] once, unless overridden.
     fn run_offline<'a>(
         &'a self,
         _trial: &'a TrialKey,
-        _replay: &'a mut ReplayContext,
+        replay: &'a mut ReplayContext,
     ) -> BoxFuture<'a, Result<(), RunError>> {
-        Box::pin(std::future::ready(Err(unsupported())))
+        Box::pin(async move {
+            let native = replay.request().cloned().ok_or_else(unsupported)?;
+            match replay.send(native).await {
+                Ok(_) => Ok(()),
+                Err(SendError::Run(error)) => Err(error),
+                Err(SendError::Denied(_)) => Err(variant_error(ErrorCode::Denied)),
+                Err(SendError::Diverged(_)) => Err(variant_error(ErrorCode::Conflict)),
+            }
+        })
     }
 
-    /// The model of its paid calls. A submission is refused unless the price
-    /// sheet covers it.
+    /// The model of its paid calls, if it is not the one its group takes from
+    /// the job's [`Controls`]. A submission is refused unless the price sheet
+    /// covers it.
     fn paid_model(&self) -> Option<&str> {
         None
     }
 
+    /// Sends [`PaidCell::request`] once and settles it, unless overridden.
     fn run_paid<'a>(
         &'a self,
         _trial: &'a TrialKey,
-        _cell: &'a mut PaidCell<'_>,
+        cell: &'a mut PaidCell<'_>,
     ) -> BoxFuture<'a, Result<(), RunError>> {
-        Box::pin(std::future::ready(Err(unsupported())))
+        Box::pin(async move {
+            let request = cell.request().clone();
+            cell.call(Kind::Main, &request).await
+        })
     }
 }
 
+/// The scripted answer of an offline trial. It checks that the harness works
+/// and measures nothing about a model; no tool step is replayed.
+const OFFLINE_SCRIPT: &str = r#"{"version":1,"name":"offline","steps":[{"id":"answer",
+"method":"POST","path":"/v1/messages","response":{"chunks":[{"text":
+"{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Scripted answer.\"}]}"}]}}]}"#;
+
 fn unsupported() -> RunError {
-    error(ErrorCode::Unsupported)
+    variant_error(ErrorCode::Unsupported)
 }
 
-fn error(code: ErrorCode) -> RunError {
+pub(crate) fn variant_error(code: ErrorCode) -> RunError {
     // A variant has no trace of its own; only the code is kept.
     let trace = zipthink_core::TraceId::new("trc_00000000000000000000000000000000");
     RunError::new(code, trace.expect("a valid ID")).with_stage(Stage::Validation)
@@ -72,10 +111,10 @@ fn error(code: ErrorCode) -> RunError {
 pub struct Variants(BTreeMap<String, Arc<dyn Variant>>);
 
 impl Variants {
-    /// What can run today: the offline direct baseline.
+    /// The matched baselines: `direct`, `brevity` and `cheap`.
     pub fn builtin() -> Self {
         let mut variants = Self::default();
-        variants.register(Arc::new(OfflineDirect));
+        crate::variants::register(&mut variants);
         variants
     }
 
@@ -93,51 +132,11 @@ impl Variants {
     }
 }
 
-/// Sends the case's input once to a scripted answer. It checks that the harness
-/// works; it measures nothing about a model, and replays no tool step.
-struct OfflineDirect;
-
-const OFFLINE_SCRIPT: &str = r#"{"version":1,"name":"offline-direct","steps":[{"id":"answer",
-"method":"POST","path":"/v1/messages","response":{"chunks":[{"text":
-"{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Scripted answer.\"}]}"}]}}]}"#;
-
-impl Variant for OfflineDirect {
-    fn id(&self) -> &str {
-        "direct"
-    }
-
-    fn modes(&self) -> &[JobMode] {
-        &[JobMode::Offline]
-    }
-
-    fn script(&self, _case: &Case) -> Option<Scenario> {
-        Scenario::from_json(OFFLINE_SCRIPT.as_bytes()).ok()
-    }
-
-    fn run_offline<'a>(
-        &'a self,
-        _trial: &'a TrialKey,
-        replay: &'a mut ReplayContext,
-    ) -> BoxFuture<'a, Result<(), RunError>> {
-        Box::pin(async move {
-            let input =
-                serde_json::to_string(replay.input()).map_err(|_| error(ErrorCode::Internal))?;
-            let body = json!({
-                "model": "offline-direct",
-                "max_tokens": 1024,
-                "messages": [{"role": "user", "content": input}],
-            });
-            let native =
-                NativeEnvelope::parse(Protocol::AnthropicMessages, body.to_string().into_bytes())
-                    .map_err(|_| error(ErrorCode::Internal))?;
-            match replay.send(native).await {
-                Ok(_) => Ok(()),
-                Err(SendError::Run(error)) => Err(error),
-                Err(SendError::Denied(_)) => Err(error(ErrorCode::Denied)),
-                Err(SendError::Diverged(_)) => Err(error(ErrorCode::Conflict)),
-            }
-        })
-    }
+/// A safe label for the model a response named.
+fn model_of(body: &[u8]) -> Option<String> {
+    let body: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let model = body.get("model")?.as_str()?;
+    Alias::new(model).map(|model| model.as_str().to_owned())
 }
 
 /// One paid cell. Every send is bounded from the job's price sheet, held
@@ -148,12 +147,99 @@ pub struct PaidCell<'a> {
     pub(super) clock: &'a dyn Clock,
     pub(super) case: &'a Case,
     pub(super) budget: RunBudget,
+    pub(super) request: NativeEnvelope,
+    pub(super) seen: Seen,
+}
+
+/// What a response reported.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Seen {
+    pub model: Option<String>,
+    pub cache: CacheSeen,
+    pub stop: Option<&'static str>,
 }
 
 impl PaidCell<'_> {
     /// The only part of the case a model may be given.
     pub fn input(&self) -> crate::cases::ProviderInput {
         self.case.provider_input()
+    }
+
+    /// The prepared request of this arm.
+    pub fn request(&self) -> &NativeEnvelope {
+        &self.request
+    }
+
+    /// Sends once, reads the whole answer, records what it reported and settles
+    /// the attempt. Anything but a message is an error.
+    pub async fn call(&mut self, kind: Kind, native: &NativeEnvelope) -> Result<(), RunError> {
+        let mut attempt = self.send(kind, native, &HeaderMap::new()).await?;
+        let body = match attempt.read_to_end(MAX_RESPONSE_BYTES).await {
+            Ok(body) => body,
+            Err(error) => {
+                attempt.finish(None).await?;
+                return Err(error);
+            }
+        };
+        let status = attempt.status();
+        let answer = Response::read(&body);
+        let measured = answer.usage.as_deref().map(Measurement::anthropic_messages);
+        if let Some(Measure::Measured(read)) =
+            measured.as_ref().map(|m| m.usage().cache_read_tokens)
+        {
+            self.seen.cache = if read > 0 {
+                CacheSeen::Warm
+            } else {
+                CacheSeen::Cold
+            };
+        }
+        if answer.is_message {
+            self.seen.model = model_of(&body);
+            self.seen.stop = Some(match answer.stop {
+                Stop::Finished => "finished",
+                Stop::Refusal => "refusal",
+                Stop::Truncated => "truncated",
+                Stop::Paused => "paused",
+                Stop::Unknown => "unknown",
+            });
+        }
+        let source_id = attempt.id().as_str().to_owned();
+        let evidence = match &measured {
+            Some(measured) => self.usage_evidence(source_id, native, measured),
+            None => (answer.is_error && unbilled_error(status)).then(|| {
+                Evidence::Receipt(Receipt {
+                    source_id,
+                    currency: "USD".into(),
+                    amount: Usd::default(),
+                })
+            }),
+        };
+        attempt.finish(evidence).await?;
+        if (200..=299).contains(&status) && answer.is_message {
+            Ok(())
+        } else {
+            Err(variant_error(ErrorCode::UpstreamRejected))
+        }
+    }
+
+    fn usage_evidence(
+        &self,
+        source_id: String,
+        native: &NativeEnvelope,
+        measured: &Measurement,
+    ) -> Option<Evidence> {
+        let facts = Request::read(native.bytes())?;
+        let model = native.view().model.clone()?;
+        let query = Query {
+            connection: &self.deps.price_connection,
+            model: &model,
+            currency: "USD",
+            tier: if facts.fast { "fast" } else { "standard" },
+            location: facts.inference_geo.as_deref().unwrap_or("global"),
+        };
+        let at = self.clock.now().ok()?;
+        let charge = Box::new(self.deps.prices.price(&query, measured, at.unix_ms));
+        Some(Evidence::Usage { source_id, charge })
     }
 
     /// For usage evidence, with [`PaidCell::price_connection`].
@@ -174,7 +260,7 @@ impl PaidCell<'_> {
         native: &NativeEnvelope,
         headers: &HeaderMap,
     ) -> Result<Attempt, RunError> {
-        admit_request(self.case.case_id(), native).map_err(|_| error(ErrorCode::Denied))?;
+        admit_request(self.case.case_id(), native).map_err(|_| variant_error(ErrorCode::Denied))?;
         let bound = self.bound(native);
         let call = Call {
             kind,

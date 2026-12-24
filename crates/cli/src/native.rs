@@ -11,7 +11,10 @@ use zipthink_core::{
     capability::Registry,
     config::{Connection, Endpoint, MOCK_PROVIDER},
 };
-use zipthink_eval::jobs::{JobQueue, Jobs, JobsParts, PaidDeps, SuiteSource, Variants};
+use zipthink_eval::{
+    jobs::{JobQueue, Jobs, JobsParts, PaidDeps, SuiteSource, Variants},
+    variants::Models,
+};
 use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, environment_lookup};
 use zipthink_runtime::Coordinator;
@@ -44,15 +47,56 @@ pub struct Native {
     mock: Option<MockServer>,
 }
 
+/// The installation's stores, ledger and comparison jobs, with no worker
+/// started and no listener but a built-in mock's.
+pub struct Installation {
+    pub jobs: Arc<Jobs>,
+    runs: Arc<dyn RunStore>,
+    ledger: Option<Ledger>,
+    content: Option<Arc<ContentStore>>,
+    capturing: bool,
+    store: Option<Arc<SqliteStore>>,
+    pub connection: Connection,
+    price_connection: &'static str,
+    prices: RateSheet,
+    /// The mock provider of a selected mock connection that names no address.
+    mock: Option<MockServer>,
+}
+
+impl Installation {
+    /// Whether jobs and spend outlive the process.
+    pub fn is_durable(&self) -> bool {
+        self.store.is_some()
+    }
+
+    /// Waits for the jobs' writes and closes the store.
+    pub async fn close(self) {
+        let Self {
+            jobs,
+            runs,
+            ledger,
+            content,
+            store,
+            mock,
+            ..
+        } = self;
+        jobs.stop().await;
+        drop(mock);
+        drop((jobs, runs, ledger, content));
+        if let Some(store) = store.and_then(Arc::into_inner) {
+            store.close().await;
+        }
+    }
+}
+
 /// Opens the stores in the configured mode and applies the configured project
 /// spend limit. Nothing is sent.
-pub async fn open(
+pub async fn installation(
     path: &Path,
     config: &InstallationConfig,
-    registry: Registry,
     env: &dyn Fn(&str) -> Option<OsString>,
     clock: Arc<dyn Clock>,
-) -> Result<Native, String> {
+) -> Result<Installation, String> {
     let policy = config.effective_policy().policy().clone();
     let connection = config
         .connection(config.selected.as_str())
@@ -124,14 +168,54 @@ pub async fn open(
         directory: beside.join(&suite.path),
         digest: suite.digest.clone(),
     });
-    let jobs = Arc::new(Jobs::new(JobsParts {
+    let models = Models {
+        main: config.main_model.as_ref().map(|m| m.as_str().to_owned()),
+        cheap: config.cheap_model.as_ref().map(|m| m.as_str().to_owned()),
+    };
+    let jobs = Jobs::new(JobsParts {
         project: config.project.clone(),
         queue,
         suites: suites.collect(),
         variants: Variants::builtin(),
         paid,
         clock: clock.clone(),
-    }));
+    });
+    let jobs = Arc::new(jobs.with_models(models));
+    Ok(Installation {
+        jobs,
+        runs,
+        ledger,
+        content,
+        capturing,
+        store,
+        connection,
+        price_connection,
+        prices,
+        mock,
+    })
+}
+
+/// [`installation`], with the job workers started and the native routes.
+pub async fn open(
+    path: &Path,
+    config: &InstallationConfig,
+    registry: Registry,
+    env: &dyn Fn(&str) -> Option<OsString>,
+    clock: Arc<dyn Clock>,
+) -> Result<Native, String> {
+    let policy = config.effective_policy().policy().clone();
+    let Installation {
+        jobs,
+        runs,
+        ledger,
+        content,
+        capturing,
+        store,
+        connection,
+        price_connection,
+        prices,
+        mock,
+    } = installation(path, config, env, clock.clone()).await?;
     jobs.start()
         .await
         .map_err(|error| format!("comparison jobs: {error}"))?;

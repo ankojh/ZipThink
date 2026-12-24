@@ -39,8 +39,12 @@ connections:
   #   auth: {kind: none}
 # Evaluation suites that comparison jobs may list and run, each at the digest you
 # reviewed (`sha256:...`, from the suite's history.json). A changed or withdrawn
-# suite is refused. Relative paths are beside this file.
+# suite is refused. Relative paths are beside this file. Paid comparisons ask for
+# main_model; the separate cheap-only arm runs only if you name cheap_model.
+# Both must be listed in the selected connection's models.
 # evaluation:
+#   main_model: mock-small
+#   cheap_model: mock-small-2026-01-01
 #   suites:
 #     - {path: suites/core, digest: "sha256:..."}
 # The installation policy. Only this layer can grant permissions.

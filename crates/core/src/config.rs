@@ -236,6 +236,11 @@ pub struct InstallationConfig {
     pub connections: Vec<Connection>,
     /// The only suites a comparison job may use. Empty unless listed.
     pub approved_suites: Vec<ApprovedSuite>,
+    /// The model comparison jobs ask for. One of the selected connection's.
+    pub main_model: Option<Alias>,
+    /// The only model a model-change comparison may ask for instead. Never
+    /// chosen by default.
+    pub cheap_model: Option<Alias>,
     /// The installation policy layer.
     pub policy: PartialPolicy,
     effective: EffectivePolicy,
@@ -347,6 +352,8 @@ fn known_path(path: &[Step]) -> String {
         "connections.api_version",
         "connections.accounting",
         "evaluation",
+        "evaluation.main_model",
+        "evaluation.cheap_model",
         "evaluation.suites",
         "evaluation.suites.path",
         "evaluation.suites.digest",
@@ -524,8 +531,23 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
     }
 
     let mut approved_suites = Vec::new();
+    let (mut main_model, mut cheap_model) = (None, None);
     if let Some(node) = top.get("evaluation") {
-        let evaluation = Section::new("evaluation", node, &["suites"])?;
+        let keys = ["suites", "main_model", "cheap_model"];
+        let evaluation = Section::new("evaluation", node, &keys)?;
+        // Only a model the selected connection lists is authorized.
+        let model = |key: &str| {
+            if evaluation.get(key).is_none() {
+                return Ok(None);
+            }
+            let model = evaluation.alias(key)?;
+            let mut of_selected = connections.iter().filter(|c| c.alias == selected);
+            if !of_selected.any(|c| c.models.contains(&model)) {
+                return Err(error(evaluation.field(key), "not_a_connection_model"));
+            }
+            Ok(Some(model))
+        };
+        (main_model, cheap_model) = (model("main_model")?, model("cheap_model")?);
         let items = list(evaluation.need("suites")?, "evaluation.suites", MAX_SUITES)?;
         for (index, node) in items.iter().enumerate() {
             let path = format!("evaluation.suites[{index}]");
@@ -555,6 +577,8 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
         project_spend_limit,
         connections,
         approved_suites,
+        main_model,
+        cheap_model,
         policy,
         effective,
     })
