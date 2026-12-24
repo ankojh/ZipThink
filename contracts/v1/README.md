@@ -1,0 +1,16 @@
+# ZipThink contract v1
+
+Each `*.schema.json` describes the JSON of one Rust type; `examples/` holds one instance of each.
+`examples/messages-request.json` is a native body. ZipThink carries it byte for byte and has no schema for it.
+
+## Extensibility rules
+
+- `version` is `1` or `1.<minor>`. Any other major version returns `unsupported_version` before dispatch.
+- Unknown top-level fields in these objects are rejected (`RunHeader`) or not preserved (other records).
+  Put new optional data in `extensions`.
+- An extension key is `namespace.name`: lowercase letters, digits, `_` or `-`, joined by dots.
+  Each value keeps its exact JSON bytes.
+- Extensions are stored and serialized. Never put secrets or prompt text in them.
+- Unknown fields inside a native body are untouched because the original bytes are what is sent.
+- A minor version may add optional fields or enum values. Removing or redefining one needs `v2`,
+  and the `v1` decoder stays available.

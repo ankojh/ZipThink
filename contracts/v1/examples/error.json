@@ -1,0 +1,11 @@
+{
+  "origin": "provider",
+  "code": "upstream_rate_limited",
+  "stage": "upstream",
+  "retryable": true,
+  "retry": "backoff",
+  "delivery": "completed",
+  "trace_id": "trc_example",
+  "upstream_status": 429,
+  "upstream_request_id": "req_example"
+}

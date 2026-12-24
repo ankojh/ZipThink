@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "project_id",
+    "task_id",
+    "run_id",
+    "trace_id",
+    "at_unix_ms",
+    "stage",
+    "kind"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "pattern": "^1(\\.[0-9]+)?$"
+    },
+    "project_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "trace_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "attempt_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "at_unix_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "stage": {
+      "enum": [
+        "authentication",
+        "validation",
+        "policy",
+        "budget",
+        "dispatch",
+        "upstream",
+        "delivery",
+        "storage",
+        "internal"
+      ]
+    },
+    "kind": {
+      "enum": [
+        "arrived",
+        "admitted",
+        "dispatch_intent",
+        "first_upstream_event",
+        "first_content",
+        "delivered",
+        "failed"
+      ]
+    },
+    "reason_code": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "delivery": {
+      "enum": [
+        "not_sent",
+        "unknown",
+        "incomplete",
+        "completed"
+      ]
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "input_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+        "reasoning_tokens"
+      ],
+      "properties": {
+        "input_tokens": {
+          "$ref": "#/$defs/measure"
+        },
+        "cache_read_tokens": {
+          "$ref": "#/$defs/measure"
+        },
+        "cache_write_tokens": {
+          "$ref": "#/$defs/measure"
+        },
+        "output_tokens": {
+          "$ref": "#/$defs/measure"
+        },
+        "reasoning_tokens": {
+          "$ref": "#/$defs/measure"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "measure": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "absent",
+                "unknown"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "value"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "estimated",
+                "measured"
+              ]
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      ]
+    }
+  }
+}

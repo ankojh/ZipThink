@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SafeError",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "origin",
+    "code",
+    "stage",
+    "retryable",
+    "retry",
+    "delivery",
+    "trace_id"
+  ],
+  "properties": {
+    "origin": {
+      "enum": [
+        "client",
+        "gateway",
+        "provider",
+        "network"
+      ]
+    },
+    "code": {
+      "enum": [
+        "malformed_request",
+        "invalid_id",
+        "unauthenticated",
+        "denied",
+        "not_found",
+        "conflict",
+        "too_large",
+        "unsupported_version",
+        "unsupported",
+        "budget_exceeded",
+        "capacity",
+        "cancelled",
+        "deadline",
+        "upstream_rejected",
+        "upstream_rate_limited",
+        "upstream_unavailable",
+        "transport",
+        "store_unavailable",
+        "internal"
+      ]
+    },
+    "stage": {
+      "enum": [
+        "authentication",
+        "validation",
+        "policy",
+        "budget",
+        "dispatch",
+        "upstream",
+        "delivery",
+        "storage",
+        "internal"
+      ]
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "retry": {
+      "enum": [
+        "never",
+        "safe",
+        "backoff",
+        "ambiguous"
+      ]
+    },
+    "delivery": {
+      "enum": [
+        "not_sent",
+        "unknown",
+        "incomplete",
+        "completed"
+      ]
+    },
+    "trace_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "upstream_status": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 599
+    },
+    "upstream_request_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "field",
+          "reason"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

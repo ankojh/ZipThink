@@ -1,0 +1,7 @@
+{"model":"mock-small","max_tokens":256,  "x_future_option": {"level": 3},
+ "system":"Diagnose only.",
+ "messages":[
+  {"role":"user","content":"Why did CI fail?"},
+  {"role":"assistant","content":[{"type":"text","text":"Please share the log."}]},
+  {"role":"user","content":[{"type":"text","text":"Error: API_BASE_URL is unset"}]}
+ ]}
