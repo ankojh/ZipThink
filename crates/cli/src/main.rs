@@ -4,6 +4,7 @@
 
 mod doctor;
 mod init;
+mod inspect;
 mod native;
 mod serve;
 
@@ -15,7 +16,8 @@ use zipthink_core::config::default_config_path;
 const USAGE: &str = "usage: zipthink --version
        zipthink init [--config PATH] [--json]
        zipthink doctor --offline [--config PATH] [--json]
-       zipthink serve [--mode observe] [--listen IP:PORT] [--config PATH]";
+       zipthink serve [--mode observe] [--listen IP:PORT] [--config PATH]
+       zipthink inspect TRACE_ID [--config PATH] [--json]";
 
 #[derive(Default)]
 struct Options {
@@ -63,13 +65,24 @@ fn main() -> ExitCode {
     }
     let init = command == "init";
     let serve = command == "serve";
-    if !init && !serve && command != "doctor" {
+    let inspect = command == "inspect";
+    if !init && !serve && !inspect && command != "doctor" {
+        return usage();
+    }
+    // Only `inspect` takes a value that is not a flag's, and takes it first.
+    let (id, rest) = match rest.split_first() {
+        Some((id, rest)) if inspect => (id.to_str().filter(|id| !id.starts_with('-')), rest),
+        _ => (None, rest),
+    };
+    if inspect && id.is_none() {
         return usage();
     }
     // Each command takes only its own flags.
     let allowed = |o: &Options| {
         let serving = o.mode.is_some() || o.listen.is_some();
-        if serve {
+        if inspect {
+            !serving && !o.offline
+        } else if serve {
             !o.offline && !o.json
         } else {
             !serving && !(init && o.offline)
@@ -78,7 +91,7 @@ fn main() -> ExitCode {
     let Some(options) = options(rest).filter(allowed) else {
         return usage();
     };
-    if !init && !serve && !options.offline {
+    if !init && !serve && !inspect && !options.offline {
         eprintln!("a network check is not available yet; use zipthink doctor --offline");
         return ExitCode::from(2);
     }
@@ -91,6 +104,9 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
 
+    if let Some(id) = id {
+        return inspect::run(&path, id, options.json);
+    }
     if serve {
         let listen = options.listen.as_deref();
         return serve::run(&path, options.mode.as_deref(), listen, &env);

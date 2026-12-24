@@ -21,9 +21,11 @@ use zipthink_accounting::{
 use zipthink_core::{
     ActionLog, Admission, AttemptId, BoxFuture, Clock, DeliveryState, EndpointId, ErrorCode, Event,
     EventKind, EventSink, Fingerprint, NativeEnvelope, Operation, PolicyV1, Protocol, ReasonCode,
-    RunError, RunHeader, RunRequest, RunStore, Scope, Stage, TraceId, Trust,
+    RunError, RunHeader, RunRequest, RunStore, Scope, SessionId, Stage, StoreError, TaskId,
+    TraceId, Trust,
     capability::{NativeFeatures, Registry},
     config::DEFAULT_DATA_CLASS,
+    events::Route,
     policy::{Storage, Usd},
 };
 use zipthink_providers::{
@@ -45,6 +47,10 @@ use crate::{
 
 /// Where the route is mounted.
 pub const MESSAGES_PATH: &str = "/v1/messages";
+/// Optional caller handles that group runs. They are scoped to the project of
+/// the key, grant nothing and are never sent to the provider.
+pub const SESSION_HEADER: &str = "x-zipthink-session";
+pub const TASK_HEADER: &str = "x-zipthink-task";
 /// The provider's own request limit for the Messages API.
 /// <https://platform.claude.com/docs/en/api/errors#request-size-limits>
 pub const MESSAGES_BODY_LIMIT: usize = 128 * 1024 * 1024;
@@ -87,6 +93,13 @@ struct Accepted {
     native: NativeEnvelope,
     model: String,
     facts: Request,
+    handles: Handles,
+}
+
+/// The caller's session and task, if it named them.
+struct Handles {
+    session: Option<SessionId>,
+    task: Option<TaskId>,
 }
 
 impl Messages {
@@ -122,6 +135,28 @@ impl Messages {
                 .with_delivery(DeliveryState::NotSent)
         };
         let malformed = |reason| refuse(ErrorCode::MalformedRequest, "body", reason);
+        let handle = |name: &str| {
+            let mut values = headers.get_all(name).iter();
+            match (values.next(), values.next()) {
+                (None, _) => Ok(None),
+                (Some(value), None) => value
+                    .to_str()
+                    .map(|value| Some(value.to_owned()))
+                    .map_err(|_| refuse(ErrorCode::InvalidId, name, "invalid_id")),
+                _ => Err(refuse(ErrorCode::InvalidId, name, "repeated")),
+            }
+        };
+        let invalid = |name| refuse(ErrorCode::InvalidId, name, "invalid_id");
+        let handles = Handles {
+            session: handle(SESSION_HEADER)?
+                .map(SessionId::new)
+                .transpose()
+                .map_err(|_| invalid(SESSION_HEADER))?,
+            task: handle(TASK_HEADER)?
+                .map(TaskId::new)
+                .transpose()
+                .map_err(|_| invalid(TASK_HEADER))?,
+        };
         let native = NativeEnvelope::parse(Protocol::AnthropicMessages, &*body)
             .map_err(|_| malformed("not_a_json_object_with_unique_keys"))?;
         if NativeFeatures::of(&native).is_unparsed() {
@@ -170,6 +205,7 @@ impl Messages {
             native,
             model,
             facts,
+            handles,
         })
     }
 
@@ -239,6 +275,23 @@ impl Messages {
         let _ = sink.actions(log.report(run.run_id().clone(), run.trace_id().clone()));
     }
 
+    /// Admits a run. A task the caller names is created by its first turn and
+    /// resumed by the later ones.
+    async fn admit(&self, mut admission: Admission) -> Result<(), StoreError> {
+        let named = admission.resumes_task;
+        let mut result = self.parts.store.admit(admission.clone()).await;
+        if named && result == Err(StoreError::NotFound) {
+            admission.resumes_task = false;
+            result = self.parts.store.admit(admission.clone()).await;
+            // Another turn created it in between.
+            if result == Err(StoreError::Conflict) {
+                admission.resumes_task = true;
+                result = self.parts.store.admit(admission).await;
+            }
+        }
+        result.map(drop)
+    }
+
     /// Appends an event. Only the one before a send has to succeed.
     async fn record(
         &self,
@@ -288,19 +341,17 @@ impl Messages {
             project: identity.project,
             operations: BTreeSet::from([Operation::Run]),
         };
-        let run = RunRequest::new(
-            trace.clone(),
-            scope,
-            RunHeader::default(),
-            accepted.native.clone(),
-        )?;
+        let header = RunHeader {
+            session_id: accepted.handles.session.clone(),
+            task_id: accepted.handles.task.clone(),
+            ..RunHeader::default()
+        };
+        let run = RunRequest::new(trace.clone(), scope, header, accepted.native.clone())?;
         let endpoint = EndpointId::new("v1.messages").map_err(|_| {
             RunError::new(ErrorCode::Internal, trace.clone()).with_delivery(DeliveryState::NotSent)
         })?;
         let fingerprint = Fingerprint::of(&[accepted.native.bytes()]);
-        parts
-            .store
-            .admit(Admission::new(&run, endpoint, None, fingerprint))
+        self.admit(Admission::new(&run, endpoint, None, fingerprint))
             .await
             .map_err(|error| {
                 error
@@ -309,6 +360,19 @@ impl Messages {
             })?;
         self.record(&run, Stage::Validation, EventKind::Admitted, |_| {})
             .await?;
+        // History only: a route that cannot be written stops nothing. A model
+        // that does not read as a name stays out, as it could carry any text.
+        if is_model_name(&accepted.model) {
+            let route = Route {
+                model: accepted.model.clone(),
+                policy_revision: parts.policy.revision(),
+                policy_mode: parts.policy.mode.as_str().into(),
+            };
+            let _ = parts
+                .store
+                .record_route(run.project_id().clone(), run.run_id().clone(), route)
+                .await;
+        }
         self.capture(&run, ContentStage::Request, &accepted.native)
             .await;
 
@@ -612,6 +676,13 @@ fn respond(status: u16, headers: HeaderMap, body: Body) -> Response {
     *response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
     *response.headers_mut() = headers;
     response
+}
+
+fn is_model_name(model: &str) -> bool {
+    model.len() <= 200
+        && model
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._:-/@".contains(&b))
 }
 
 /// How a whole answer ended. None of these says that the task was done.

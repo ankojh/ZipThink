@@ -31,7 +31,7 @@ use zipthink_core::{
     Admission, Admitted, AttemptId, AttemptRecord, AttemptState, BoxFuture, Clock, Cursor,
     EndpointId, Event, IdError, PageRequest, PrincipalId, ProjectId, ReasonCode, RunId, RunRecord,
     RunStore, SessionId, SessionRecord, Store, StoreError, TaskId, TaskRecord, TraceId,
-    config::owned_by_current_user,
+    config::owned_by_current_user, events::Route,
 };
 
 use crate::{check_event, millis, now, page_limit};
@@ -375,7 +375,7 @@ pub(crate) fn sync_directory(path: &Path) -> Result<(), OpenError> {
         .map_err(|_| OpenError::Unavailable)
 }
 
-async fn check_sqlite(connection: &mut SqliteConnection) -> Result<(), OpenError> {
+pub(crate) async fn check_sqlite(connection: &mut SqliteConnection) -> Result<(), OpenError> {
     let version: String = sqlx::query_scalar("SELECT sqlite_version()")
         .fetch_one(connection)
         .await
@@ -666,26 +666,26 @@ impl SqliteStore {
 }
 
 /// A stored unit variant, such as `dispatch_intent`.
-fn label<T: Serialize>(value: &T) -> Result<String, StoreError> {
+pub(crate) fn label<T: Serialize>(value: &T) -> Result<String, StoreError> {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(text)) => Ok(text),
         _ => Err(StoreError::Unavailable),
     }
 }
 
-fn unlabel<T: DeserializeOwned>(text: String) -> Result<T, StoreError> {
+pub(crate) fn unlabel<T: DeserializeOwned>(text: String) -> Result<T, StoreError> {
     serde_json::from_value(serde_json::Value::String(text)).map_err(|_| StoreError::Unavailable)
 }
 
-fn text(row: &SqliteRow, column: &str) -> Result<String, StoreError> {
+pub(crate) fn text(row: &SqliteRow, column: &str) -> Result<String, StoreError> {
     row.try_get(column).map_err(store_error)
 }
 
-fn maybe(row: &SqliteRow, column: &str) -> Result<Option<String>, StoreError> {
+pub(crate) fn maybe(row: &SqliteRow, column: &str) -> Result<Option<String>, StoreError> {
     row.try_get(column).map_err(store_error)
 }
 
-fn id<T>(
+pub(crate) fn id<T>(
     row: &SqliteRow,
     column: &str,
     new: fn(String) -> Result<T, IdError>,
@@ -693,7 +693,7 @@ fn id<T>(
     new(text(row, column)?).map_err(|_| StoreError::Unavailable)
 }
 
-fn maybe_id<T>(
+pub(crate) fn maybe_id<T>(
     row: &SqliteRow,
     column: &str,
     new: fn(String) -> Result<T, IdError>,
@@ -704,7 +704,7 @@ fn maybe_id<T>(
         .map_err(|_| StoreError::Unavailable)
 }
 
-fn time(row: &SqliteRow, column: &str) -> Result<u64, StoreError> {
+pub(crate) fn time(row: &SqliteRow, column: &str) -> Result<u64, StoreError> {
     let value: i64 = row.try_get(column).map_err(store_error)?;
     u64::try_from(value).map_err(|_| StoreError::Unavailable)
 }
@@ -763,6 +763,31 @@ impl RunStore for SqliteStore {
             let at = now(&*self.clock)?;
             self.write(move |c| Box::pin(admit(c, admission, at))).await
         })
+    }
+
+    fn record_route(
+        &self,
+        project: ProjectId,
+        run: RunId,
+        route: Route,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        Box::pin(self.write(move |c| {
+            Box::pin(async move {
+                sqlx::query(
+                    "INSERT INTO run_routes (project_id, run_id, model, policy_revision, \
+                     policy_mode) VALUES (?1, ?2, ?3, ?4, ?5)",
+                )
+                .bind(project.as_str())
+                .bind(run.as_str())
+                .bind(route.model)
+                .bind(route.policy_revision)
+                .bind(route.policy_mode)
+                .execute(c)
+                .await
+                .map(drop)
+                .map_err(store_error)
+            })
+        }))
     }
 
     fn create_attempt(

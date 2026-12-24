@@ -11,6 +11,7 @@ use crate::{
     actions::ActionReport,
     envelope::NativeEnvelope,
     error::{DeliveryState, ErrorCode, RunError, Stage},
+    events::Route,
     id::{AttemptId, ProjectId, ReasonCode, RunId, TaskId, TraceId},
     record::{
         Admission, Admitted, AttemptRecord, AttemptState, PageRequest, RunRecord, SessionRecord,
@@ -56,6 +57,17 @@ pub trait RunStore: Store {
     /// `NotFound`. An `Existing` answer is for reading metadata only: it is
     /// never a reason to send again.
     fn admit(&self, admission: Admission) -> BoxFuture<'_, Result<Admitted, StoreError>>;
+
+    /// Records the route chosen for an admitted run, once. A store that keeps no
+    /// history ignores it.
+    fn record_route(
+        &self,
+        _project: ProjectId,
+        _run: RunId,
+        _route: Route,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        Box::pin(async { Ok(()) })
+    }
 
     /// Adds an attempt in [`AttemptState::Reserved`]. A used ID is `Conflict`.
     fn create_attempt(

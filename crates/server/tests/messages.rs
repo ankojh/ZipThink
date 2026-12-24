@@ -738,3 +738,31 @@ async fn test_b06_3() {
     }
     assert!(!marker.exists());
 }
+
+#[tokio::test]
+async fn caller_handles_group_turns_and_stay_local() {
+    let harness = harness().await;
+    let handles = [
+        ("x-zipthink-session", "ses_caller"),
+        ("x-zipthink-task", "task_caller"),
+    ];
+    let bad = [("x-zipthink-task", "two words")];
+    assert_eq!(harness.post(&bad, REQUEST).await.status, 400);
+    assert_eq!(harness.script.sends(), 0);
+    // The mock answers the first and rejects the second: both are turns.
+    for _ in 0..2 {
+        harness.post(&handles, REQUEST).await;
+    }
+    assert_eq!(harness.script.sends(), 2);
+    let page = PageRequest::first(PageRequest::MAX_LIMIT);
+    let runs = harness.store.runs(project(), page).await.unwrap();
+    assert_eq!(runs.len(), 2);
+    assert!(runs.iter().all(|r| r.task_id.as_str() == "task_caller"));
+    for sent in harness.script.requests() {
+        assert!(
+            sent.headers
+                .iter()
+                .all(|(n, _)| !n.starts_with("x-zipthink"))
+        );
+    }
+}

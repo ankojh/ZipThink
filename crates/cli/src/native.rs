@@ -14,12 +14,12 @@ use zipthink_core::{
 use zipthink_providers::{Transport, environment_lookup};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    MAX_CONCURRENT_CALLS, Messages, MessagesParts, content_routes, messages_routes,
+    MAX_CONCURRENT_CALLS, Messages, MessagesParts, content_routes, messages_routes, trace_routes,
 };
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 
 /// Where metadata and captured content live, beside the configuration file.
-const DATA_DIRECTORY: &str = "data";
+pub const DATA_DIRECTORY: &str = "data";
 const CLEANUP_INTERVAL: Duration = Duration::from_secs(60);
 /// The newest reviewed sheets. A landed sheet is never edited.
 const ANTHROPIC_PRICES: &str = include_str!("../../../config/prices/anthropic-2026-12-24.json");
@@ -30,6 +30,7 @@ pub struct Native {
     content: Option<Arc<ContentStore>>,
     store: Option<Arc<SqliteStore>>,
     cleanup: Option<JoinHandle<()>>,
+    clock: Arc<dyn Clock>,
 }
 
 /// Opens the stores in the configured mode and applies the configured project
@@ -89,7 +90,7 @@ pub async fn open(
         registry,
         // Nothing in this command stores tool-call metadata yet.
         sink: None,
-        clock,
+        clock: clock.clone(),
         permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
     });
     let cleanup = content
@@ -100,6 +101,7 @@ pub async fn open(
         content,
         store,
         cleanup,
+        clock,
     })
 }
 
@@ -142,10 +144,12 @@ impl Native {
     }
 
     /// Routes for the gateway's control router.
-    pub fn control_routes(&self) -> Router {
-        self.content
+    pub fn control_routes(&self) -> Option<Router> {
+        let content = self
+            .content
             .clone()
-            .map_or_else(Router::new, content_routes)
+            .map_or_else(Router::new, content_routes);
+        Some(content.merge(trace_routes(self.store.clone(), self.clock.clone())?))
     }
 
     /// Call after the gateway has stopped: finishes every request and ledger
@@ -156,6 +160,7 @@ impl Native {
             content,
             store,
             cleanup,
+            clock: _,
         } = self;
         messages.drain().await;
         if let Some(cleanup) = cleanup {

@@ -12,6 +12,7 @@ mod messages;
 mod privacy;
 mod relay;
 mod router;
+mod traces;
 
 pub use auth::{
     Authenticator, CSRF_HEADER, Client, Identity, LoginCode, ProjectKeyError, SESSION_TTL,
@@ -20,7 +21,8 @@ pub use error::LocalError;
 pub use listener::{Listener, Shutdown, SystemClock, bind};
 pub use messages::{
     MAX_CONCURRENT_CALLS, MESSAGES_BODY_LIMIT, MESSAGES_PATH, Messages, MessagesParts,
-    messages_routes,
+    SESSION_HEADER, TASK_HEADER, messages_routes,
 };
 pub use privacy::content_routes;
 pub use router::{Access, Gateway, MAX_REQUEST_BYTES, TRACE_HEADER};
+pub use traces::{MAX_PAGE_LIMIT, trace_routes};

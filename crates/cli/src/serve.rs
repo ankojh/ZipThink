@@ -135,6 +135,10 @@ async fn serve(
             "native API routes are closed: set the variable named by server.api_key_env to open them"
         );
     }
+    let Some(control) = native.control_routes() else {
+        eprintln!("serve failed: the operating system cannot supply randomness");
+        return ExitCode::from(1);
+    };
     offer_codes(auth.clone());
 
     let shutdown = Shutdown::new();
@@ -150,7 +154,7 @@ async fn serve(
         .ready(ready)
         .access_log(log)
         .native_routes(native.native_routes())
-        .control_routes(native.control_routes())
+        .control_routes(control)
         .route_body_limit(MESSAGES_PATH, MESSAGES_BODY_LIMIT)
         .serve(listener, shutdown)
         .await;

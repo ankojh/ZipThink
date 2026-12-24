@@ -2986,6 +2986,7 @@ dependencies = [
  "zipthink-runtime",
  "zipthink-server",
  "zipthink-store",
+ "zipthink-test-support",
 ]
 
 [[package]]
@@ -3055,6 +3056,7 @@ name = "zipthink-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "form_urlencoded",
  "getrandom 0.4.4",
  "http-body-util",
  "hyper",
@@ -3087,6 +3089,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha2",
  "sqlx",
  "tempfile",
  "tokio",

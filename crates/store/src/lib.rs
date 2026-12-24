@@ -5,6 +5,7 @@
 //! provider, so recovery never resends anything.
 
 pub mod content;
+pub mod history;
 mod memory;
 mod redact;
 pub mod sqlite;
@@ -12,6 +13,10 @@ pub mod sqlite;
 pub use content::{
     CaptureSettings, ContentError, ContentRead, ContentStage, ContentStore, DerivedPurger,
     KeyError, KeyLookup, MAX_ITEM_BYTES, Persistence, PurgeItem, PurgeKind, resolve,
+};
+pub use history::{
+    History, OpenHistoryError, OutcomeError, Page, Position, SessionSummary, TaskFilter,
+    TaskSummary, TraceDetail, TraceFilter, TraceSummary,
 };
 pub use memory::MemoryStore;
 pub use sqlite::{MIGRATOR, OpenError, SqliteStore, store_error};

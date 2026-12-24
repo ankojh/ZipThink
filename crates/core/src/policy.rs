@@ -486,12 +486,21 @@ fn apply(
     check(policy, layer, partial, origins)
 }
 
-impl EffectivePolicy {
-    fn new(policy: PolicyV1, origins: BTreeMap<&'static str, Layer>) -> Self {
+impl PolicyV1 {
+    /// `sha256:` and the hex digest of the canonical values, as
+    /// [`EffectivePolicy::revision`].
+    pub fn revision(&self) -> String {
         let mut revision = String::from("sha256:");
-        for byte in Sha256::digest(canonical(&policy)) {
+        for byte in Sha256::digest(canonical(self)) {
             let _ = write!(revision, "{byte:02x}");
         }
+        revision
+    }
+}
+
+impl EffectivePolicy {
+    fn new(policy: PolicyV1, origins: BTreeMap<&'static str, Layer>) -> Self {
+        let revision = policy.revision();
         Self {
             policy,
             origins,

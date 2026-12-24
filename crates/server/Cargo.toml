@@ -12,6 +12,7 @@ zipthink-providers = { path = "../providers" }
 zipthink-runtime = { path = "../runtime" }
 zipthink-store = { path = "../store" }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
+form_urlencoded = "=1.2.3"
 getrandom = "=0.4.4"
 http-body-util = "=0.1.5"
 hyper = { version = "=1.13.1", features = ["http1", "server"] }

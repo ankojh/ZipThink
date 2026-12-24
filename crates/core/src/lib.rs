@@ -9,6 +9,7 @@ pub mod capability;
 pub mod config;
 pub mod envelope;
 pub mod error;
+pub mod events;
 pub mod id;
 pub mod limits;
 pub mod policy;
