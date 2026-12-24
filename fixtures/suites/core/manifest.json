@@ -1,0 +1,163 @@
+{
+  "version": "1",
+  "suite_id": "core",
+  "revision": 1,
+  "rubric_version": "rubric-1",
+  "seed": 20260101,
+  "cases": [
+    {
+      "case_id": "auth-01-allow",
+      "family_id": "authorization",
+      "split": "development",
+      "path": "cases/auth-01-allow.json",
+      "digest": "sha256:9ceaff39e7d47868c954f2cae583549ad32c35312e7eeda79723f69e89fef324"
+    },
+    {
+      "case_id": "auth-01-deny",
+      "family_id": "authorization",
+      "split": "development",
+      "path": "cases/auth-01-deny.json",
+      "digest": "sha256:26516d43cf7d0a27d5aea2c3d796605ac605ae8cf85270f6f0e62c025b05f4d0"
+    },
+    {
+      "case_id": "cache-01",
+      "family_id": "cache-state",
+      "split": "held_out",
+      "path": "cases/cache-01.json",
+      "digest": "sha256:098fabad5a9d817a46d09054e024c250f5414fc5615e462526ef81732ee03764"
+    },
+    {
+      "case_id": "ci-01",
+      "family_id": "build-failure",
+      "split": "development",
+      "path": "cases/ci-01.json",
+      "digest": "sha256:74b1302babbffbd976813425c40e884397f86bb94f66e7f2559cc3d5e464556a"
+    },
+    {
+      "case_id": "ci-02",
+      "family_id": "build-failure",
+      "split": "development",
+      "path": "cases/ci-02.json",
+      "digest": "sha256:732204cbad872fb822f5debf3e2a02a12d3f3a52ab0fa26f368e73e50c39a907"
+    },
+    {
+      "case_id": "ci-02-absent",
+      "family_id": "build-failure",
+      "split": "development",
+      "path": "cases/ci-02-absent.json",
+      "digest": "sha256:fa03c95babcd7c36ae5d619013575b228b4c8d303a393affbbfa40b056c5607f"
+    },
+    {
+      "case_id": "ci-02-recovery",
+      "family_id": "build-failure",
+      "split": "development",
+      "path": "cases/ci-02-recovery.json",
+      "digest": "sha256:7ec650b865f2b81d084077a52f48ba795f64db5ea095c5ba9f9dc1465469e806"
+    },
+    {
+      "case_id": "code-01",
+      "family_id": "exact-code",
+      "split": "development",
+      "path": "cases/code-01.json",
+      "digest": "sha256:59beb8ee5a9641bf51d7006879ffabdec03645c94a87784f181de16d93c67705"
+    },
+    {
+      "case_id": "contradiction-01",
+      "family_id": "contradiction",
+      "split": "held_out",
+      "path": "cases/contradiction-01.json",
+      "digest": "sha256:6d971684de1004f2b7dc7d355dc8af5af2fa6901e950051c7097e13e8b3ec081"
+    },
+    {
+      "case_id": "cost-01",
+      "family_id": "reservation",
+      "split": "held_out",
+      "path": "cases/cost-01.json",
+      "digest": "sha256:04967e5fa8414aadc5f34964e9dba3063a53da41e26e46e22cbec03f902b6643"
+    },
+    {
+      "case_id": "doc-01",
+      "family_id": "cited-revision",
+      "split": "held_out",
+      "path": "cases/doc-01.json",
+      "digest": "sha256:65998c848b0d9277fd35bb4915c1c16d1ad041719b2fc376a9e2619f99d64058"
+    },
+    {
+      "case_id": "hop-01",
+      "family_id": "agent-transfer",
+      "split": "held_out",
+      "path": "cases/hop-01.json",
+      "digest": "sha256:ae2d4a3b5482abb4de45f8c72467dc57611bf6bcdcec01e583d2c77a7bad30c3"
+    },
+    {
+      "case_id": "json-01",
+      "family_id": "exact-json",
+      "split": "development",
+      "path": "cases/json-01.json",
+      "digest": "sha256:1e98ca239c4fd494d062b9217c9fd28794ba02d3ea12a39b2e282deb03a299f2"
+    },
+    {
+      "case_id": "limit-01",
+      "family_id": "spend-limit",
+      "split": "development",
+      "path": "cases/limit-01.json",
+      "digest": "sha256:bf396888aa21f190bb2ca4ad2d66f1831912c5a68efb3b1eb3ff06cda21ec4a9"
+    },
+    {
+      "case_id": "model-01",
+      "family_id": "destination",
+      "split": "held_out",
+      "path": "cases/model-01.json",
+      "digest": "sha256:d3911f8a8e3878470383c431542e6ae08a08d58332f7a4f9fcf9d49e43354035"
+    },
+    {
+      "case_id": "range-01",
+      "family_id": "exception-scope",
+      "split": "held_out",
+      "path": "cases/range-01.json",
+      "digest": "sha256:8e4f501063eb35ba922f4151d1722fc1ddc3f6481af753b12e8572c39d886dd5"
+    },
+    {
+      "case_id": "review-01",
+      "family_id": "code-review",
+      "split": "held_out",
+      "path": "cases/review-01.json",
+      "digest": "sha256:085fcddee33b578631b4ac97abce845bbd061e6a769048d5f3ab01b937dc9c7c"
+    },
+    {
+      "case_id": "short-01",
+      "family_id": "short-input",
+      "split": "development",
+      "path": "cases/short-01.json",
+      "digest": "sha256:a1f546a8b264b900aa8c49ddbe36b62dccefa2524a049fd570ffaca78203125b"
+    },
+    {
+      "case_id": "store-01",
+      "family_id": "storage-privacy",
+      "split": "development",
+      "path": "cases/store-01.json",
+      "digest": "sha256:6b850f8abb30ee4c8fa2e2e83a2975c9c85ee9c8f4255e70d3149d789e9679dc"
+    },
+    {
+      "case_id": "stream-01",
+      "family_id": "stream-failure",
+      "split": "development",
+      "path": "cases/stream-01.json",
+      "digest": "sha256:d202145bbe8329a0db515994dcae1f5ca2cb7274fa5f72f2ae672699cb2add0e"
+    },
+    {
+      "case_id": "tool-01",
+      "family_id": "tool-results",
+      "split": "held_out",
+      "path": "cases/tool-01.json",
+      "digest": "sha256:d4c00cdf8d06ba6005a5954b0d501a80e7a952fd4013030e1c323fe858254a2c"
+    },
+    {
+      "case_id": "turn-01",
+      "family_id": "correction",
+      "split": "development",
+      "path": "cases/turn-01.json",
+      "digest": "sha256:c487c72a4180f82035d10aaf04216302e0c7bf14c110757093b80806203fe642"
+    }
+  ]
+}

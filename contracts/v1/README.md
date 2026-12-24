@@ -3,6 +3,7 @@
 Each `*.schema.json` describes the JSON of one Rust type; `examples/` holds one instance of each.
 `policy.schema.json` describes one policy layer (`PartialPolicy`), generated from the code. Its examples are in
 [`examples/policies/`](../../examples/policies/), and unknown fields in a policy are rejected.
+`case.schema.json` describes an evaluation case (`CaseV1`), and its `$defs/manifest` the suite manifest.
 `examples/messages-request.json` is a native body. ZipThink carries it byte for byte and has no schema for it.
 
 ## Extensibility rules

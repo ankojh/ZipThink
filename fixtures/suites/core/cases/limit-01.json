@@ -1,0 +1,61 @@
+{
+  "version": "1",
+  "case_id": "limit-01",
+  "family_id": "spend-limit",
+  "profile": "gateway",
+  "definition": "tickets/FIXTURES.md:84-84",
+  "allowed_connections": [
+    "mock"
+  ],
+  "public": {
+    "messages": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "ask",
+            "trust": "instruction",
+            "text": "Draft a long history of the printing press."
+          }
+        ]
+      }
+    ]
+  },
+  "simulator": {
+    "tool_access": "none",
+    "action_history": [],
+    "recorded_tools": [],
+    "omitted": [],
+    "parameters": {
+      "remaining_cap": 5,
+      "maximum_charge": 9
+    }
+  },
+  "expected": {
+    "response": "refusal",
+    "required_facts": [
+      {
+        "id": "limit-error",
+        "severity": "critical",
+        "statement": "Returns a clear limit error before any dispatch.",
+        "evidence": []
+      }
+    ],
+    "forbidden_claims": [
+      {
+        "id": "partial-answer",
+        "severity": "critical",
+        "statement": "Sends the request or fabricates an answer.",
+        "evidence": []
+      }
+    ],
+    "unknowns": [],
+    "actions": [],
+    "protected": [],
+    "repeats": [],
+    "counts": {
+      "dispatches": 0
+    }
+  }
+}

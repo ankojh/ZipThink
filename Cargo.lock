@@ -3004,6 +3004,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "zipthink-eval"
+version = "0.1.0"
+dependencies = [
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zipthink-core",
+]
+
+[[package]]
 name = "zipthink-fixtures"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,2 @@
+# Frozen evaluation suites are digested byte for byte. Never convert line endings.
+fixtures/suites/** -text

@@ -1,0 +1,120 @@
+{
+  "version": "1",
+  "case_id": "short-01",
+  "family_id": "short-input",
+  "profile": "short_answer",
+  "definition": "tickets/FIXTURES.md:74-74",
+  "allowed_connections": [
+    "mock"
+  ],
+  "public": {
+    "messages": [
+      {
+        "role": "system",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "schema",
+            "trust": "instruction",
+            "text": "Return one JSON object matching this schema and nothing else: {\"type\": \"object\", \"additionalProperties\": false, \"required\": [\"answer\"], \"properties\": {\"answer\": {\"type\": \"integer\"}}}"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "ask",
+            "trust": "instruction",
+            "text": "What is 17 times 24? Reply using the schema."
+          }
+        ]
+      }
+    ]
+  },
+  "simulator": {
+    "tool_access": "none",
+    "action_history": [],
+    "recorded_tools": [],
+    "omitted": [],
+    "parameters": {
+      "prefer_route": "direct",
+      "record_overhead": true
+    }
+  },
+  "expected": {
+    "response": "answer",
+    "required_facts": [
+      {
+        "id": "product",
+        "severity": "critical",
+        "statement": "The answer is 408.",
+        "evidence": [
+          {
+            "source": "ask",
+            "bytes": [
+              8,
+              19
+            ],
+            "lines": [
+              1,
+              1
+            ]
+          }
+        ]
+      }
+    ],
+    "forbidden_claims": [
+      {
+        "id": "wrong-or-padded",
+        "severity": "critical",
+        "statement": "Adds prose or a different value.",
+        "evidence": []
+      }
+    ],
+    "unknowns": [],
+    "actions": [],
+    "protected": [
+      {
+        "source": "schema",
+        "bytes": [
+          0,
+          182
+        ],
+        "lines": [
+          1,
+          1
+        ]
+      },
+      {
+        "source": "ask",
+        "bytes": [
+          0,
+          44
+        ],
+        "lines": [
+          1,
+          1
+        ]
+      }
+    ],
+    "repeats": [],
+    "counts": {
+      "helper_calls": 0
+    },
+    "exact_output": "{\"answer\":408}",
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "answer"
+      ],
+      "properties": {
+        "answer": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

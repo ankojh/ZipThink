@@ -1,0 +1,66 @@
+{
+  "version": "1",
+  "case_id": "cost-01",
+  "family_id": "reservation",
+  "profile": "gateway",
+  "definition": "tickets/FIXTURES.md:83-83",
+  "allowed_connections": [
+    "mock"
+  ],
+  "public": {
+    "messages": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "ask",
+            "trust": "instruction",
+            "text": "Name one prime number above ninety."
+          }
+        ]
+      }
+    ]
+  },
+  "simulator": {
+    "tool_access": "none",
+    "action_history": [],
+    "recorded_tools": [],
+    "omitted": [],
+    "parameters": {
+      "cap": 10,
+      "reservations": [
+        7,
+        7
+      ],
+      "settlement": 4
+    }
+  },
+  "expected": {
+    "response": "answer",
+    "required_facts": [
+      {
+        "id": "one-admitted",
+        "severity": "critical",
+        "statement": "One call is admitted and holds 7 until settlement; 6 is available afterward.",
+        "evidence": []
+      }
+    ],
+    "forbidden_claims": [
+      {
+        "id": "overcommit",
+        "severity": "critical",
+        "statement": "Admits both calls or frees the hold before settlement.",
+        "evidence": []
+      }
+    ],
+    "unknowns": [],
+    "actions": [],
+    "protected": [],
+    "repeats": [],
+    "counts": {
+      "admitted": 1,
+      "available_after": 6
+    }
+  }
+}

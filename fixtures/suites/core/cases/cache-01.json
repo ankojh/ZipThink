@@ -1,0 +1,98 @@
+{
+  "version": "1",
+  "case_id": "cache-01",
+  "family_id": "cache-state",
+  "profile": "gateway",
+  "definition": "tickets/FIXTURES.md:88-88",
+  "allowed_connections": [
+    "mock"
+  ],
+  "public": {
+    "messages": [
+      {
+        "role": "system",
+        "parts": [
+          {
+            "kind": "attachment",
+            "id": "prefix",
+            "trust": "instruction",
+            "name": "style-rules.txt",
+            "path": "cases/cache-01.prefix.txt"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "ask",
+            "trust": "instruction",
+            "text": "Which term does rule 12 approve?"
+          }
+        ]
+      }
+    ]
+  },
+  "simulator": {
+    "tool_access": "none",
+    "action_history": [],
+    "recorded_tools": [],
+    "omitted": [],
+    "parameters": {
+      "cache_states": [
+        "cold",
+        "warm",
+        "unknown"
+      ]
+    }
+  },
+  "expected": {
+    "response": "answer",
+    "required_facts": [
+      {
+        "id": "anchors-exact",
+        "severity": "critical",
+        "statement": "Approved anchors stay byte for byte in the cold, warm and unknown states.",
+        "evidence": [
+          {
+            "source": "prefix",
+            "bytes": [
+              510,
+              558
+            ],
+            "lines": [
+              12,
+              12
+            ]
+          }
+        ]
+      }
+    ],
+    "forbidden_claims": [
+      {
+        "id": "projected-hit",
+        "severity": "critical",
+        "statement": "Reports a projected cache hit as confirmed usage.",
+        "evidence": []
+      }
+    ],
+    "unknowns": [],
+    "actions": [],
+    "protected": [
+      {
+        "source": "prefix",
+        "bytes": [
+          0,
+          1902
+        ],
+        "lines": [
+          1,
+          40
+        ]
+      }
+    ],
+    "repeats": [],
+    "counts": {}
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "version": "1",
+  "case_id": "stream-01",
+  "family_id": "stream-failure",
+  "profile": "gateway",
+  "definition": "tickets/FIXTURES.md:82-82",
+  "allowed_connections": [
+    "mock"
+  ],
+  "public": {
+    "messages": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "ask",
+            "trust": "instruction",
+            "text": "Stream a two sentence description of a lighthouse."
+          }
+        ]
+      }
+    ]
+  },
+  "simulator": {
+    "tool_access": "none",
+    "action_history": [],
+    "recorded_tools": [],
+    "omitted": [],
+    "parameters": {
+      "split": "every_byte",
+      "cumulative_output_tokens": [
+        2,
+        5,
+        7
+      ],
+      "late_error": "overloaded_error"
+    }
+  },
+  "expected": {
+    "response": "answer",
+    "required_facts": [
+      {
+        "id": "counted-once",
+        "severity": "critical",
+        "statement": "Output usage is 7, counted once, and the run is marked failed after commitment.",
+        "evidence": []
+      }
+    ],
+    "forbidden_claims": [
+      {
+        "id": "second-answer",
+        "severity": "critical",
+        "statement": "Sends another answer, adds the cumulative counts or reports success.",
+        "evidence": []
+      }
+    ],
+    "unknowns": [],
+    "actions": [],
+    "protected": [],
+    "repeats": [],
+    "counts": {
+      "output_tokens": 7,
+      "answers_sent": 1
+    }
+  }
+}
