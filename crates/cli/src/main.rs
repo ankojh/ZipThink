@@ -1,8 +1,10 @@
-//! The `zipthink` command. Exit codes: 0 done or usable, 1 local write failure,
-//! 2 invalid usage or configuration, 3 the selected connection is unavailable.
+//! The `zipthink` command. Exit codes: 0 done or usable, 1 local write or listen
+//! failure, 2 invalid usage or configuration, 3 the selected connection is
+//! unavailable.
 
 mod doctor;
 mod init;
+mod serve;
 
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 
@@ -11,13 +13,16 @@ use zipthink_core::config::default_config_path;
 
 const USAGE: &str = "usage: zipthink --version
        zipthink init [--config PATH] [--json]
-       zipthink doctor --offline [--config PATH] [--json]";
+       zipthink doctor --offline [--config PATH] [--json]
+       zipthink serve [--mode observe] [--listen IP:PORT] [--config PATH]";
 
 #[derive(Default)]
 struct Options {
     config: Option<PathBuf>,
     json: bool,
     offline: bool,
+    mode: Option<OsString>,
+    listen: Option<OsString>,
 }
 
 fn options(args: &[OsString]) -> Option<Options> {
@@ -28,6 +33,8 @@ fn options(args: &[OsString]) -> Option<Options> {
             "--config" if options.config.is_none() => options.config = Some(args.next()?.into()),
             "--json" => options.json = true,
             "--offline" => options.offline = true,
+            "--mode" if options.mode.is_none() => options.mode = Some(args.next()?.clone()),
+            "--listen" if options.listen.is_none() => options.listen = Some(args.next()?.clone()),
             _ => return None,
         }
     }
@@ -54,13 +61,23 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let init = command == "init";
-    if !init && command != "doctor" {
+    let serve = command == "serve";
+    if !init && !serve && command != "doctor" {
         return usage();
     }
-    let Some(options) = options(rest).filter(|o| !(init && o.offline)) else {
+    // Each command takes only its own flags.
+    let allowed = |o: &Options| {
+        let serving = o.mode.is_some() || o.listen.is_some();
+        if serve {
+            !o.offline && !o.json
+        } else {
+            !serving && !(init && o.offline)
+        }
+    };
+    let Some(options) = options(rest).filter(allowed) else {
         return usage();
     };
-    if !init && !options.offline {
+    if !init && !serve && !options.offline {
         eprintln!("a network check is not available yet; use zipthink doctor --offline");
         return ExitCode::from(2);
     }
@@ -73,6 +90,10 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
 
+    if serve {
+        let listen = options.listen.as_deref();
+        return serve::run(&path, options.mode.as_deref(), listen, &env);
+    }
     if init {
         return run_init(&path, options.json);
     }

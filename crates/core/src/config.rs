@@ -161,6 +161,9 @@ pub struct InstallationConfig {
     pub selected: Alias,
     /// Always a loopback address.
     pub listen: SocketAddr,
+    /// The server environment variable that holds the project API key for
+    /// native clients. Without it, native routes refuse every request.
+    pub api_key_env: Option<String>,
     pub connections: Vec<Connection>,
     /// The installation policy layer.
     pub policy: PartialPolicy,
@@ -257,6 +260,7 @@ fn known_path(path: &[Step]) -> String {
         "selected",
         "server",
         "server.listen",
+        "server.api_key_env",
         "connections",
         "connections.alias",
         "connections.provider",
@@ -383,8 +387,12 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
     let selected = top.alias("selected")?;
 
     let mut listen = DEFAULT_LISTEN;
+    let mut api_key_env = None;
     if let Some(node) = top.get("server") {
-        let server = Section::new("server", node, &["listen"])?;
+        let server = Section::new("server", node, &["listen", "api_key_env"])?;
+        if server.get("api_key_env").is_some() {
+            api_key_env = Some(env_name(&server, "api_key_env")?);
+        }
         if server.get("listen").is_some() {
             listen = server
                 .text("listen")?
@@ -405,6 +413,10 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
             return Err(error(field, "duplicate_alias"));
         }
         connections.push(connection);
+    }
+    // A client key must never double as a provider credential.
+    if api_key_env.is_some() && connections.iter().any(|c| c.env == api_key_env) {
+        return Err(error("server.api_key_env", "reused_variable"));
     }
     if !connections.iter().any(|c| c.alias == selected) {
         return Err(error("selected", "unknown_connection"));
@@ -427,10 +439,26 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
         project,
         selected,
         listen,
+        api_key_env,
         connections,
         policy,
         effective,
     })
+}
+
+/// Upper case only: a pasted key must not pass as a name and be shown.
+fn env_name(section: &Section, key: &str) -> Result<String, FieldError> {
+    let name = section.text(key)?;
+    let valid = (1..=128).contains(&name.len())
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+    if valid {
+        Ok(name.into())
+    } else {
+        Err(error(section.field(key), "invalid_env_name"))
+    }
 }
 
 fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
@@ -459,19 +487,7 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         Some(_) if auth == AuthKind::None => {
             return Err(error(auth_section.field("env"), "not_allowed"));
         }
-        // Upper case only: a pasted key must not pass as a name and be shown.
-        Some(_) => {
-            let name = auth_section.text("env")?;
-            let valid = (1..=128).contains(&name.len())
-                && !name.starts_with(|c: char| c.is_ascii_digit())
-                && name
-                    .bytes()
-                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
-            if !valid {
-                return Err(error(auth_section.field("env"), "invalid_env_name"));
-            }
-            Some(name.into())
-        }
+        Some(_) => Some(env_name(&auth_section, "env")?),
         None if matches!(auth, AuthKind::ApiKey | AuthKind::Bearer) => {
             return Err(error(auth_section.field("env"), "required"));
         }

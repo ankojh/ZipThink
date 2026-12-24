@@ -6,6 +6,9 @@ project: mock-project
 selected: mock
 server:
   listen: 127.0.0.1:8787
+  # Native clients authenticate with the key in this server variable. While it
+  # is unset, native routes refuse every request.
+  api_key_env: ZIPTHINK_API_KEY
 connections:
   - alias: mock
     provider: mock

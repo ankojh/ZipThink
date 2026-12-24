@@ -58,6 +58,18 @@ impl LoopbackClient {
         path: &str,
         body: &[u8],
     ) -> Result<Self, ClientError> {
+        Self::send_with(target, method, path, &[], body).await
+    }
+
+    /// [`send`](Self::send) with extra headers. A `host` header replaces the
+    /// default one.
+    pub async fn send_with(
+        target: &str,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &[u8],
+    ) -> Result<Self, ClientError> {
         let addr = loopback_addr(target).map_err(|_| ClientError::NonLocal)?;
         let failed = |_| ClientError::Connection;
         let stream = TcpStream::connect(addr)
@@ -69,10 +81,14 @@ impl LoopbackClient {
         let connection = tokio::spawn(async move {
             let _ = connection.await;
         });
-        let request = Request::builder()
-            .method(method)
-            .uri(path)
-            .header("host", addr.to_string())
+        let mut request = Request::builder().method(method).uri(path);
+        if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("host")) {
+            request = request.header("host", addr.to_string());
+        }
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let request = request
             .body(Full::new(Bytes::copy_from_slice(body)))
             .map_err(|_| ClientError::Connection)?;
         let response = sender.send_request(request).await.map_err(failed)?;

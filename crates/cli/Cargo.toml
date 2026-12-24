@@ -11,8 +11,11 @@ path = "src/main.rs"
 
 [dependencies]
 zipthink-core = { path = "../core" }
+zipthink-server = { path = "../server" }
+rustix = { version = "=1.1.7", features = ["process", "termios"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
+tokio = { version = "=1.55.0", features = ["rt-multi-thread", "signal"] }
 
 [dev-dependencies]
 tempfile = "=3.27.0"

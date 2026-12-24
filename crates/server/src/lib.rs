@@ -1,0 +1,18 @@
+//! The loopback gateway: listener, request checks and authentication.
+//!
+//! Build a [`Gateway`] from an [`Authenticator`], add routes, [`bind`] a
+//! loopback address and [`Gateway::serve`] until [`Shutdown`] is triggered.
+//! Every request passes these checks before a handler runs: trace ID, exact
+//! `Host` and `Origin`, one identity, and the body size limit.
+
+mod auth;
+mod error;
+mod listener;
+mod router;
+
+pub use auth::{
+    Authenticator, CSRF_HEADER, Client, Identity, LoginCode, ProjectKeyError, SESSION_TTL,
+};
+pub use error::LocalError;
+pub use listener::{Listener, Shutdown, SystemClock, bind};
+pub use router::{Access, Gateway, MAX_REQUEST_BYTES, TRACE_HEADER};

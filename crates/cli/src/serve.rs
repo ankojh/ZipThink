@@ -1,0 +1,200 @@
+//! `zipthink serve`: the loopback gateway in observe mode. The sign-in code is
+//! written to the controlling terminal and nowhere else.
+
+use std::{
+    ffi::{OsStr, OsString},
+    fs::{File, OpenOptions},
+    io::{BufRead, BufReader, Write},
+    net::SocketAddr,
+    path::Path,
+    process::ExitCode,
+    sync::Arc,
+};
+
+use tokio::signal::unix::{SignalKind, signal};
+use zipthink_core::{InstallationConfig, builtin_registry};
+use zipthink_server::{Access, Authenticator, Gateway, Shutdown, SystemClock};
+
+/// Arguments and values are never echoed: they can contain a secret.
+fn refuse(message: &str) -> ExitCode {
+    eprintln!("serve refused: {message}");
+    ExitCode::from(2)
+}
+
+/// The project key from the configured variable, or `None` if native routes
+/// stay closed. A key equal to a provider credential is refused.
+fn project_key(
+    config: &InstallationConfig,
+    env: &dyn Fn(&str) -> Option<OsString>,
+) -> Result<Option<String>, &'static str> {
+    let value = |name: &str| env(name).filter(|v| !v.is_empty());
+    let Some(key) = config.api_key_env.as_deref().and_then(value) else {
+        return Ok(None);
+    };
+    let provider_keys = config.connections.iter().filter_map(|c| c.env.as_deref());
+    if provider_keys.filter_map(value).any(|other| other == key) {
+        return Err("the project key equals a provider credential; use a separate value");
+    }
+    key.into_string()
+        .map(Some)
+        .map_err(|_| "the project key is not text")
+}
+
+pub fn run(
+    path: &Path,
+    mode: Option<&OsStr>,
+    listen: Option<&OsStr>,
+    env: &dyn Fn(&str) -> Option<OsString>,
+) -> ExitCode {
+    if mode.is_some_and(|mode| mode != "observe") {
+        return refuse("only --mode observe is available");
+    }
+    let config = match InstallationConfig::load(path) {
+        Ok(config) => config,
+        Err(error) => {
+            return refuse(&format!(
+                "configuration {} at {}; see zipthink doctor --offline",
+                error.reason, error.field
+            ));
+        }
+    };
+    let address = match listen {
+        None => config.listen,
+        Some(text) => match text.to_str().and_then(|t| t.parse::<SocketAddr>().ok()) {
+            Some(address) => address,
+            None => return refuse("--listen takes an IP address and port"),
+        },
+    };
+    if !address.ip().is_loopback() {
+        return refuse("remote access is disabled; listen on a loopback address");
+    }
+
+    let clock = Arc::new(SystemClock::default());
+    let mut auth = Authenticator::new(config.project.clone(), clock);
+    match project_key(&config, env) {
+        Ok(Some(key)) => match auth.with_project_key(&key) {
+            Ok(with_key) => auth = with_key,
+            Err(error) => return refuse(&error.to_string()),
+        },
+        Ok(None) => {}
+        Err(message) => return refuse(message),
+    }
+    let Ok(registry) = builtin_registry() else {
+        return refuse("the built-in capability registry is invalid");
+    };
+    let ready = config
+        .readiness(&registry, env)
+        .iter()
+        .any(|c| c.alias == config.selected.as_str() && c.usable());
+
+    let Ok(runtime) = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    else {
+        eprintln!("serve failed: cannot start the runtime");
+        return ExitCode::from(1);
+    };
+    runtime.block_on(serve(address, Arc::new(auth), ready))
+}
+
+async fn serve(address: SocketAddr, auth: Arc<Authenticator>, ready: bool) -> ExitCode {
+    // Registered before listening, so that no signal is missed.
+    let (Ok(mut interrupt), Ok(mut terminate)) = (
+        signal(SignalKind::interrupt()),
+        signal(SignalKind::terminate()),
+    ) else {
+        eprintln!("serve failed: cannot watch for signals");
+        return ExitCode::from(1);
+    };
+    let listener = match zipthink_server::bind(address).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("serve failed: cannot listen on {address}: {}", error.kind());
+            return ExitCode::from(1);
+        }
+    };
+    let origin = format!("http://{}", listener.addr());
+    println!("zipthink serving {origin} (mode observe)");
+    if !auth.accepts_native_clients() {
+        println!(
+            "native API routes are closed: set the variable named by server.api_key_env to open them"
+        );
+    }
+    offer_codes(auth.clone());
+
+    let shutdown = Shutdown::new();
+    let stop = shutdown.clone();
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = terminate.recv() => {}
+        }
+        stop.trigger();
+    });
+    Gateway::new(auth)
+        .ready(ready)
+        .access_log(log)
+        .serve(listener, shutdown)
+        .await;
+    println!("zipthink stopped");
+    ExitCode::SUCCESS
+}
+
+fn log(access: &Access<'_>) {
+    // A closed standard error must not stop the gateway.
+    let _ = writeln!(
+        std::io::stderr(),
+        "request {} {} {} {}",
+        access.trace_id,
+        access.method,
+        access.route.unwrap_or("-"),
+        access.status,
+    );
+}
+
+/// Writes a sign-in code to the controlling terminal. In the foreground, each
+/// Enter replaces it with a new one.
+fn offer_codes(auth: Arc<Authenticator>) {
+    let terminal = OpenOptions::new().read(true).write(true).open("/dev/tty");
+    let Ok(mut terminal) = terminal else {
+        eprintln!("no terminal: browser sign-in is unavailable; run serve from a terminal");
+        return;
+    };
+    // Reading from a background job would suspend the whole process.
+    let foreground = rustix::termios::tcgetpgrp(&terminal)
+        .is_ok_and(|group| group == rustix::process::getpgrp());
+    show_code(&mut terminal, &auth, foreground);
+    let (true, Ok(input)) = (foreground, terminal.try_clone()) else {
+        return;
+    };
+    // Detached: it ends with the process.
+    std::thread::spawn(move || {
+        for line in BufReader::new(input).lines() {
+            if line.is_err() {
+                break;
+            }
+            show_code(&mut terminal, &auth, true);
+        }
+    });
+}
+
+fn show_code(terminal: &mut File, auth: &Authenticator, foreground: bool) {
+    let Some(code) = auth.issue_code() else {
+        eprintln!("cannot create a sign-in code");
+        return;
+    };
+    let again = if foreground {
+        "; press Enter for a new one"
+    } else {
+        ""
+    };
+    let written = writeln!(
+        terminal,
+        "sign-in code (one use, {} minutes{again}): {}",
+        code.ttl().as_secs() / 60,
+        code.expose(),
+    );
+    if written.is_err() {
+        eprintln!("cannot write the sign-in code to the terminal");
+    }
+}
