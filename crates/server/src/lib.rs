@@ -8,6 +8,7 @@
 mod auth;
 mod error;
 mod listener;
+mod privacy;
 mod router;
 
 pub use auth::{
@@ -15,4 +16,5 @@ pub use auth::{
 };
 pub use error::LocalError;
 pub use listener::{Listener, Shutdown, SystemClock, bind};
+pub use privacy::content_routes;
 pub use router::{Access, Gateway, MAX_REQUEST_BYTES, TRACE_HEADER};

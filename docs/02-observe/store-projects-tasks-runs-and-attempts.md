@@ -33,7 +33,9 @@ it. Opening upgrades the schema and turns every `dispatch_intent` attempt into
 `unresolved`. Nothing is resent. There is no down migration.
 
 `backup(path)` writes a consistent copy. To restore, stop the store and copy it
-to `zipthink.db` in an empty 0700 directory.
+to `zipthink.db` in an empty 0700 directory. If content was ever opened,
+also copy the current `content.revoked`
+([content guide](control-content-capture-and-deletion.md)).
 
 ## Failure response
 

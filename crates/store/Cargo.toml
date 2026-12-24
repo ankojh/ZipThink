@@ -7,6 +7,10 @@ publish.workspace = true
 
 [dependencies]
 zipthink-core = { path = "../core" }
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+getrandom = "=0.4.4"
+regex = "=1.13.2"
+zeroize = "=1.9.2"
 # Pins the bundled SQLite (3.54.1). The WAL reset fix is in 3.51.3 and later.
 libsqlite3-sys = { version = "=0.40.0", features = ["bundled"] }
 rustix = { version = "=1.1.7", features = ["fs"] }

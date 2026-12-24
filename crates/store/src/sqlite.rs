@@ -99,6 +99,7 @@ pub struct SqliteStore {
     writer: JoinHandle<()>,
     readers: SqlitePool,
     options: SqliteConnectOptions,
+    directory: PathBuf,
     recovered: u64,
     /// Shared with the writer, so it is held until the last write is done.
     _lock: Arc<File>,
@@ -136,6 +137,8 @@ impl SqliteStore {
             .pragma("fullfsync", "ON")
             .pragma("checkpoint_fullfsync", "ON")
             .busy_timeout(BUSY_TIMEOUT)
+            // Deleted rows are overwritten with zeros, not only unlinked.
+            .pragma("secure_delete", "ON")
             .disable_statement_logging();
         let unavailable = |_: sqlx::Error| OpenError::Unavailable;
         let mut connection = options.connect().await.map_err(unavailable)?;
@@ -168,6 +171,7 @@ impl SqliteStore {
             writer,
             readers,
             options,
+            directory,
             recovered,
             _lock: lock,
         })
@@ -241,6 +245,21 @@ impl SqliteStore {
             .map_err(store_error)?;
         connection.close().await.map_err(store_error)?;
         file.sync_all().map_err(unavailable)
+    }
+
+    pub(crate) fn directory(&self) -> &Path {
+        &self.directory
+    }
+
+    /// Moves the WAL into the database and empties it, so that it keeps no
+    /// old page images. A running reader can prevent this.
+    pub(crate) async fn truncate_wal(&self) -> Result<(), StoreError> {
+        let mut connection = self.options.connect().await.map_err(store_error)?;
+        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(&mut connection)
+            .await
+            .map_err(store_error)?;
+        connection.close().await.map_err(store_error)
     }
 
     /// Finishes the queued writes and releases the database.
@@ -325,7 +344,7 @@ fn private_directory(path: &Path) -> Result<(), OpenError> {
 
 /// Checks a regular file of this user and sets it to 0600. A symlink or a
 /// second hard link is refused. `None` if it is absent and not to be created.
-fn private_file(path: &Path, create: bool) -> Result<Option<File>, OpenError> {
+pub(crate) fn private_file(path: &Path, create: bool) -> Result<Option<File>, OpenError> {
     use rustix::fs::OFlags;
     let opened = OpenOptions::new()
         .read(true)
@@ -350,7 +369,7 @@ fn private_file(path: &Path, create: bool) -> Result<Option<File>, OpenError> {
     Ok(Some(file))
 }
 
-fn sync_directory(path: &Path) -> Result<(), OpenError> {
+pub(crate) fn sync_directory(path: &Path) -> Result<(), OpenError> {
     File::open(path)
         .and_then(|directory| directory.sync_all())
         .map_err(|_| OpenError::Unavailable)

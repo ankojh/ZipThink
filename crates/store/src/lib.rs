@@ -4,9 +4,15 @@
 //! [`RunStore`](zipthink_core::RunStore) semantics. Neither one can reach a
 //! provider, so recovery never resends anything.
 
+pub mod content;
 mod memory;
+mod redact;
 pub mod sqlite;
 
+pub use content::{
+    CaptureSettings, ContentError, ContentRead, ContentStage, ContentStore, DerivedPurger,
+    KeyError, KeyLookup, Persistence, PurgeItem, PurgeKind, resolve,
+};
 pub use memory::MemoryStore;
 pub use sqlite::{MIGRATOR, OpenError, SqliteStore, store_error};
 

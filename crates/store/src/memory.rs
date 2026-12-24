@@ -1,8 +1,12 @@
 //! The in-process backend. It creates no files and forgets everything when
 //! dropped, so it has nothing to recover.
+//!
+//! It is bounded. Past [`MemoryStore::MAX_RUNS`] runs in a project, the oldest
+//! run with no attempt reserved or in flight is forgotten, with its idempotency
+//! key: a retry that old is admitted as new.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
 };
 
@@ -15,6 +19,8 @@ use zipthink_core::{
 use crate::{check_event, millis, now, page_limit};
 
 struct Run {
+    /// Admission order within the project.
+    number: u64,
     record: RunRecord,
     key: Option<IdempotencyKey>,
     fingerprint: Fingerprint,
@@ -27,6 +33,52 @@ struct Project {
     tasks: BTreeMap<TaskId, TaskRecord>,
     runs: BTreeMap<RunId, Run>,
     attempts: BTreeMap<AttemptId, AttemptRecord>,
+    admitted: u64,
+}
+
+impl Project {
+    /// Forgets the oldest idle run, or refuses if every run is busy.
+    fn evict(&mut self) -> Result<(), StoreError> {
+        let busy: BTreeSet<&RunId> = self
+            .attempts
+            .values()
+            .filter(|a| {
+                matches!(
+                    a.state,
+                    AttemptState::Reserved | AttemptState::DispatchIntent
+                )
+            })
+            .map(|a| &a.run_id)
+            .collect();
+        let oldest = self
+            .runs
+            .iter()
+            .filter(|(id, _)| !busy.contains(id))
+            .min_by_key(|(_, run)| run.number)
+            .map(|(id, _)| id.clone())
+            .ok_or(StoreError::Unavailable)?;
+        let Some(run) = self.runs.remove(&oldest) else {
+            return Ok(());
+        };
+        self.attempts.retain(|_, a| a.run_id != oldest);
+        let task = run.record.task_id;
+        if !self.runs.values().any(|r| r.record.task_id == task) {
+            self.tasks.remove(&task);
+        }
+        if let Some(session) = run.record.session_id
+            && !self
+                .runs
+                .values()
+                .any(|r| r.record.session_id.as_ref() == Some(&session))
+            && !self
+                .tasks
+                .values()
+                .any(|t| t.session_id.as_ref() == Some(&session))
+        {
+            self.sessions.remove(&session);
+        }
+        Ok(())
+    }
 }
 
 /// [`RunStore`] in memory, with the semantics of the SQLite store.
@@ -36,6 +88,12 @@ pub struct MemoryStore {
 }
 
 impl MemoryStore {
+    /// Runs kept for each project.
+    pub const MAX_RUNS: usize = 1000;
+    /// Attempts and events kept for each run.
+    const MAX_ATTEMPTS: usize = 64;
+    const MAX_EVENTS: usize = 1000;
+
     pub fn new(clock: Arc<dyn Clock>) -> Self {
         Self {
             clock,
@@ -90,6 +148,14 @@ impl MemoryStore {
             }
 
             let project = projects.entry(a.project_id).or_default();
+            if project.runs.len() >= Self::MAX_RUNS {
+                project.evict()?;
+                // The resumed task may have gone with that run.
+                if a.resumes_task && !project.tasks.contains_key(&a.task_id) {
+                    return Err(StoreError::NotFound);
+                }
+            }
+            project.admitted += 1;
             if let Some(id) = &a.session_id {
                 project
                     .sessions
@@ -117,6 +183,7 @@ impl MemoryStore {
                 created_at_unix_ms: at,
             };
             let run = Run {
+                number: project.admitted,
                 record,
                 key: a.key,
                 fingerprint: a.fingerprint,
@@ -145,6 +212,9 @@ impl MemoryStore {
             {
                 return Err(StoreError::NotFound);
             }
+            if run.events.len() >= Self::MAX_EVENTS {
+                return Err(StoreError::Unavailable);
+            }
             run.events.push(event);
             Ok(run.events.len() as u64)
         })
@@ -163,6 +233,10 @@ impl MemoryStore {
             }
             if project.attempts.contains_key(&attempt) {
                 return Err(StoreError::Conflict);
+            }
+            let of_run = project.attempts.values().filter(|a| a.run_id == run);
+            if of_run.count() >= Self::MAX_ATTEMPTS {
+                return Err(StoreError::Unavailable);
             }
             let record = AttemptRecord {
                 id: attempt.clone(),

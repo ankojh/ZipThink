@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 zipthink-core = { path = "../core" }
+zipthink-store = { path = "../store" }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
 getrandom = "=0.4.4"
 http-body-util = "=0.1.5"
@@ -20,5 +21,6 @@ tokio = { version = "=1.55.0", features = ["macros", "net", "rt", "sync", "time"
 tower = { version = "=0.5.3", features = ["util"] }
 
 [dev-dependencies]
+tempfile = "=3.27.0"
 tokio = { version = "=1.55.0", features = ["io-util", "macros", "rt-multi-thread"] }
 zipthink-test-support = { path = "../test-support" }
