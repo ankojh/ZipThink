@@ -7,6 +7,7 @@
 - `delivery` says what happened to transport. `task` stays `unknown` until something verifies it.
 - `Measure` separates absent, unknown, estimated and measured. Unknown is not zero.
 - `Provider`, `Store`, `Clock` and `EventSink` are object-safe traits. Their implementations live outside core.
+- `Clock` reads time and waits (`sleep_until` a monotonic deadline) without naming an async runtime.
 
 ## Example
 

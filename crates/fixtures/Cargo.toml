@@ -1,0 +1,20 @@
+[package]
+name = "zipthink-fixtures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+zipthink-core = { path = "../core" }
+bytes = "=1.12.2"
+http-body-util = "=0.1.5"
+hyper = { version = "=1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "=0.1.22", features = ["tokio"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+tokio = { version = "=1.55.0", features = ["net", "rt", "time"] }
+
+[dev-dependencies]
+tokio = { version = "=1.55.0", features = ["macros"] }
+zipthink-test-support = { path = "../test-support" }

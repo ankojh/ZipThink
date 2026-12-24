@@ -34,9 +34,14 @@ pub trait Store: Send + Sync {
     fn append(&self, event: Event) -> BoxFuture<'_, Result<u64, StoreError>>;
 }
 
-/// Time source, injected so tests can control it.
+/// Time source, injected so tests can control it. Read time and wait only
+/// through it, so a fake clock can drive every delay and deadline.
 pub trait Clock: Send + Sync {
     fn now(&self) -> Result<Moment, ClockError>;
+
+    /// Completes once [`Moment::monotonic`] has reached `deadline`, at once if
+    /// it already has. Dropping the future releases the timer.
+    fn sleep_until(&self, deadline: Duration) -> BoxFuture<'_, Result<(), ClockError>>;
 }
 
 /// Optional export of events.

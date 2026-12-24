@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "name": "split-utf8-stream",
+  "steps": [
+    {
+      "id": "stream",
+      "method": "POST",
+      "path": "/v1/messages",
+      "response": {
+        "headers": {"content-type": "text/event-stream"},
+        "chunks": [
+          {"text": "data: caf"},
+          {"hex": "c3"},
+          {"delay_ms": 10, "hex": "a90a0a"},
+          {"delay_ms": 10, "text": "data: done\n\n"}
+        ]
+      }
+    }
+  ]
+}
