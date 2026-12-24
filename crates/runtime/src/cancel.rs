@@ -7,6 +7,7 @@ use std::{
     time::Duration,
 };
 
+use zipthink_accounting::DispatchGate;
 use zipthink_core::{
     AttemptId, Clock, DeliveryState, ErrorCode, JobId, PolicyV1, ProjectId, RetryClass, RunError,
     RunId, Stage, TraceId, policy::Mode,
@@ -37,6 +38,7 @@ pub(crate) struct State {
     pub unresolved: Vec<AttemptId>,
     /// The main call's cost, held before a helper spends.
     pub main_hold: Option<Guard>,
+    pub gate: Option<DispatchGate>,
 }
 
 pub(crate) struct Shared {
@@ -86,6 +88,7 @@ impl RunBudget {
             ambiguous: false,
             unresolved: Vec::new(),
             main_hold: None,
+            gate: None,
         };
         Ok(Self(Arc::new(Shared {
             spec,
@@ -95,6 +98,13 @@ impl RunBudget {
             cancel: parent.child_token(),
             state: Mutex::new(state),
         })))
+    }
+
+    /// Runs `gate` in the ledger transaction that records each later dispatch
+    /// intent of this run. If it fails, nothing is sent. A run with a gate and
+    /// no durable ledger sends nothing.
+    pub fn gate_dispatch(&self, gate: DispatchGate) {
+        self.0.state().gate = Some(gate);
     }
 
     pub fn trace_id(&self) -> &TraceId {

@@ -1,0 +1,847 @@
+//! Capped comparison jobs: a fixed grid of case, variant, repeat and cache
+//! stratum, run by a few workers that lease one cell at a time.
+//!
+//! A cell is `queued`, `leased`, then `sent` once its dispatch intent is
+//! recorded. Only a leased cell can be taken over. A sent one that loses its
+//! worker is `unresolved` and is never sent again. A paid job's cap is one more
+//! ledger limit, checked in the same write as each reservation.
+
+mod queue;
+mod variant;
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
+};
+
+use serde::{Deserialize, Serialize};
+use tokio::{sync::watch, task::JoinHandle};
+use tokio_util::sync::CancellationToken;
+use zipthink_accounting::{Ledger, Limits, RateSheet};
+use zipthink_core::{
+    Admission, AttemptId, Clock, EndpointId, ErrorCode, Event, EventSink, Fingerprint,
+    IdempotencyKey, JobId, Limit, LimitScope, NativeEnvelope, Operation, PolicyV1, ProjectId,
+    Protocol, RunError, RunHeader, RunRequest, RunStore, Scope, SinkError, StoreError, TraceId,
+    policy::{Alias, Storage, Usd},
+};
+use zipthink_providers::Transport;
+use zipthink_runtime::{Coordinator, RunSpec};
+
+pub use queue::{Claim, JobQueue};
+pub use variant::{PaidCell, Variant, Variants};
+
+use queue::{CellEnd, Inserted, NewJob};
+
+use crate::{
+    cases::{Case, Suite},
+    replay::{ReplayContext, ReplayMode, admit},
+};
+
+pub const MAX_REPEATS: u32 = 20;
+pub const MAX_VARIANTS: usize = 8;
+/// Most cells of one job.
+pub const MAX_CELLS: u32 = 2_000;
+/// Most unfinished jobs of one project.
+pub const MAX_WAITING_JOBS: i64 = 8;
+/// Cells that run at once, apart from the permits of live requests.
+pub const WORKERS: usize = 2;
+
+/// An offline cell only talks to an in-process script.
+const OFFLINE_LEASE_MS: u64 = 30_000;
+/// Added to the run deadline, so a live worker never loses a sent cell.
+const LEASE_MARGIN_MS: u64 = 10_000;
+/// How long an idle worker waits before it looks for an expired lease.
+const IDLE: Duration = Duration::from_secs(1);
+
+macro_rules! names {
+    ($(#[$doc:meta])* $name:ident { $($variant:ident => $text:literal,)* }) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        pub enum $name {
+            $($variant,)*
+        }
+
+        impl $name {
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $text,)*
+                }
+            }
+
+            fn parse(text: &str) -> Result<Self, StoreError> {
+                match text {
+                    $($text => Ok(Self::$variant),)*
+                    _ => Err(StoreError::Unavailable),
+                }
+            }
+        }
+    };
+}
+
+names!(JobMode { Offline => "offline", Paid => "paid", });
+names!(
+    /// The provider cache state a cell is meant to run under.
+    Stratum { Cold => "cold", Warm => "warm", }
+);
+names!(JobState {
+    Queued => "queued",
+    Running => "running",
+    Cancelling => "cancelling",
+    Completed => "completed",
+    Cancelled => "cancelled",
+});
+names!(CellState {
+    Queued => "queued",
+    Leased => "leased",
+    Sent => "sent",
+    Completed => "completed",
+    Failed => "failed",
+    Unresolved => "unresolved",
+    Cancelled => "cancelled",
+});
+
+impl JobState {
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::Completed | Self::Cancelled)
+    }
+}
+
+/// Which trial a cell is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TrialKey {
+    pub suite_digest: String,
+    pub case_id: String,
+    pub repeat: u32,
+    pub cache_stratum: Stratum,
+    pub variant_id: String,
+}
+
+fn cold() -> Vec<Stratum> {
+    vec![Stratum::Cold]
+}
+
+/// A submission. The project and principal are never part of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JobRequest {
+    pub suite_digest: String,
+    pub variants: Vec<String>,
+    pub repeats: u32,
+    #[serde(default)]
+    pub seed: u64,
+    #[serde(default = "cold")]
+    pub cache: Vec<Stratum>,
+    pub mode: JobMode,
+    /// Dollars, as a decimal string. Required for paid jobs.
+    #[serde(default)]
+    pub cap: Option<String>,
+    /// The price sheet version. Required for paid jobs.
+    #[serde(default)]
+    pub price_revision: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Created {
+    pub job_id: JobId,
+    pub cells: u32,
+    pub mode: JobMode,
+    /// False: the job is lost at a restart.
+    pub durable: bool,
+    /// Whether it may call a provider and spend up to its cap.
+    pub outbound_calls: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JobCell {
+    pub ordinal: u32,
+    pub case_id: String,
+    pub variant_id: String,
+    pub repeat: u32,
+    pub cache_stratum: Stratum,
+    pub state: CellState,
+    /// A short code, never content.
+    pub reason: Option<String>,
+    /// The ledger attempts it dispatched.
+    pub attempts: Vec<AttemptId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JobRecord {
+    pub job_id: JobId,
+    pub state: JobState,
+    pub mode: JobMode,
+    pub suite_digest: String,
+    pub seed: u64,
+    pub repeats: u32,
+    /// Nanodollars.
+    pub cap: Option<u64>,
+    pub price_revision: Option<String>,
+    pub last_event_id: u64,
+    pub cells: Vec<JobCell>,
+}
+
+/// The job's ledger totals. They never overlap.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Cost {
+    pub settled: Usd,
+    pub held: Usd,
+    /// Bounds of calls whose cost is unknown.
+    pub unresolved: Usd,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JobStatus {
+    pub job: JobRecord,
+    pub cost: Cost,
+    pub durable: bool,
+}
+
+/// One step of a job's history. It holds no content.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct JobEvent {
+    pub seq: u64,
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cell: Option<u32>,
+    pub at_unix_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JobError {
+    /// Missing, or another project's.
+    NotFound,
+    /// The submission key belongs to a different input.
+    KeyReused,
+    TooManyWaiting,
+    Invalid {
+        field: &'static str,
+        reason: &'static str,
+    },
+    Store,
+}
+
+impl From<StoreError> for JobError {
+    fn from(error: StoreError) -> Self {
+        match error {
+            StoreError::NotFound => Self::NotFound,
+            _ => Self::Store,
+        }
+    }
+}
+
+fn invalid<T>(field: &'static str, reason: &'static str) -> Result<T, JobError> {
+    Err(JobError::Invalid { field, reason })
+}
+
+/// A suite the installation's configuration approves, by the digest it must
+/// still have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SuiteSource {
+    pub directory: PathBuf,
+    pub digest: String,
+}
+
+/// What paid jobs need. Without it there are none.
+pub struct PaidDeps {
+    pub coordinator: Coordinator,
+    pub ledger: Ledger,
+    pub runs: Arc<dyn RunStore>,
+    pub transport: Transport,
+    pub prices: RateSheet,
+    /// The billing route of the price rows.
+    pub price_connection: String,
+    /// The connection the transport sends to; a case must allow it.
+    pub connection: Alias,
+    pub policy: Arc<PolicyV1>,
+}
+
+pub struct JobsParts {
+    pub project: ProjectId,
+    pub queue: JobQueue,
+    pub suites: Vec<SuiteSource>,
+    pub variants: Variants,
+    pub paid: Option<PaidDeps>,
+    pub clock: Arc<dyn Clock>,
+}
+
+/// Submits, runs, reports and cancels the comparison jobs of one installation.
+pub struct Jobs {
+    parts: JobsParts,
+    /// Moves after every stored change.
+    changes: watch::Sender<u64>,
+    /// The cancellation of each cell a worker of this process holds.
+    active: Mutex<HashMap<(JobId, u32), CancellationToken>>,
+    stop: CancellationToken,
+    workers: Mutex<Vec<JoinHandle<()>>>,
+}
+
+/// Offline trials export nothing.
+struct NoEvents;
+
+impl EventSink for NoEvents {
+    fn emit(&self, _: Event) -> Result<(), SinkError> {
+        Ok(())
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Forgets a cell's cancellation however its turn ends.
+struct Active<'a>(&'a Jobs, (JobId, u32));
+
+impl Drop for Active<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.active).remove(&self.1);
+    }
+}
+
+impl Jobs {
+    pub fn new(parts: JobsParts) -> Self {
+        Self {
+            parts,
+            changes: watch::Sender::new(0),
+            active: Mutex::default(),
+            stop: CancellationToken::new(),
+            workers: Mutex::default(),
+        }
+    }
+
+    pub fn variants(&self) -> &Variants {
+        &self.parts.variants
+    }
+
+    /// The price sheet a paid submission must name, if paid jobs can run.
+    pub fn price_revision(&self) -> Option<&str> {
+        let paid = self.parts.paid.as_ref();
+        paid.map(|paid| paid.prices.version())
+    }
+
+    /// The approved suites that still load with their approved digest. A
+    /// withdrawn or changed suite is left out.
+    pub async fn suites(&self) -> Vec<Suite> {
+        self.load(self.parts.suites.clone()).await
+    }
+
+    async fn load(&self, sources: Vec<SuiteSource>) -> Vec<Suite> {
+        let load = move || {
+            sources
+                .iter()
+                .filter_map(|source| {
+                    let suite = Suite::load(&source.directory).ok()?;
+                    (suite.digest() == source.digest).then_some(suite)
+                })
+                .collect()
+        };
+        tokio::task::spawn_blocking(load).await.unwrap_or_default()
+    }
+
+    async fn suite(&self, digest: &str) -> Option<Suite> {
+        let named = self.parts.suites.iter().filter(|s| s.digest == digest);
+        self.load(named.cloned().collect()).await.pop()
+    }
+
+    /// Stores a job once per project and submission key. The same input under
+    /// the same key returns the same job.
+    pub async fn create(
+        &self,
+        scope: &Scope,
+        key: &IdempotencyKey,
+        mut request: JobRequest,
+    ) -> Result<Created, JobError> {
+        if !scope.allows(Operation::Compare) || scope.project != self.parts.project {
+            return Err(JobError::NotFound);
+        }
+        if request.mode == JobMode::Paid && !scope.allows(Operation::Run) {
+            return invalid("mode", "paid_needs_run_permission");
+        }
+        request.variants.sort();
+        request.cache.sort();
+        request.cache.dedup();
+        let count = request.variants.len();
+        request.variants.dedup();
+        if count != request.variants.len() || !(1..=MAX_VARIANTS).contains(&count) {
+            return invalid("variants", "one_to_eight_distinct_names");
+        }
+        if !(1..=MAX_REPEATS).contains(&request.repeats) {
+            return invalid("repeats", "one_to_twenty");
+        }
+        if request.cache.is_empty() {
+            return invalid("cache", "empty");
+        }
+        let cap = match &request.cap {
+            Some(text) => Some(Usd::parse(text).ok_or(JobError::Invalid {
+                field: "cap",
+                reason: "invalid_amount",
+            })?),
+            None => None,
+        };
+        // One spelling of one amount.
+        request.cap = cap.map(|cap| cap.to_string());
+        let input = serde_json::to_vec(&request).map_err(|_| JobError::Store)?;
+        let digest = *Fingerprint::of(&[b"zipthink.job.1", &input]).as_bytes();
+        let key = *key.as_bytes();
+        let queue = &self.parts.queue;
+        if let Some((job_id, stored)) = queue.submission(scope.project.clone(), key).await? {
+            if stored != digest {
+                return Err(JobError::KeyReused);
+            }
+            let job = queue.job(scope.project.clone(), job_id).await?;
+            return Ok(self.created(job.job_id, job.cells.len(), job.mode));
+        }
+
+        let Some(suite) = self.suite(&request.suite_digest).await else {
+            return invalid("suite_digest", "not_an_approved_suite");
+        };
+        let mut variants = Vec::new();
+        for name in &request.variants {
+            let Some(variant) = self.parts.variants.get(name) else {
+                return invalid("variants", "unknown_variant");
+            };
+            if !variant.modes().contains(&request.mode) {
+                return invalid("variants", "mode_not_supported");
+            }
+            variants.push(variant);
+        }
+        let cells = u32::try_from(suite.cases().len())
+            .ok()
+            .and_then(|n| n.checked_mul(u32::try_from(variants.len()).ok()?))
+            .and_then(|n| n.checked_mul(request.repeats))
+            .and_then(|n| n.checked_mul(u32::try_from(request.cache.len()).ok()?));
+        if !cells.is_some_and(|n| (1..=MAX_CELLS).contains(&n)) {
+            return invalid("repeats", "too_many_cells");
+        }
+        match request.mode {
+            JobMode::Offline => {
+                if cap.is_some() || request.price_revision.is_some() {
+                    return invalid("cap", "offline_jobs_spend_nothing");
+                }
+            }
+            JobMode::Paid => self.check_paid(&request, cap, &suite, &variants)?,
+        }
+
+        let job_id = JobId::generate().map_err(|_| JobError::Store)?;
+        // Before the job exists, so that no cell can run without its limit.
+        if let (Some(cap), Some(paid)) = (cap, &self.parts.paid) {
+            let scope_of = LimitScope::Job(job_id.clone());
+            paid.ledger
+                .set_limit(scope.project.clone(), scope_of, Limit::Cap(cap))
+                .await
+                .map_err(|_| JobError::Store)?;
+        }
+        let mut grid = Vec::new();
+        for repeat in 0..request.repeats {
+            for case in suite.cases() {
+                for stratum in &request.cache {
+                    for variant in &request.variants {
+                        let cell = (case.case_id().to_owned(), variant.clone(), repeat, *stratum);
+                        grid.push(cell);
+                    }
+                }
+            }
+        }
+        let total = grid.len();
+        let job = NewJob {
+            id: job_id.clone(),
+            project: scope.project.clone(),
+            principal: scope.principal.clone(),
+            key,
+            digest,
+            suite_digest: request.suite_digest,
+            mode: request.mode,
+            seed: request.seed,
+            repeats: request.repeats,
+            cap: cap.map(Usd::nanos),
+            price_revision: request.price_revision,
+            cells: grid,
+        };
+        match queue.insert(job).await? {
+            Inserted::Created => {
+                self.changed();
+                Ok(self.created(job_id, total, request.mode))
+            }
+            // A concurrent submission of the same input won.
+            Inserted::Existing(job_id) => Ok(self.created(job_id, total, request.mode)),
+            Inserted::KeyReused => Err(JobError::KeyReused),
+            Inserted::TooManyWaiting => Err(JobError::TooManyWaiting),
+        }
+    }
+
+    fn created(&self, job_id: JobId, cells: usize, mode: JobMode) -> Created {
+        Created {
+            job_id,
+            cells: u32::try_from(cells).unwrap_or(u32::MAX),
+            mode,
+            durable: self.parts.queue.is_durable(),
+            outbound_calls: mode == JobMode::Paid,
+        }
+    }
+
+    fn check_paid(
+        &self,
+        request: &JobRequest,
+        cap: Option<Usd>,
+        suite: &Suite,
+        variants: &[&Arc<dyn Variant>],
+    ) -> Result<(), JobError> {
+        if cap.is_none() {
+            return invalid("cap", "required_for_paid");
+        }
+        let Some(revision) = &request.price_revision else {
+            return invalid("price_revision", "required_for_paid");
+        };
+        if !self.parts.queue.is_durable() {
+            return invalid("mode", "paid_needs_durable_storage");
+        }
+        let Some(paid) = &self.parts.paid else {
+            return invalid("mode", "paid_not_available");
+        };
+        if paid.policy.storage == Storage::None {
+            return invalid("mode", "paid_needs_durable_storage");
+        }
+        if revision != paid.prices.version() {
+            return invalid("price_revision", "not_the_current_sheet");
+        }
+        let now = self.parts.clock.now().map_err(|_| JobError::Store)?;
+        let one = Limits {
+            max_input_tokens: 1,
+            max_output_tokens: 1,
+            tools: &[],
+        };
+        for variant in variants {
+            let covered = variant.paid_model().is_some_and(|model| {
+                let asked = (model, "standard", None);
+                let connection = &paid.price_connection;
+                variant::dearest(&paid.prices, connection, asked, &one, now.unix_ms).is_ok()
+            });
+            if !covered {
+                return invalid("price_revision", "model_not_priced");
+            }
+        }
+        let mode = ReplayMode::PaidReadOnly {
+            connection: paid.connection.clone(),
+        };
+        if suite
+            .cases()
+            .iter()
+            .any(|c| admit(c.spec(), &mode).is_err())
+        {
+            return invalid("suite_digest", "case_not_allowed_for_connection");
+        }
+        Ok(())
+    }
+
+    pub async fn status(&self, project: &ProjectId, job: JobId) -> Result<JobStatus, JobError> {
+        let record = self.parts.queue.job(project.clone(), job.clone()).await?;
+        let cost = match (&self.parts.paid, record.mode) {
+            // An offline job reserves nothing.
+            (_, JobMode::Offline) => Cost::default(),
+            (Some(paid), JobMode::Paid) => {
+                let scope = LimitScope::Job(job);
+                let balance = paid.ledger.balance(project.clone(), scope).await?;
+                Cost {
+                    settled: balance.paid,
+                    held: balance.held,
+                    unresolved: balance.unresolved,
+                }
+            }
+            // Without the ledger the totals are unknown, not zero.
+            (None, JobMode::Paid) => return Err(JobError::Store),
+        };
+        Ok(JobStatus {
+            job: record,
+            cost,
+            durable: self.parts.queue.is_durable(),
+        })
+    }
+
+    /// Stops admission at once and cancels active calls. Repeating it changes
+    /// nothing.
+    pub async fn cancel(&self, project: &ProjectId, job: JobId) -> Result<JobStatus, JobError> {
+        self.parts
+            .queue
+            .cancel(project.clone(), job.clone())
+            .await?;
+        for ((of, _), token) in lock(&self.active).iter() {
+            if *of == job {
+                token.cancel();
+            }
+        }
+        self.changed();
+        self.status(project, job).await
+    }
+
+    /// Up to `limit` events after `after`, and whether the stream is complete.
+    pub async fn events(
+        &self,
+        project: &ProjectId,
+        job: JobId,
+        after: u64,
+        limit: u32,
+    ) -> Result<(Vec<JobEvent>, bool), JobError> {
+        let events = self.parts.queue.events(project.clone(), job, after, limit);
+        Ok(events.await?)
+    }
+
+    /// Changes after every stored event. Subscribe before reading events, and
+    /// nothing is missed.
+    pub fn subscribe(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    fn changed(&self) {
+        self.changes.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
+    /// Recovers the sent cells of an earlier process and starts the workers.
+    pub async fn start(self: &Arc<Self>) -> Result<(), StoreError> {
+        self.parts.queue.recover().await?;
+        let mut workers = lock(&self.workers);
+        for _ in 0..WORKERS {
+            let jobs = self.clone();
+            workers.push(tokio::spawn(async move { jobs.work().await }));
+        }
+        Ok(())
+    }
+
+    /// Takes no more cells and cancels the active ones.
+    pub fn halt(&self) {
+        self.stop.cancel();
+        self.changed();
+    }
+
+    pub fn is_halted(&self) -> bool {
+        self.stop.is_cancelled()
+    }
+
+    /// [`Jobs::halt`], then waits for the workers and their ledger writes. Call
+    /// it before the store closes.
+    pub async fn stop(&self) {
+        self.halt();
+        let workers = std::mem::take(&mut *lock(&self.workers));
+        for worker in workers {
+            let _ = worker.await;
+        }
+        if let Some(paid) = &self.parts.paid {
+            paid.coordinator.drain().await;
+        }
+    }
+
+    async fn work(self: Arc<Self>) {
+        let mut changes = self.subscribe();
+        while !self.is_halted() {
+            changes.borrow_and_update();
+            let jobs = self.clone();
+            // Its own task: a panicking variant costs one cell, not a worker.
+            let worked = tokio::spawn(async move { jobs.work_one().await }).await;
+            if matches!(worked, Ok(Ok(true))) {
+                continue;
+            }
+            let until = self.parts.clock.now().map(|now| now.monotonic + IDLE);
+            let idle = async {
+                match until {
+                    Ok(until) => drop(self.parts.clock.sleep_until(until).await),
+                    Err(_) => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                () = self.stop.cancelled() => {}
+                _ = changes.changed() => {}
+                () = idle => {}
+            }
+        }
+    }
+
+    fn lease_ms(&self, mode: JobMode) -> u64 {
+        match (&self.parts.paid, mode) {
+            (Some(paid), JobMode::Paid) => paid.policy.deadline_ms.saturating_add(LEASE_MARGIN_MS),
+            _ => OFFLINE_LEASE_MS,
+        }
+    }
+
+    /// Claims the next cell of this installation. A claim that records no
+    /// dispatch intent can be taken over once its lease runs out.
+    pub async fn claim(&self) -> Result<Option<Claim>, StoreError> {
+        // Long enough for either mode; the dispatch intent renews it.
+        let lease = self.lease_ms(JobMode::Paid);
+        let project = self.parts.project.clone();
+        let (claim, changed) = self.parts.queue.claim(project, lease).await?;
+        if changed {
+            self.changed();
+        }
+        Ok(claim)
+    }
+
+    /// Claims one cell and runs it. `false` if there was none.
+    pub async fn work_one(&self) -> Result<bool, StoreError> {
+        match self.claim().await? {
+            Some(claim) => self.run(claim).await.map(|()| true),
+            None => Ok(false),
+        }
+    }
+
+    /// Runs a claimed cell and records how it ended.
+    pub async fn run(&self, claim: Claim) -> Result<(), StoreError> {
+        let token = self.stop.child_token();
+        let id = (claim.job.clone(), claim.ordinal);
+        lock(&self.active).insert(id.clone(), token.clone());
+        let _active = Active(self, id);
+        let end = match self.trial(&claim, &token).await {
+            Ok(end) => end,
+            Err(reason) => CellEnd::Failed(reason),
+        };
+        // A stopping process gives back what it never sent.
+        if self.is_halted()
+            && matches!(end, CellEnd::Failed(_))
+            && self
+                .parts
+                .queue
+                .finish(claim.clone(), CellEnd::Released)
+                .await?
+        {
+            self.changed();
+            return Ok(());
+        }
+        self.parts.queue.finish(claim, end).await?;
+        self.changed();
+        Ok(())
+    }
+
+    async fn trial(
+        &self,
+        claim: &Claim,
+        token: &CancellationToken,
+    ) -> Result<CellEnd, &'static str> {
+        let suite = self.suite(&claim.suite_digest).await;
+        let suite = suite.ok_or("suite_unavailable")?;
+        let case = suite.case(&claim.case_id).ok_or("case_unavailable")?;
+        let variant = self.parts.variants.get(&claim.variant_id);
+        let variant = variant
+            .filter(|v| v.modes().contains(&claim.mode))
+            .ok_or("variant_unavailable")?;
+        let trial = TrialKey {
+            suite_digest: claim.suite_digest.clone(),
+            case_id: claim.case_id.clone(),
+            repeat: claim.repeat,
+            cache_stratum: claim.stratum,
+            variant_id: claim.variant_id.clone(),
+        };
+        match claim.mode {
+            JobMode::Offline => {
+                self.offline_trial(claim, variant.as_ref(), case, &trial)
+                    .await
+            }
+            JobMode::Paid => {
+                self.paid_trial(claim, variant.as_ref(), case, &trial, token)
+                    .await
+            }
+        }
+    }
+
+    async fn offline_trial(
+        &self,
+        claim: &Claim,
+        variant: &dyn Variant,
+        case: &Case,
+        trial: &TrialKey,
+    ) -> Result<CellEnd, &'static str> {
+        let script = variant.script(case).ok_or("variant_unavailable")?;
+        let mut replay = ReplayContext::new(case, ReplayMode::Offline(script), Arc::new(NoEvents))
+            .map_err(|_| "case_denied")?;
+        let lease = self.lease_ms(JobMode::Offline);
+        match self.parts.queue.record_sent(claim.clone(), lease).await {
+            Ok(()) => {}
+            // Cancelled or taken over: send nothing.
+            Err(StoreError::Conflict) => return Err("lease_lost"),
+            Err(_) => return Err("store_unavailable"),
+        }
+        self.changed();
+        let run = variant.run_offline(trial, &mut replay).await;
+        run.map_err(|error| reason(&error))?;
+        Ok(CellEnd::Completed)
+    }
+
+    async fn paid_trial(
+        &self,
+        claim: &Claim,
+        variant: &dyn Variant,
+        case: &Case,
+        trial: &TrialKey,
+        token: &CancellationToken,
+    ) -> Result<CellEnd, &'static str> {
+        let paid = self.parts.paid.as_ref().ok_or("paid_not_available")?;
+        if claim.price_revision.as_deref() != Some(paid.prices.version()) {
+            return Err("price_revision_changed");
+        }
+        let mode = ReplayMode::PaidReadOnly {
+            connection: paid.connection.clone(),
+        };
+        admit(case.spec(), &mode).map_err(|_| "case_denied")?;
+        let spec = self.admit_run(paid, claim).await.map_err(|e| reason(&e))?;
+        let budget = paid
+            .coordinator
+            .budget(spec, paid.policy.clone(), token)
+            .map_err(|e| reason(&e))?;
+        let lease = self.lease_ms(JobMode::Paid);
+        budget.gate_dispatch(self.parts.queue.dispatch_gate(claim.clone(), lease));
+        let mut cell = PaidCell {
+            deps: paid,
+            clock: self.parts.clock.as_ref(),
+            case,
+            budget: budget.clone(),
+        };
+        let run = variant.run_paid(trial, &mut cell).await;
+        // Whatever the variant reports, an unsettled send is unresolved.
+        if !budget.unresolved().is_empty() {
+            return Ok(CellEnd::Unresolved("cost_unknown"));
+        }
+        run.map_err(|error| reason(&error))?;
+        Ok(CellEnd::Completed)
+    }
+
+    /// The run that a cell's attempts are reserved under.
+    async fn admit_run(&self, paid: &PaidDeps, claim: &Claim) -> Result<RunSpec, RunError> {
+        let trace = TraceId::generate().map_err(|_| {
+            let trace = TraceId::new("trc_00000000000000000000000000000000");
+            RunError::new(ErrorCode::Internal, trace.expect("a valid ID"))
+        })?;
+        let internal = || RunError::new(ErrorCode::Internal, trace.clone());
+        let scope = Scope {
+            principal: claim.principal.clone(),
+            project: self.parts.project.clone(),
+            operations: [Operation::Run].into(),
+        };
+        let native = NativeEnvelope::opaque(Protocol::AnthropicMessages, &b"{}"[..]);
+        let run = RunRequest::new(trace.clone(), scope, RunHeader::default(), native)?;
+        let endpoint = EndpointId::new("v1.compare").map_err(|_| internal())?;
+        let cell = format!("{}/{}", claim.job.as_str(), claim.ordinal);
+        let fingerprint = Fingerprint::of(&[cell.as_bytes()]);
+        paid.runs
+            .admit(Admission::new(&run, endpoint, None, fingerprint))
+            .await
+            .map_err(|error| error.into_run_error(trace.clone()))?;
+        Ok(RunSpec {
+            project: self.parts.project.clone(),
+            run: run.run_id().clone(),
+            job: Some(claim.job.clone()),
+            trace,
+        })
+    }
+}
+
+/// The public code of an error, such as `budget_exceeded`.
+fn reason(error: &RunError) -> &'static str {
+    match error.safe().code {
+        ErrorCode::BudgetExceeded => "budget_exceeded",
+        ErrorCode::Cancelled => "cancelled",
+        ErrorCode::Deadline => "deadline",
+        ErrorCode::Denied => "denied",
+        ErrorCode::Unsupported => "unsupported",
+        ErrorCode::StoreUnavailable => "store_unavailable",
+        _ => "provider_failed",
+    }
+}

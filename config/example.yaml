@@ -37,6 +37,12 @@ connections:
   #   provider: external
   #   accounting: subscription
   #   auth: {kind: none}
+# Evaluation suites that comparison jobs may list and run, each at the digest you
+# reviewed (`sha256:...`, from the suite's history.json). A changed or withdrawn
+# suite is refused. Relative paths are beside this file.
+# evaluation:
+#   suites:
+#     - {path: suites/core, digest: "sha256:..."}
 # The installation policy. Only this layer can grant permissions.
 policy:
   version: 1

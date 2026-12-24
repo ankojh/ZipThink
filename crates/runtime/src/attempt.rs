@@ -487,13 +487,17 @@ impl Coordinator {
             done(guard.release(None)).await;
             return Err(error.into_run_error(shared.spec.trace.clone()));
         }
-        if let Some(ledger) = self.durable(budget)
-            && let Err(error) = ledger
-                .mark_dispatch(shared.spec.project.clone(), guard.attempt.clone())
-                .await
-        {
+        let gate = shared.state().gate.clone();
+        if let Some(ledger) = self.durable(budget) {
+            let project = shared.spec.project.clone();
+            let attempt = guard.attempt.clone();
+            if let Err(error) = ledger.mark_dispatch_gated(project, attempt, gate).await {
+                done(guard.release(None)).await;
+                return Err(ledger_error(error, budget));
+            }
+        } else if gate.is_some() {
             done(guard.release(None)).await;
-            return Err(ledger_error(error, budget));
+            return Err(budget.refused(ErrorCode::Unsupported, "storage", "gate_needs_ledger"));
         }
 
         let token = budget.token();

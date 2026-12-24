@@ -15,12 +15,19 @@ use std::{
 
 use sqlx::{Row, SqliteConnection, sqlite::SqliteRow};
 use zipthink_core::{
-    AttemptId, AttemptState, Balance, Clock, DeliveryState, Denial, JobId, Limit, LimitScope,
-    ProjectId, RunError, RunId, Stage, StoreError, limits::LIMIT_CURRENCY, policy::Usd,
+    AttemptId, AttemptState, Balance, BoxFuture, Clock, DeliveryState, Denial, JobId, Limit,
+    LimitScope, ProjectId, RunError, RunId, Stage, StoreError, limits::LIMIT_CURRENCY, policy::Usd,
 };
 use zipthink_store::{SqliteStore, store_error};
 
 use crate::pricing::{Receipt, Reservation, Unbounded, UsageV1};
+
+/// A caller's own check and records, written with a dispatch intent.
+pub type DispatchGate = Arc<
+    dyn for<'c> Fn(&'c mut SqliteConnection, AttemptId) -> BoxFuture<'c, Result<(), StoreError>>
+        + Send
+        + Sync,
+>;
 
 /// Longest evidence source ID.
 const MAX_SOURCE: usize = 200;
@@ -218,10 +225,29 @@ impl Ledger {
         project: ProjectId,
         attempt: AttemptId,
     ) -> Result<(), LedgerError> {
+        self.mark_dispatch_gated(project, attempt, None).await
+    }
+
+    /// [`Ledger::mark_dispatch`] with `gate` run in the same transaction. If
+    /// the gate fails, the attempt stays unmarked and nothing may be sent.
+    pub async fn mark_dispatch_gated(
+        &self,
+        project: ProjectId,
+        attempt: AttemptId,
+        gate: Option<DispatchGate>,
+    ) -> Result<(), LedgerError> {
         let at = self.now()?;
         let failed = self.failed.clone();
         self.store
-            .write(move |c| Box::pin(mark_dispatch(c, project, attempt, failed, at)))
+            .write(move |c| {
+                Box::pin(async move {
+                    mark_dispatch(c, project, attempt.clone(), failed, at).await?;
+                    if let Some(gate) = gate {
+                        gate(c, attempt).await?;
+                    }
+                    Ok(())
+                })
+            })
             .await
     }
 

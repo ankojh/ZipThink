@@ -11,12 +11,13 @@ use zipthink_core::{
     capability::Registry,
     config::{Connection, Endpoint, MOCK_PROVIDER},
 };
+use zipthink_eval::jobs::{JobQueue, Jobs, JobsParts, PaidDeps, SuiteSource, Variants};
 use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, environment_lookup};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    MAX_CONCURRENT_CALLS, Messages, MessagesParts, allowance_routes, content_routes,
-    messages_routes, trace_routes,
+    MAX_CONCURRENT_CALLS, Messages, MessagesParts, allowance_routes, compare_routes,
+    content_routes, messages_routes, trace_routes,
 };
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 
@@ -34,6 +35,7 @@ const MOCK_SCENARIO: &str = r#"{"version":1,"name":"built-in-mock","repeat":true
 
 pub struct Native {
     messages: Arc<Messages>,
+    jobs: Arc<Jobs>,
     content: Option<Arc<ContentStore>>,
     store: Option<Arc<SqliteStore>>,
     cleanup: Option<JoinHandle<()>>,
@@ -95,6 +97,44 @@ pub async fn open(
     };
     let (price_connection, sheet) = prices(&connection);
     let prices = RateSheet::parse(sheet).map_err(|_| "a built-in price sheet is invalid")?;
+    // Comparison jobs have workers and a coordinator of their own, so that
+    // they take no permit from live requests.
+    let queue = match &store {
+        Some(store) => JobQueue::durable(store.clone(), clock.clone()),
+        None => JobQueue::memory(clock.clone())
+            .await
+            .map_err(|error| format!("comparison jobs: {error}"))?,
+    };
+    // A paid job needs a ledger that outlives the process.
+    let paid = match (&ledger, Transport::new(&connection, environment_lookup())) {
+        (Some(ledger), Ok(transport)) => Some(PaidDeps {
+            coordinator: Coordinator::new(clock.clone(), Some(ledger.clone())),
+            ledger: ledger.clone(),
+            runs: runs.clone(),
+            transport,
+            prices: prices.clone(),
+            price_connection: price_connection.into(),
+            connection: config.selected.clone(),
+            policy: Arc::new(policy.clone()),
+        }),
+        _ => None,
+    };
+    let beside = path.parent().unwrap_or(Path::new("."));
+    let suites = config.approved_suites.iter().map(|suite| SuiteSource {
+        directory: beside.join(&suite.path),
+        digest: suite.digest.clone(),
+    });
+    let jobs = Arc::new(Jobs::new(JobsParts {
+        project: config.project.clone(),
+        queue,
+        suites: suites.collect(),
+        variants: Variants::builtin(),
+        paid,
+        clock: clock.clone(),
+    }));
+    jobs.start()
+        .await
+        .map_err(|error| format!("comparison jobs: {error}"))?;
     let messages = Messages::new(MessagesParts {
         coordinator: Coordinator::new(clock.clone(), ledger),
         store: runs,
@@ -116,6 +156,7 @@ pub async fn open(
         .map(|content| tokio::spawn(async move { content.run_cleanup(CLEANUP_INTERVAL).await }));
     Ok(Native {
         messages,
+        jobs,
         content,
         store,
         cleanup,
@@ -179,7 +220,13 @@ impl Native {
             .map_or_else(Router::new, content_routes);
         let allowances = allowance_routes(config, self.store.clone(), self.clock.clone())?;
         let traces = trace_routes(self.store.clone(), self.clock.clone())?;
-        Some(content.merge(traces).merge(allowances))
+        let compare = compare_routes(self.jobs.clone());
+        Some(content.merge(traces).merge(allowances).merge(compare))
+    }
+
+    /// The comparison jobs, to halt when a shutdown begins.
+    pub fn jobs(&self) -> Arc<Jobs> {
+        self.jobs.clone()
     }
 
     /// Call after the gateway has stopped: finishes every request and ledger
@@ -187,19 +234,22 @@ impl Native {
     pub async fn close(self) {
         let Self {
             messages,
+            jobs,
             content,
             store,
             cleanup,
             clock: _,
             mock,
         } = self;
+        // Workers first: their ledger and job writes need the store.
+        jobs.stop().await;
         messages.drain().await;
         drop(mock);
         if let Some(cleanup) = cleanup {
             cleanup.abort();
             let _ = cleanup.await;
         }
-        drop((messages, content));
+        drop((messages, jobs, content));
         if let Some(store) = store.and_then(Arc::into_inner) {
             store.close().await;
         }

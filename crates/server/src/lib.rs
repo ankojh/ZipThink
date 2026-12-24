@@ -8,6 +8,7 @@
 mod allowances;
 mod assets;
 mod auth;
+mod compare;
 mod connections;
 mod error;
 mod listener;
@@ -22,6 +23,7 @@ pub use assets::asset_routes;
 pub use auth::{
     Authenticator, CSRF_HEADER, Client, Identity, LoginCode, ProjectKeyError, SESSION_TTL,
 };
+pub use compare::compare_routes;
 pub use connections::connection_routes;
 pub use error::LocalError;
 pub use listener::{Listener, Shutdown, SystemClock, bind};

@@ -1,7 +1,9 @@
-//! Frozen evaluation suites and their isolated replay. This crate has no SQL or
-//! provider transport code.
+//! Frozen evaluation suites, their isolated replay and the jobs that compare
+//! them. Only [`jobs`] touches SQL, and every paid call it makes goes through
+//! the runtime coordinator and the ledger.
 
 pub mod cases;
+pub mod jobs;
 pub mod replay;
 
 pub use cases::{Case, CaseV1, ManifestV1, ProviderInput, Split, Suite, SuiteError, freeze};

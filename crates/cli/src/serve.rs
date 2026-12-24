@@ -161,12 +161,15 @@ async fn serve(
 
     let shutdown = Shutdown::new();
     let stop = shutdown.clone();
+    let jobs = native.jobs();
     tokio::spawn(async move {
         tokio::select! {
             _ = interrupt.recv() => {}
             _ = terminate.recv() => {}
         }
         stop.trigger();
+        // Ends the event streams, which would otherwise hold the drain open.
+        jobs.halt();
     });
     Gateway::new(auth)
         .ready(ready)

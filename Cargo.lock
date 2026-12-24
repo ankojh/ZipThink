@@ -2981,6 +2981,7 @@ dependencies = [
  "tokio",
  "zipthink-accounting",
  "zipthink-core",
+ "zipthink-eval",
  "zipthink-fixtures",
  "zipthink-providers",
  "zipthink-runtime",
@@ -3010,10 +3011,17 @@ dependencies = [
  "jsonschema",
  "serde",
  "serde_json",
+ "sqlx",
  "tempfile",
  "tokio",
+ "tokio-util",
+ "zipthink-accounting",
  "zipthink-core",
  "zipthink-fixtures",
+ "zipthink-providers",
+ "zipthink-runtime",
+ "zipthink-store",
+ "zipthink-test-support",
 ]
 
 [[package]]
@@ -3084,6 +3092,7 @@ dependencies = [
  "tower",
  "zipthink-accounting",
  "zipthink-core",
+ "zipthink-eval",
  "zipthink-fixtures",
  "zipthink-providers",
  "zipthink-runtime",

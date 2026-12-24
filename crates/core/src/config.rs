@@ -44,6 +44,7 @@ pub const DEFAULT_DATA_CLASS: &str = "general";
 
 const DEFAULT_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8787);
 const MAX_CONNECTIONS: usize = 32;
+const MAX_SUITES: usize = 16;
 
 macro_rules! embedded {
     ($($path:literal),* $(,)?) => {
@@ -206,6 +207,15 @@ impl Connection {
     }
 }
 
+/// An evaluation suite that may be listed and run, at the digest it had when
+/// it was approved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovedSuite {
+    /// Its directory. A relative one is beside the settings file.
+    pub path: String,
+    pub digest: String,
+}
+
 /// A validated settings file.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -224,6 +234,8 @@ pub struct InstallationConfig {
     /// paid call. Only this installation file grants spend.
     pub project_spend_limit: Usd,
     pub connections: Vec<Connection>,
+    /// The only suites a comparison job may use. Empty unless listed.
+    pub approved_suites: Vec<ApprovedSuite>,
     /// The installation policy layer.
     pub policy: PartialPolicy,
     effective: EffectivePolicy,
@@ -334,6 +346,10 @@ fn known_path(path: &[Step]) -> String {
         "connections.data_classes",
         "connections.api_version",
         "connections.accounting",
+        "evaluation",
+        "evaluation.suites",
+        "evaluation.suites.path",
+        "evaluation.suites.digest",
         "policy",
     ];
     if let [Step::Key(first), rest @ ..] = path
@@ -445,6 +461,7 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
         "server",
         "spending",
         "connections",
+        "evaluation",
         "policy",
     ];
     let top = Section::new("", root, &keys)?;
@@ -506,6 +523,16 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
         return Err(error("selected", "unknown_connection"));
     }
 
+    let mut approved_suites = Vec::new();
+    if let Some(node) = top.get("evaluation") {
+        let evaluation = Section::new("evaluation", node, &["suites"])?;
+        let items = list(evaluation.need("suites")?, "evaluation.suites", MAX_SUITES)?;
+        for (index, node) in items.iter().enumerate() {
+            let path = format!("evaluation.suites[{index}]");
+            approved_suites.push(read_suite(&path, node)?);
+        }
+    }
+
     let in_policy = |e: FieldError| error(nested("policy", &e.field), &e.reason);
     let policy = PartialPolicy::from_node(top.need("policy")?).map_err(in_policy)?;
     let none = PartialPolicy::default();
@@ -527,8 +554,27 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
         capture_key_env,
         project_spend_limit,
         connections,
+        approved_suites,
         policy,
         effective,
+    })
+}
+
+fn read_suite(path: &str, node: &Node) -> Result<ApprovedSuite, FieldError> {
+    let suite = Section::new(path, node, &["path", "digest"])?;
+    let digest = suite.text("digest")?;
+    let hex = digest.strip_prefix("sha256:").unwrap_or("");
+    let lower = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    if hex.len() != 64 || !hex.bytes().all(lower) {
+        return Err(error(suite.field("digest"), "invalid_digest"));
+    }
+    let directory = suite.text("path")?;
+    if directory.is_empty() {
+        return Err(error(suite.field("path"), "empty"));
+    }
+    Ok(ApprovedSuite {
+        path: directory.into(),
+        digest: digest.into(),
     })
 }
 

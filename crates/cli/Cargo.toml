@@ -13,6 +13,7 @@ path = "src/main.rs"
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
 zipthink-accounting = { path = "../accounting" }
 zipthink-core = { path = "../core" }
+zipthink-eval = { path = "../eval" }
 zipthink-fixtures = { path = "../fixtures" }
 zipthink-providers = { path = "../providers" }
 zipthink-runtime = { path = "../runtime" }

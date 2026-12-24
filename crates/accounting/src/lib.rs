@@ -19,7 +19,9 @@ pub mod pricing;
 pub mod usage;
 
 pub use allowance::{AccountBasis, Allowances, ImportError, Window, WindowId, WindowReport};
-pub use ledger::{Charge, Evidence, HoldState, Ledger, LedgerError, Reserve, Settlement};
+pub use ledger::{
+    Charge, DispatchGate, Evidence, HoldState, Ledger, LedgerError, Reserve, Settlement,
+};
 pub use pricing::{
     Category, Gap, Item, Limits, Query, RateRef, RateSheet, Receipt, Reconciliation, Reservation,
     SheetError, Subtotal, Sum, Unbounded, UsageV1, reconcile, sum,
