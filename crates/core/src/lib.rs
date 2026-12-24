@@ -3,6 +3,7 @@
 //! Wire bytes live in [`NativeEnvelope`]; everything serializable is content-free
 //! metadata. I/O is injected through the traits in [`ports`].
 
+pub mod capability;
 pub mod envelope;
 pub mod error;
 pub mod id;

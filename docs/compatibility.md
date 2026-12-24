@@ -1,0 +1,24 @@
+# Compatibility
+
+<!-- Generated from config/capabilities/. Do not edit. -->
+
+**No live provider is verified.** Every row below rests on mock evidence only.
+
+A combination without a row is unsupported. So is a request with any field or block type that ZipThink does not
+recognize. `supported` allows the listed edits, `native_only` carries the original bytes unchanged, and
+`unsupported` is rejected before dispatch.
+
+Regenerate from the repository root with `cargo run --locked -p zipthink-core --example compatibility`.
+
+| Endpoint | Model | Features | Provider | Protocol | API version | Status | Edits | Reason | Evidence (mock) | Live |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `/v1/messages` | `mock-small-2026-01-01` | text | mock | anthropic_messages | 2023-06-01 | supported | input_edit | `mock_text_input_edit` | [mock-text](../config/capabilities/fixtures/mock-text.json) | unverified |
+| `/v1/messages` | `mock-small-2026-01-01` | text, image | mock | anthropic_messages | 2023-06-01 | native_only | none | `mock_image_text_native_only` | [mock-image-text](../config/capabilities/fixtures/mock-image-text.json) | unverified |
+| `/v1/messages` | `mock-small-2026-01-01` | text, signed | mock | anthropic_messages | 2023-06-01 | native_only | none | `mock_signed_native_only` | [mock-signed-text](../config/capabilities/fixtures/mock-signed-text.json) | unverified |
+| `/v1/messages` | `mock-small-2026-01-01` | image | mock | anthropic_messages | 2023-06-01 | native_only | none | `mock_image_native_only` | [mock-image](../config/capabilities/fixtures/mock-image.json) | unverified |
+
+## Aliases
+
+| Provider | Alias | Pinned model |
+|---|---|---|
+| mock | `mock-small` | `mock-small-2026-01-01` |
