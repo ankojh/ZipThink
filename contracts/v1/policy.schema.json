@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "allow_main_model_substitution": {
+      "type": "boolean"
+    },
+    "exact_spans": {
+      "items": {
+        "enum": [
+          "code",
+          "diff",
+          "quote",
+          "identifier",
+          "number",
+          "date",
+          "negation",
+          "schema"
+        ]
+      },
+      "maxItems": 256,
+      "type": "array"
+    },
+    "limits": {
+      "additionalProperties": false,
+      "properties": {
+        "deadline_ms": {
+          "maximum": 86400000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_extra_calls": {
+          "maximum": 1000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_recovery_rounds": {
+          "maximum": 1000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_repairs": {
+          "maximum": 1000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_spend_usd": {
+          "minimum": 0,
+          "pattern": "^[0-9]+(\\.[0-9]{1,9})?$",
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "min_estimated_savings_fraction": {
+          "maximum": 1,
+          "minimum": 0,
+          "pattern": "^(0(\\.[0-9]{1,9})?|1(\\.0{1,9})?)$",
+          "type": [
+            "string",
+            "number"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "mode": {
+      "enum": [
+        "observe",
+        "compare",
+        "active"
+      ]
+    },
+    "models": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {
+          "items": {
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+            "type": "string"
+          },
+          "maxItems": 256,
+          "type": "array"
+        },
+        "compressor": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "type": "string"
+        },
+        "main": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "type": "string"
+        },
+        "renderer": {
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "audience": {
+          "enum": [
+            "human",
+            "agent"
+          ]
+        },
+        "format": {
+          "enum": [
+            "auto",
+            "exact"
+          ]
+        },
+        "streaming": {
+          "enum": [
+            "preserve",
+            "buffered"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "preserve_cached_prefix": {
+      "type": "boolean"
+    },
+    "privacy": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_connections": {
+          "items": {
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+            "type": "string"
+          },
+          "maxItems": 256,
+          "type": "array"
+        },
+        "capture_content": {
+          "type": "boolean"
+        },
+        "source_retention": {
+          "enum": [
+            "request",
+            "task",
+            "session"
+          ]
+        },
+        "storage": {
+          "enum": [
+            "none",
+            "metadata"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "protect_current_user_message": {
+      "type": "boolean"
+    },
+    "strategy": {
+      "enum": [
+        "direct",
+        "input",
+        "output",
+        "both",
+        "handoff",
+        "adaptive"
+      ]
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "title": "PartialPolicy",
+  "type": "object"
+}

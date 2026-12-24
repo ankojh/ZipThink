@@ -1,0 +1,26 @@
+version: 1
+mode: observe
+strategy: adaptive
+models:
+  main: requested
+  compressor: mock-small
+  renderer: mock-small
+allow_main_model_substitution: false
+protect_current_user_message: true
+preserve_cached_prefix: true
+output:
+  audience: human
+  format: auto
+  streaming: preserve
+limits:
+  max_extra_calls: 3
+  max_recovery_rounds: 1
+  max_repairs: 1
+  deadline_ms: 30000
+  max_spend_usd: "0.00"
+  min_estimated_savings_fraction: 0.15
+privacy:
+  capture_content: false
+  source_retention: request
+  storage: metadata
+  allowed_connections: [mock]

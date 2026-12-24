@@ -6,6 +6,7 @@
 pub mod envelope;
 pub mod error;
 pub mod id;
+pub mod policy;
 pub mod ports;
 pub mod run;
 
@@ -20,6 +21,7 @@ pub use id::{
     AttemptId, IdError, PrincipalId, ProjectId, ReasonCode, RunId, SessionId, SourceRef, TaskId,
     TraceId, UpstreamRequestId,
 };
+pub use policy::{ActivePolicy, EffectivePolicy, Layer, PartialPolicy, PolicyV1, compile_policy};
 pub use ports::{
     BoxFuture, Clock, ClockError, Event, EventKind, EventSink, Moment, Provider, SinkError, Store,
     StoreError,
