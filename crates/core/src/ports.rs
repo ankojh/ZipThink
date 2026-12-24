@@ -11,6 +11,10 @@ use crate::{
     envelope::NativeEnvelope,
     error::{DeliveryState, ErrorCode, RunError, Stage},
     id::{AttemptId, ProjectId, ReasonCode, RunId, TaskId, TraceId},
+    record::{
+        Admission, Admitted, AttemptRecord, AttemptState, PageRequest, RunRecord, SessionRecord,
+        TaskRecord,
+    },
     run::{RunRequest, Usage},
 };
 
@@ -30,8 +34,95 @@ pub trait Provider: Send + Sync {
 
 /// Durable or in-memory event storage.
 pub trait Store: Send + Sync {
-    /// Appends to the run's log and returns the sequence number it assigned.
+    /// Appends to the run's log and returns the sequence number it assigned,
+    /// starting at 1. The run must exist, and the event's task and trace must
+    /// be the run's.
     fn append(&self, event: Event) -> BoxFuture<'_, Result<u64, StoreError>>;
+}
+
+/// Projects, sessions, tasks, runs and attempts beside the event log. Every
+/// call is scoped to one project; another project's ID is `NotFound`.
+///
+/// `Unavailable` from a write, or dropping its future, leaves the outcome
+/// unknown: the write may still commit. Never send to a provider after either.
+///
+/// List calls return the newest first, ordered by creation time then ID, at
+/// most [`PageRequest::MAX_LIMIT`] items.
+pub trait RunStore: Store {
+    /// Records a run, once per idempotency key. It creates the project, the
+    /// session and a new task as needed. A key reused with another
+    /// fingerprint is `Conflict`; a resumed task that does not exist is
+    /// `NotFound`. An `Existing` answer is for reading metadata only: it is
+    /// never a reason to send again.
+    fn admit(&self, admission: Admission) -> BoxFuture<'_, Result<Admitted, StoreError>>;
+
+    /// Adds an attempt in [`AttemptState::Reserved`]. A used ID is `Conflict`.
+    fn create_attempt(
+        &self,
+        project: ProjectId,
+        run: RunId,
+        attempt: AttemptId,
+    ) -> BoxFuture<'_, Result<(), StoreError>>;
+
+    /// Moves an attempt, if [`AttemptState::can_become`] allows it, else
+    /// `Conflict`. Only one caller can win a move. Send only after the move to
+    /// `DispatchIntent` returned `Ok`.
+    fn transition_attempt(
+        &self,
+        project: ProjectId,
+        attempt: AttemptId,
+        to: AttemptState,
+    ) -> BoxFuture<'_, Result<(), StoreError>>;
+
+    fn run(&self, project: ProjectId, run: RunId) -> BoxFuture<'_, Result<RunRecord, StoreError>>;
+
+    fn attempt(
+        &self,
+        project: ProjectId,
+        attempt: AttemptId,
+    ) -> BoxFuture<'_, Result<AttemptRecord, StoreError>>;
+
+    /// The run's attempts, oldest first.
+    fn attempts(
+        &self,
+        project: ProjectId,
+        run: RunId,
+    ) -> BoxFuture<'_, Result<Vec<AttemptRecord>, StoreError>>;
+
+    /// Events with a sequence number above `after`, in order, at most `limit`
+    /// and never more than [`PageRequest::MAX_LIMIT`].
+    fn events(
+        &self,
+        project: ProjectId,
+        run: RunId,
+        after: u64,
+        limit: u32,
+    ) -> BoxFuture<'_, Result<Vec<(u64, Event)>, StoreError>>;
+
+    fn sessions(
+        &self,
+        project: ProjectId,
+        page: PageRequest,
+    ) -> BoxFuture<'_, Result<Vec<SessionRecord>, StoreError>>;
+
+    fn tasks(
+        &self,
+        project: ProjectId,
+        page: PageRequest,
+    ) -> BoxFuture<'_, Result<Vec<TaskRecord>, StoreError>>;
+
+    fn runs(
+        &self,
+        project: ProjectId,
+        page: PageRequest,
+    ) -> BoxFuture<'_, Result<Vec<RunRecord>, StoreError>>;
+
+    /// Attempts awaiting reconciliation.
+    fn unresolved_attempts(
+        &self,
+        project: ProjectId,
+        page: PageRequest,
+    ) -> BoxFuture<'_, Result<Vec<AttemptRecord>, StoreError>>;
 }
 
 /// Time source, injected so tests can control it. Read time and wait only

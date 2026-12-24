@@ -226,6 +226,11 @@ impl RunRequest {
         &self.run_id
     }
 
+    /// Whether the client named an existing task, rather than starting one.
+    pub fn resumes_task(&self) -> bool {
+        self.header.task_id.is_some()
+    }
+
     pub fn trace_id(&self) -> &TraceId {
         &self.trace_id
     }

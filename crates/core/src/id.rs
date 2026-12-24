@@ -99,6 +99,8 @@ ids! {
     SourceRef => "src",
     /// The provider's request ID, safe to show to the caller.
     UpstreamRequestId => "req",
+    /// A local route label such as `v1.messages`.
+    EndpointId => "end",
     /// A bounded event label such as `over_budget`.
     ReasonCode => "reason",
 }
