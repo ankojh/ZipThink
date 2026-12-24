@@ -9,6 +9,7 @@ pub mod config;
 pub mod envelope;
 pub mod error;
 pub mod id;
+pub mod limits;
 pub mod policy;
 pub mod ports;
 pub mod record;
@@ -23,9 +24,10 @@ pub use error::{
     DeliveryState, ErrorCode, FieldError, Origin, RetryClass, RunError, SafeError, Stage,
 };
 pub use id::{
-    AttemptId, EndpointId, IdError, PrincipalId, ProjectId, ReasonCode, RunId, SessionId,
+    AttemptId, EndpointId, IdError, JobId, PrincipalId, ProjectId, ReasonCode, RunId, SessionId,
     SourceRef, TaskId, TraceId, UpstreamRequestId,
 };
+pub use limits::{Balance, Denial, Limit, LimitScope};
 pub use policy::{ActivePolicy, EffectivePolicy, Layer, PartialPolicy, PolicyV1, compile_policy};
 pub use ports::{
     BoxFuture, Clock, ClockError, Event, EventKind, EventSink, Moment, Provider, RunStore,

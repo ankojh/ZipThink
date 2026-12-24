@@ -91,6 +91,8 @@ ids! {
     TaskId => "task",
     /// One admitted client request.
     RunId => "run",
+    /// A group of runs that share one budget, such as a comparison.
+    JobId => "job",
     /// One dispatched provider call.
     AttemptId => "att",
     /// Server-assigned correlation ID for one run.

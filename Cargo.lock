@@ -2882,8 +2882,13 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
  "zipthink-core",
  "zipthink-fixtures",
+ "zipthink-store",
+ "zipthink-test-support",
 ]
 
 [[package]]
