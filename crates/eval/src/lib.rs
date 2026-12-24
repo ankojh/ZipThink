@@ -4,6 +4,7 @@
 
 pub mod cases;
 pub mod jobs;
+pub mod metrics;
 pub mod replay;
 pub mod schedule;
 pub mod score;

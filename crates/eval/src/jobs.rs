@@ -7,6 +7,7 @@
 //! ledger limit, checked in the same write as each reservation.
 
 mod queue;
+mod report;
 mod review;
 mod variant;
 

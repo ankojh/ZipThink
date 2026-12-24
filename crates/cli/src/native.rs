@@ -21,7 +21,7 @@ use zipthink_providers::{Transport, environment_lookup};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
     MAX_CONCURRENT_CALLS, Messages, MessagesParts, allowance_routes, compare_routes,
-    content_routes, messages_routes, reviews_routes, trace_routes,
+    content_routes, messages_routes, reports_routes, reviews_routes, trace_routes,
 };
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 
@@ -322,7 +322,8 @@ impl Native {
         let traces = trace_routes(self.store.clone(), self.clock.clone())?;
         let compare = compare_routes(self.jobs.clone());
         let reviews = reviews_routes(self.jobs.clone());
-        let compare = compare.merge(reviews);
+        let reports = reports_routes(self.jobs.clone());
+        let compare = compare.merge(reviews).merge(reports);
         Some(content.merge(traces).merge(allowances).merge(compare))
     }
 

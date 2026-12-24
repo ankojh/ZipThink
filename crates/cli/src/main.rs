@@ -7,6 +7,7 @@ mod doctor;
 mod init;
 mod inspect;
 mod native;
+mod report;
 mod serve;
 
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
@@ -21,7 +22,8 @@ const USAGE: &str = "usage: zipthink --version
        zipthink inspect TRACE_ID [--config PATH] [--json]
        zipthink compare --suite NAME --policies LIST [--offline] [--repeat N] [--seed N]
                         [--effort LEVEL] [--config PATH]
-       zipthink compare ... --metered --max-spend USD --price-revision REV";
+       zipthink compare ... --metered --max-spend USD --price-revision REV
+       zipthink report JOB_ID [--group-by workload] [--config PATH] [--json]";
 
 #[derive(Default)]
 struct Options {
@@ -71,6 +73,9 @@ fn main() -> ExitCode {
     }
     if command == "compare" {
         return compare::run(rest, &env);
+    }
+    if command == "report" {
+        return report::run(rest, &env);
     }
     let init = command == "init";
     let serve = command == "serve";

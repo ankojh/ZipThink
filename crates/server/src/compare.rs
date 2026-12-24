@@ -56,7 +56,7 @@ pub fn compare_routes(jobs: Arc<Jobs>) -> Router {
 }
 
 /// The signed-in browser compares, and may spend up to the cap it names.
-fn scope(identity: Identity, request: &TraceId) -> Result<Scope, LocalError> {
+pub(crate) fn scope(identity: Identity, request: &TraceId) -> Result<Scope, LocalError> {
     let operations = match identity.client {
         Client::Browser { .. } => [Operation::Compare, Operation::Run].into(),
         Client::Native => Default::default(),
@@ -73,7 +73,7 @@ fn scope(identity: Identity, request: &TraceId) -> Result<Scope, LocalError> {
     }
 }
 
-fn refuse(error: JobError, request: &TraceId) -> LocalError {
+pub(crate) fn refuse(error: JobError, request: &TraceId) -> LocalError {
     let local = |code| LocalError::new(code, request);
     match error {
         JobError::NotFound => local(ErrorCode::NotFound),
@@ -90,7 +90,7 @@ fn refuse(error: JobError, request: &TraceId) -> LocalError {
     }
 }
 
-fn job_id(id: String, request: &TraceId) -> Result<JobId, LocalError> {
+pub(crate) fn job_id(id: String, request: &TraceId) -> Result<JobId, LocalError> {
     JobId::new(id).map_err(|_| LocalError::new(ErrorCode::NotFound, request))
 }
 

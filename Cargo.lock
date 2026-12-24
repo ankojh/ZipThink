@@ -2974,6 +2974,7 @@ name = "zipthink-cli"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "jsonschema",
  "rustix",
  "serde",
  "serde_json",
