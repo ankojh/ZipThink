@@ -14,7 +14,7 @@ policy:
     max_spend_usd: "0.50"     # one request
 ```
 
-Before a send, the most it could cost is held against both limits: every input byte counted as a token (the whole 1M context window for images or PDFs given by URL or file ID), `max_tokens` of output, and the dearest location it could run in. So a limit must cover the worst case, not the usual cost. A request with server tools or fields this version does not know cannot be bounded and is refused. `policy.limits.deadline_ms` ends a request that takes longer. `stream: true` is relayed as it arrives; see [Relay Claude event streams](relay-claude-event-streams-without-buffering-the-answer.md).
+Before a send, the most it could cost is held against both limits: every input byte counted as a token (the whole 1M context window for images or PDFs given by URL or file ID), `max_tokens` of output, and the dearest location it could run in. So a limit must cover the worst case, not the usual cost. A request with hosted tools is refused (see [Preserve caller tools](preserve-caller-tools-artifacts-and-opaque-state.md)), as are fields this version does not know, which cannot be bounded. `policy.limits.deadline_ms` ends a request that takes longer. `stream: true` is relayed as it arrives; see [Relay Claude event streams](relay-claude-event-streams-without-buffering-the-answer.md).
 
 ```sh
 curl http://127.0.0.1:8787/v1/messages -H "x-api-key: $ZIPTHINK_API_KEY" \

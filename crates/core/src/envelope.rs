@@ -208,6 +208,11 @@ impl NativeEnvelope {
         self.spans.get(index).map(|span| &self.bytes[span.clone()])
     }
 
+    /// Where `block_bytes(index)` lies in `bytes()`.
+    pub fn block_span(&self, index: usize) -> Option<Range<usize>> {
+        self.spans.get(index).cloned()
+    }
+
     pub fn upstream(&self) -> Option<&Upstream> {
         self.upstream.as_ref()
     }

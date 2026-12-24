@@ -1,17 +1,25 @@
 //! Native Messages forwarding over real sockets, against the mock provider.
 
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    net::SocketAddr,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::Semaphore;
 use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
-    Clock, DeliveryState, Event, EventKind, InstallationConfig, Limit, LimitScope, Measure,
-    PageRequest, ProjectId, RunStore, builtin_registry, policy::Usd,
+    ActionLog, ActionReport, ActionState, Clock, DeliveryState, ErrorCode, Event, EventKind,
+    EventSink, InstallationConfig, Limit, LimitScope, Measure, NativeEnvelope, PageRequest,
+    ProjectId, Protocol, RunStore, SinkError, TraceId, Trust, builtin_registry, policy::Usd,
 };
 use zipthink_fixtures::{MockEventKind, MockServer, Scenario, Script};
-use zipthink_providers::Transport;
+use zipthink_providers::{
+    Transport,
+    anthropic::{blocks, messages::Request},
+};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
     Authenticator, Gateway, MAX_CONCURRENT_CALLS, MESSAGES_PATH, Messages, MessagesParts, Shutdown,
@@ -25,7 +33,26 @@ const REQUEST: &str = include_str!("../../../fixtures/anthropic/request.json");
 const SCENARIO: &str = include_str!("../../../fixtures/anthropic/messages.json");
 const PRICES: &str = include_str!("../../../config/prices/synthetic.json");
 
+const TOOL_REQUEST: &str = include_str!("../../../fixtures/tools/request.json");
+const TOOL_RESPONSE: &str = include_str!("../../../fixtures/tools/response.json");
+
+/// Keeps what reaches the event sink.
+#[derive(Default)]
+struct Recorder(Mutex<Vec<ActionReport>>);
+
+impl EventSink for Recorder {
+    fn emit(&self, _event: Event) -> Result<(), SinkError> {
+        Ok(())
+    }
+
+    fn actions(&self, report: ActionReport) -> Result<(), SinkError> {
+        self.0.lock().unwrap().push(report);
+        Ok(())
+    }
+}
+
 struct Harness {
+    reports: Arc<Recorder>,
     addr: String,
     auth: Arc<Authenticator>,
     store: Arc<dyn RunStore>,
@@ -127,6 +154,7 @@ policy:
         .unwrap();
     let transport = Transport::new(config.connection("mock").unwrap(), Arc::new(|_| None));
     let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS));
+    let reports = Arc::new(Recorder::default());
     let messages = Messages::new(MessagesParts {
         coordinator: Coordinator::new(clock.clone(), Some(ledger.clone())),
         store: store.clone(),
@@ -137,6 +165,7 @@ policy:
         price_connection: "mock".into(),
         policy,
         registry: builtin_registry().unwrap(),
+        sink: Some(reports.clone()),
         clock,
         permits: permits.clone(),
     });
@@ -148,6 +177,7 @@ policy:
     })
     .await;
     Harness {
+        reports,
         addr,
         auth,
         store,
@@ -543,4 +573,168 @@ async fn test_b05_3() {
         assert_eq!(harness.permits.available_permits(), MAX_CONCURRENT_CALLS);
         assert_eq!(harness.script.sends(), number as u64 + 1);
     }
+}
+
+/// One whole JSON answer per step.
+fn answers(bodies: &[&str]) -> Vec<Value> {
+    bodies
+        .iter()
+        .enumerate()
+        .map(|(number, body)| {
+            json!({
+                "id": format!("a{number}"),
+                "method": "POST",
+                "path": "/v1/messages",
+                "response": {
+                    "headers": { "content-type": "application/json" },
+                    "chunks": [{ "text": body }],
+                },
+            })
+        })
+        .collect()
+}
+
+fn scenario(steps: Vec<Value>) -> Scenario {
+    serde_json::from_value(json!({ "version": 1, "name": "tools", "steps": steps })).unwrap()
+}
+
+fn states(report: &ActionReport) -> Vec<(&str, ActionState)> {
+    let actions = report.actions.iter();
+    actions.map(|a| (a.native_id.as_str(), a.state)).collect()
+}
+
+#[tokio::test]
+async fn test_b06_2() {
+    use ActionState::{Confirmed, Failed, Unresolved};
+
+    // Two calls, then a stream that stops being read before it ends.
+    let cut = STREAM.find("event: message_delta").unwrap();
+    let clock = FakeClock::new();
+    let mut steps = answers(&[TOOL_RESPONSE]);
+    let held = json!({
+        "id": "held",
+        "method": "POST",
+        "path": "/v1/messages",
+        "response": {
+            "headers": { "content-type": "text/event-stream" },
+            "chunks": [
+                { "text": &STREAM[..cut] },
+                { "delay_ms": 60_000, "text": "never sent" },
+            ],
+        },
+    });
+    steps.push(held);
+    let harness = harness_with(scenario(steps), Arc::new(clock.clone())).await;
+
+    // Results come in reverse order, and the caller's word proves nothing.
+    assert_eq!(harness.post(&[], TOOL_REQUEST).await.status, 200);
+    let report = harness.reports.0.lock().unwrap()[0].clone();
+    let expected = [
+        ("toolu_a", Unresolved),
+        ("toolu_b", Unresolved),
+        ("toolu_c", ActionState::Requested),
+    ];
+    assert_eq!(states(&report), expected);
+    assert_eq!((report.untrusted_results, report.unmatched_results), (3, 1));
+    assert!(report.actions.iter().all(|a| a.evidence_ref.is_none()));
+
+    // The same transcript from a caller the server trusts.
+    let trace = TraceId::generate().unwrap();
+    let body = NativeEnvelope::parse(Protocol::AnthropicMessages, TOOL_REQUEST.as_bytes()).unwrap();
+    let mut log = ActionLog::new(project(), None);
+    let index = blocks::index(&body, &trace).unwrap();
+    index.transcript(&mut log, Trust::TrustedExecutor);
+    let trusted = log.report(report.run_id.clone(), trace.clone());
+    assert_eq!(
+        states(&trusted),
+        [("toolu_a", Confirmed), ("toolu_b", Failed)]
+    );
+    assert_eq!(trusted.unmatched_results, 1);
+    // A second result, even the same one, takes the proof away.
+    index.transcript(&mut log, Trust::TrustedExecutor);
+    assert!(log.actions().all(|a| a.state == Unresolved));
+
+    let mut client = harness.open().await;
+    let mut received = Vec::new();
+    read(&mut client, &mut received, cut).await;
+    clock.wait_for_pending(1).await;
+    drop(client);
+    clock.wait_for_pending(0).await;
+    harness.ended(2).await;
+    within(async {
+        while harness.reports.0.lock().unwrap().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    let interrupted = harness.reports.0.lock().unwrap()[1].clone();
+    assert_eq!(states(&interrupted), [("toolu_synthetic", Unresolved)]);
+    assert_eq!(harness.script.sends(), 2);
+}
+
+#[tokio::test]
+async fn test_b06_3() {
+    let directory = tempfile::tempdir().unwrap();
+    let marker = directory.path().join("ran");
+    let response = TOOL_RESPONSE.replace("MARKER", marker.to_str().unwrap());
+    let steps = answers(&[&response, &response]);
+    let harness = harness_with(scenario(steps), Arc::new(SystemClock::default())).await;
+
+    // Hosted tools are refused before anything is sent.
+    for extra in [
+        r#""tools":[{"type":"web_search_20250305","name":"web_search"}]"#,
+        r#""tools":[{"type":"text_editor_20250124","name":"str_replace_editor"}]"#,
+        r#""mcp_servers":[{"type":"url","url":"https://mcp.invalid","name":"m"}]"#,
+    ] {
+        let body = format!(r#"{{"model":"mock-small","max_tokens":8,"messages":[],{extra}}}"#);
+        let reply = harness.post(&[], &body).await;
+        assert!(reply.status >= 400, "{extra}");
+        let reason = &reply.json()["error"]["fields"][0]["reason"];
+        assert_eq!(reason, "hosted_tool_not_approved", "{extra}");
+    }
+    assert_eq!(harness.script.sends(), 0);
+
+    let reply = harness.post(&[], TOOL_REQUEST).await;
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.body, response.as_bytes());
+    assert_eq!(harness.script.requests()[0].body, TOOL_REQUEST.as_bytes());
+
+    // A tool the caller runs is sent, with its overhead in the cost bound.
+    let bash = r#"{"model":"mock-small","max_tokens":8,"messages":[],"tools":[{"type":"bash_20250124","name":"bash"}]}"#;
+    let bound = Request::read(bash.as_bytes()).unwrap().max_input_tokens;
+    assert_eq!(bound, Some(bash.len() as u64 + 1_000 + 804 + 325));
+    assert_eq!(harness.post(&[], bash).await.status, 200);
+    assert_eq!(harness.script.sends(), 2);
+
+    // Only text outside signed history may be changed.
+    let trace = TraceId::generate().unwrap();
+    let body = NativeEnvelope::parse(Protocol::AnthropicMessages, TOOL_REQUEST.as_bytes()).unwrap();
+    let index = blocks::index(&body, &trace).unwrap();
+    for block in index.blocks.iter().filter(|b| b.protected) {
+        let error = index.check_transform(&block.span, &trace).unwrap_err();
+        assert_eq!(error.safe().code, ErrorCode::Unsupported);
+    }
+    let last = index.blocks.last().unwrap();
+    assert!(!last.protected);
+    index.check_transform(&last.span, &trace).unwrap();
+    let other = NativeEnvelope::opaque(
+        Protocol::OpenaiChatCompletions,
+        TOOL_REQUEST.as_bytes().to_vec(),
+    );
+    assert!(blocks::index(&other, &trace).is_err());
+
+    // Nothing but IDs, states and counts reaches the sink, and nothing ran.
+    let reports = harness.reports.0.lock().unwrap();
+    let told = serde_json::to_string(&*reports).unwrap();
+    for private in [
+        "PRIVATE",
+        "private plan",
+        "apply_patch",
+        "bash",
+        "touch",
+        "iVBOR",
+    ] {
+        assert!(!told.contains(private), "{private}");
+    }
+    assert!(!marker.exists());
 }

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value, value::RawValue};
+use zipthink_core::capability::caller_tool_tokens;
 
 /// No current Claude model accepts more input than this; a longer prompt is
 /// rejected before it is billed.
@@ -44,6 +45,10 @@ pub struct Request {
     /// The most input tokens the provider can bill, or `None` when the request
     /// can start work with no such limit, such as a server tool.
     pub max_input_tokens: Option<u64>,
+    /// It asks the provider to run a tool: a server tool, an MCP server, or a
+    /// tool type that is not known to run at the caller. No policy approves
+    /// one in this version.
+    pub hosted_tools: bool,
     /// Fast mode, which has its own rates.
     pub fast: bool,
     pub inference_geo: Option<String>,
@@ -58,22 +63,24 @@ impl Request {
         };
         let speed = fields.remove("speed");
         let geo = fields.remove("inference_geo");
-        let custom_tools = fields
-            .get("tools")
-            .and_then(Value::as_array)
-            .is_none_or(|tools| {
-                tools.iter().all(|tool| {
-                    matches!(
-                        tool.get("type").map(Value::as_str),
-                        None | Some(Some("custom"))
-                    )
-                })
-            });
-        let bounded = custom_tools && fields.keys().all(|k| BOUNDED_KEYS.contains(&k.as_str()));
+        // What caller-run Anthropic tools add beyond their bytes.
+        let mut overhead = 0u64;
+        let mut hosted_tools = fields.contains_key("mcp_servers");
+        let tools = fields.get("tools").and_then(Value::as_array);
+        for tool in tools.into_iter().flatten() {
+            match tool.get("type").map(Value::as_str) {
+                None | Some(Some("custom")) => {}
+                Some(kind) => match kind.and_then(caller_tool_tokens) {
+                    Some(tokens) => overhead = overhead.saturating_add(tokens),
+                    None => hosted_tools = true,
+                },
+            }
+        }
+        let bounded = !hosted_tools && fields.keys().all(|k| BOUNDED_KEYS.contains(&k.as_str()));
         let max_input_tokens = bounded.then(|| {
             // A token is at least one byte of text, so the length of the body
             // bounds what is written out in it.
-            let mut tokens = body.len() as u64 + FRAMING_TOKENS;
+            let mut tokens = body.len() as u64 + FRAMING_TOKENS + overhead;
             if fields.contains_key("tools") {
                 tokens += TOOL_PROMPT_TOKENS;
             }
@@ -90,6 +97,7 @@ impl Request {
         Some(Self {
             max_tokens: fields.get("max_tokens").and_then(Value::as_u64),
             max_input_tokens,
+            hosted_tools,
             fast: speed.as_ref().and_then(Value::as_str) == Some("fast"),
             inference_geo: geo.and_then(|g| g.as_str().map(str::to_owned)),
         })

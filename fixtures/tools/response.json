@@ -1,0 +1,3 @@
+{"id":"msg_tools",  "type":"message","role":"assistant","model":"mock-small",
+  "content":[{"type":"tool_use","id":"toolu_c","name":"bash","input":{"command":"touch 'MARKER'"}}],
+  "stop_reason":"tool_use","usage":{"input_tokens":40,"output_tokens":12}}

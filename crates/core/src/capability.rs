@@ -20,7 +20,7 @@ use crate::{
     envelope::{NativeEnvelope, Protocol},
     id::ReasonCode,
 };
-pub use features::{Feature, NativeFeatures};
+pub use features::{CALLER_TOOLS, Feature, NativeFeatures, caller_tool_tokens};
 
 /// The only registry document version.
 pub const REGISTRY_VERSION: u32 = 1;
@@ -406,6 +406,10 @@ impl Registry {
         let features: BTreeSet<Feature> = raw.features.into_iter().collect();
         if features.contains(&Feature::Signed) && !raw.allow.is_empty() {
             return rejected(&raw.id, "signed_content_cannot_be_edited");
+        }
+        let executable = [Feature::ToolUse, Feature::ToolResult];
+        if executable.iter().any(|f| features.contains(f)) && !raw.allow.is_empty() {
+            return rejected(&raw.id, "executable_content_cannot_be_edited");
         }
         Ok(CapabilityRow {
             id: raw.id,

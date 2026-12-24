@@ -4,6 +4,7 @@
 //! metadata. Run I/O is injected through the traits in [`ports`]; [`config`]
 //! reads the one local settings file.
 
+pub mod actions;
 pub mod capability;
 pub mod config;
 pub mod envelope;
@@ -15,6 +16,7 @@ pub mod ports;
 pub mod record;
 pub mod run;
 
+pub use actions::{ActionLog, ActionRef, ActionReport, ActionState, Reported, Trust};
 pub use config::{InstallationConfig, builtin_registry};
 pub use envelope::{
     Block, BlockKind, BlockPath, EnvelopeMeta, Field, NativeEnvelope, ParsedView, Protocol, Role,
@@ -24,8 +26,8 @@ pub use error::{
     DeliveryState, ErrorCode, FieldError, Origin, RetryClass, RunError, SafeError, Stage,
 };
 pub use id::{
-    AttemptId, EndpointId, IdError, JobId, PrincipalId, ProjectId, ReasonCode, RunId, SessionId,
-    SourceRef, TaskId, TraceId, UpstreamRequestId,
+    AttemptId, EndpointId, EvidenceRef, IdError, JobId, NativeActionId, PrincipalId, ProjectId,
+    ReasonCode, RunId, SessionId, SourceRef, TaskId, TraceId, UpstreamRequestId,
 };
 pub use limits::{Balance, Denial, Limit, LimitScope};
 pub use policy::{ActivePolicy, EffectivePolicy, Layer, PartialPolicy, PolicyV1, compile_policy};

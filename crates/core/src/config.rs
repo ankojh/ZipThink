@@ -59,6 +59,8 @@ pub const CAPABILITY_DOCUMENTS: &[Document<'static>] = embedded![
     "config/capabilities/fixtures/mock-image.json",
     "config/capabilities/fixtures/mock-image-text.json",
     "config/capabilities/fixtures/mock-signed-text.json",
+    "config/capabilities/fixtures/mock-tool-loop.json",
+    "config/capabilities/fixtures/mock-signed-tool-loop.json",
 ];
 
 /// The registry compiled into the binary.

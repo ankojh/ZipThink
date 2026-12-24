@@ -19,9 +19,9 @@ use zipthink_accounting::{
     Basis, Evidence, Limits, Measurement, Query, RateSheet, Receipt, Reservation, Tool, Unbounded,
 };
 use zipthink_core::{
-    Admission, AttemptId, BoxFuture, Clock, DeliveryState, EndpointId, ErrorCode, Event, EventKind,
-    Fingerprint, NativeEnvelope, Operation, PolicyV1, Protocol, ReasonCode, RunError, RunHeader,
-    RunRequest, RunStore, Scope, Stage, TraceId,
+    ActionLog, Admission, AttemptId, BoxFuture, Clock, DeliveryState, EndpointId, ErrorCode, Event,
+    EventKind, EventSink, Fingerprint, NativeEnvelope, Operation, PolicyV1, Protocol, ReasonCode,
+    RunError, RunHeader, RunRequest, RunStore, Scope, Stage, TraceId, Trust,
     capability::{NativeFeatures, Registry},
     config::DEFAULT_DATA_CLASS,
     policy::{Storage, Usd},
@@ -29,6 +29,7 @@ use zipthink_core::{
 use zipthink_providers::{
     CancellationToken, SendRequest, Transport,
     anthropic::{
+        blocks,
         messages::{Request, Response as Answer, Stop, unbilled_error},
         stream::Observer,
     },
@@ -67,6 +68,8 @@ pub struct MessagesParts {
     pub price_connection: String,
     pub policy: PolicyV1,
     pub registry: Registry,
+    /// Takes each run's tool-call metadata. Without one none is derived.
+    pub sink: Option<Arc<dyn EventSink>>,
     pub clock: Arc<dyn Clock>,
     /// One is held for as long as a provider connection is open.
     pub permits: Arc<Semaphore>,
@@ -132,6 +135,10 @@ impl Messages {
         if facts.max_tokens.is_none() {
             let code = ErrorCode::MalformedRequest;
             return Err(refuse(code, "max_tokens", "required"));
+        }
+        if facts.hosted_tools {
+            let code = ErrorCode::Unsupported;
+            return Err(refuse(code, "tools", "hosted_tool_not_approved"));
         }
         for value in headers.get_all("anthropic-beta") {
             let approved = value.to_str().is_ok_and(|list| {
@@ -206,6 +213,30 @@ impl Messages {
             }
         }
         dearest
+    }
+
+    /// Sends the sink the run's tool calls: those in the request, then those
+    /// `add` finds in the answer. A transcript is the caller's claim, so
+    /// nothing here confirms an action: no policy makes a caller a trusted
+    /// executor yet.
+    fn report_actions(
+        &self,
+        run: &RunRequest,
+        native: &NativeEnvelope,
+        add: impl FnOnce(&mut ActionLog, u32),
+    ) {
+        let Some(sink) = &self.parts.sink else {
+            return;
+        };
+        let Ok(index) = blocks::index(native, run.trace_id()) else {
+            return;
+        };
+        let session = run.session_id().cloned();
+        let mut log = ActionLog::new(run.project_id().clone(), session);
+        index.transcript(&mut log, Trust::Untrusted);
+        add(&mut log, index.messages);
+        // A sink that refuses changes nothing about the answer.
+        let _ = sink.actions(log.report(run.run_id().clone(), run.trace_id().clone()));
     }
 
     /// Appends an event. Only the one before a send has to succeed.
@@ -390,6 +421,20 @@ impl Messages {
                 e.usage = measured.as_ref().map(Measurement::usage);
             })
             .await;
+        self.report_actions(&run, &accepted.native, |log, turn| {
+            if !(200..=299).contains(&status) || !answer.is_message {
+                return;
+            }
+            let body = NativeEnvelope::parse(Protocol::AnthropicMessages, &*body);
+            if let Ok(found) = body.map(|body| blocks::index(&body, run.trace_id()))
+                && let Ok(found) = found
+            {
+                found.answer(log, turn);
+                if answer.stop != Stop::Finished {
+                    log.interrupt(turn);
+                }
+            }
+        });
         if parts.capture.is_some() {
             let response = NativeEnvelope::opaque(Protocol::AnthropicMessages, &*body);
             self.capture(&run, ContentStage::Response, &response).await;
@@ -490,6 +535,25 @@ impl Messages {
                 e.usage = measured.as_ref().map(Measurement::usage);
             })
             .await;
+        self.report_actions(&run, &accepted.native, |log, turn| {
+            // An interrupted stream leaves its calls unresolved, and so does
+            // a block that never ended.
+            let whole = delivery == DeliveryState::Completed
+                && complete
+                && observer.stop() == Stop::Finished;
+            let calls = observer.tool_calls();
+            for call in calls {
+                match &call.id {
+                    Some(id) => {
+                        log.request(turn, id.clone());
+                    }
+                    None => log.skip(),
+                }
+            }
+            if !whole || calls.iter().any(|call| !call.complete) {
+                log.interrupt(turn);
+            }
+        });
         if let Some(message) = observer.into_message() {
             let response = NativeEnvelope::opaque(Protocol::AnthropicMessages, message);
             self.capture(&run, ContentStage::Response, &response).await;

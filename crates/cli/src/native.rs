@@ -87,6 +87,8 @@ pub async fn open(
         price_connection: price_connection.into(),
         policy,
         registry,
+        // Nothing in this command stores tool-call metadata yet.
+        sink: None,
         clock,
         permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
     });

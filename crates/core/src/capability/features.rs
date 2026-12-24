@@ -15,6 +15,30 @@ use serde_json::{Map, Value};
 
 use crate::envelope::{NativeEnvelope, Protocol};
 
+/// Anthropic-defined tool types that the *caller* runs, each with the most
+/// input tokens its definition is documented to add. A dated version that the
+/// pricing page gives no figure for is not listed, so it is refused like a
+/// hosted tool.
+/// <https://platform.claude.com/docs/en/about-claude/pricing#specific-tool-pricing>
+pub const CALLER_TOOLS: [(&str, u64); 6] = [
+    ("bash_20250124", 325),
+    ("text_editor_20250728", 974),
+    // "466-499" of system prompt plus "about 735" per definition.
+    ("computer_20251124", 1_234),
+    ("computer_20250124", 1_234),
+    // "About 4,590" on the dearest model.
+    ("computer_toolset_20260801", 4_590),
+    // "About 6,670", and "about 880" more with every optional member.
+    ("browser_toolset_20260801", 7_550),
+];
+
+/// The documented overhead of a caller-run Anthropic tool type, or `None` for
+/// any other type.
+pub fn caller_tool_tokens(kind: &str) -> Option<u64> {
+    let found = CALLER_TOOLS.iter().find(|(name, _)| *name == kind);
+    found.map(|(_, tokens)| *tokens)
+}
+
 /// A block type or request flag. The declaration order is the canonical order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -274,7 +298,7 @@ impl Walk {
                                 "cache_control",
                             ],
                         )?;
-                        // Any other type is a tool the provider runs.
+                        // Any other type has no evidence: it may run at the provider.
                         if tool.get("type").is_some_and(|t| t != "custom") {
                             return Err(UNKNOWN);
                         }

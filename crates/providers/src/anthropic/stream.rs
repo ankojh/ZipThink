@@ -3,12 +3,25 @@
 //! <https://platform.claude.com/docs/en/build-with-claude/streaming>
 
 use serde_json::{Map, Value};
+use zipthink_core::NativeActionId;
 
 use super::messages::Stop;
 
 /// Longest line, and most data in one event, that are read.
 const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_EVENT_BYTES: usize = 8 * 1024 * 1024;
+/// Most tool calls of one answer that are followed.
+const MAX_CALLS: usize = 1024;
+
+/// A tool call seen in a stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamCall {
+    index: u64,
+    /// `None` if the ID cannot be kept as metadata.
+    pub id: Option<NativeActionId>,
+    /// Its block ended. Until then the call is provisional.
+    pub complete: bool,
+}
 
 /// One server-sent event, without its content.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +77,7 @@ pub struct Observer {
     errored: bool,
     failed: bool,
     stop: Stop,
+    calls: Vec<StreamCall>,
     assembly: Option<Assembly>,
 }
 
@@ -81,6 +95,7 @@ impl Observer {
             errored: false,
             failed: false,
             stop: Stop::Unknown,
+            calls: Vec::new(),
             assembly: assemble.map(Assembly::new),
         }
     }
@@ -125,6 +140,11 @@ impl Observer {
 
     pub fn stop(&self) -> Stop {
         self.stop
+    }
+
+    /// The tool calls seen so far, also in a stream that then failed.
+    pub fn tool_calls(&self) -> &[StreamCall] {
+        &self.calls
     }
 
     /// The whole answer as a message object, if it was asked for, the stream
@@ -238,6 +258,16 @@ impl Observer {
                     "thinking" => has_text(&block, "thinking"),
                     _ => true,
                 };
+                if block.get("type").and_then(Value::as_str) == Some("tool_use")
+                    && self.calls.len() < MAX_CALLS
+                {
+                    let id = block.get("id").and_then(Value::as_str);
+                    self.calls.push(StreamCall {
+                        index,
+                        id: id.and_then(|id| NativeActionId::new(id).ok()),
+                        complete: false,
+                    });
+                }
                 if let Some(assembly) = &mut self.assembly {
                     assembly.block(index, block, self.data.len());
                 }
@@ -257,6 +287,9 @@ impl Observer {
             }
             b"content_block_stop" => {
                 let index = index?;
+                if let Some(call) = self.calls.iter_mut().rfind(|call| call.index == index) {
+                    call.complete = true;
+                }
                 if let Some(assembly) = &mut self.assembly {
                     assembly.end(index);
                 }

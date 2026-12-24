@@ -101,6 +101,10 @@ ids! {
     SourceRef => "src",
     /// The provider's request ID, safe to show to the caller.
     UpstreamRequestId => "req",
+    /// A provider's ID for one tool call, as written in a native body.
+    NativeActionId => "act",
+    /// Handle to the block that proves how an action ended.
+    EvidenceRef => "evd",
     /// A local route label such as `v1.messages`.
     EndpointId => "end",
     /// A bounded event label such as `over_budget`.

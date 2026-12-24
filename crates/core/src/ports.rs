@@ -8,6 +8,7 @@ use std::{fmt, future::Future, pin::Pin, time::Duration};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    actions::ActionReport,
     envelope::NativeEnvelope,
     error::{DeliveryState, ErrorCode, RunError, Stage},
     id::{AttemptId, ProjectId, ReasonCode, RunId, TaskId, TraceId},
@@ -139,6 +140,12 @@ pub trait Clock: Send + Sync {
 pub trait EventSink: Send + Sync {
     /// Must not block: queue the event, or fail with [`SinkError`].
     fn emit(&self, event: Event) -> Result<(), SinkError>;
+
+    /// The tool calls of one run: IDs, states and counts, never names,
+    /// arguments or results. Must not block. Ignored unless overridden.
+    fn actions(&self, _report: ActionReport) -> Result<(), SinkError> {
+        Ok(())
+    }
 }
 
 /// One reading of both clocks.
