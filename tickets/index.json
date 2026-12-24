@@ -1,0 +1,1232 @@
+[
+  {
+    "id": "A01",
+    "title": "Create the Rust workspace and the web build",
+    "release": 1,
+    "research": false,
+    "workstream": "A",
+    "requires": [],
+    "unlocks": [
+      "A02"
+    ],
+    "wave": 1,
+    "file": "01-foundation/A01.md"
+  },
+  {
+    "id": "A02",
+    "title": "Define the run contract and error types",
+    "release": 1,
+    "research": false,
+    "workstream": "A",
+    "requires": [
+      "A01"
+    ],
+    "unlocks": [
+      "A03",
+      "A04",
+      "A05",
+      "C01"
+    ],
+    "wave": 2,
+    "file": "01-foundation/A02.md"
+  },
+  {
+    "id": "A03",
+    "title": "Compile installation and request policies",
+    "release": 1,
+    "research": false,
+    "workstream": "A",
+    "requires": [
+      "A02"
+    ],
+    "unlocks": [
+      "A06",
+      "B02",
+      "C03",
+      "C04",
+      "E01",
+      "G02",
+      "H05"
+    ],
+    "wave": 3,
+    "file": "01-foundation/A03.md"
+  },
+  {
+    "id": "A04",
+    "title": "Register models and protocol capabilities",
+    "release": 1,
+    "research": false,
+    "workstream": "A",
+    "requires": [
+      "A02"
+    ],
+    "unlocks": [
+      "A06",
+      "B02",
+      "C02",
+      "B06",
+      "F01",
+      "G02"
+    ],
+    "wave": 3,
+    "file": "01-foundation/A04.md"
+  },
+  {
+    "id": "A05",
+    "title": "Build the scripted provider and fake clock",
+    "release": 1,
+    "research": false,
+    "workstream": "A",
+    "requires": [
+      "A02"
+    ],
+    "unlocks": [
+      "A06",
+      "B02",
+      "C01",
+      "C02",
+      "D01"
+    ],
+    "wave": 3,
+    "file": "01-foundation/A05.md"
+  },
+  {
+    "id": "A06",
+    "title": "Implement local setup and diagnostics",
+    "release": 1,
+    "research": false,
+    "workstream": "A",
+    "requires": [
+      "A03",
+      "A04",
+      "A05"
+    ],
+    "unlocks": [
+      "B01",
+      "H01"
+    ],
+    "wave": 4,
+    "file": "01-foundation/A06.md"
+  },
+  {
+    "id": "B01",
+    "title": "Serve the local gateway and protect the control API",
+    "release": 2,
+    "research": false,
+    "workstream": "B",
+    "requires": [
+      "A06"
+    ],
+    "unlocks": [
+      "B04",
+      "H01",
+      "G04",
+      "J01"
+    ],
+    "wave": 5,
+    "file": "02-observe/B01.md"
+  },
+  {
+    "id": "B02",
+    "title": "Connect approved provider destinations",
+    "release": 2,
+    "research": false,
+    "workstream": "B",
+    "requires": [
+      "A03",
+      "A04",
+      "A05"
+    ],
+    "unlocks": [
+      "B03"
+    ],
+    "wave": 4,
+    "file": "02-observe/B02.md"
+  },
+  {
+    "id": "C01",
+    "title": "Store projects, tasks, runs and attempts",
+    "release": 2,
+    "research": false,
+    "workstream": "C",
+    "requires": [
+      "A02",
+      "A05"
+    ],
+    "unlocks": [
+      "C03",
+      "C04"
+    ],
+    "wave": 4,
+    "file": "02-observe/C01.md"
+  },
+  {
+    "id": "C02",
+    "title": "Normalize usage and version the price catalog",
+    "release": 2,
+    "research": false,
+    "workstream": "C",
+    "requires": [
+      "A04",
+      "A05"
+    ],
+    "unlocks": [
+      "C03",
+      "C06",
+      "G01",
+      "I01",
+      "I02"
+    ],
+    "wave": 4,
+    "file": "02-observe/C02.md"
+  },
+  {
+    "id": "C03",
+    "title": "Reserve spend and settle every dispatch",
+    "release": 2,
+    "research": false,
+    "workstream": "C",
+    "requires": [
+      "C01",
+      "C02",
+      "A03"
+    ],
+    "unlocks": [
+      "B03",
+      "D02",
+      "J02"
+    ],
+    "wave": 5,
+    "file": "02-observe/C03.md"
+  },
+  {
+    "id": "B03",
+    "title": "Enforce request deadlines and replay limits",
+    "release": 2,
+    "research": false,
+    "workstream": "B",
+    "requires": [
+      "B02",
+      "C03"
+    ],
+    "unlocks": [
+      "B04",
+      "D03",
+      "E05",
+      "E07",
+      "F05",
+      "J02"
+    ],
+    "wave": 6,
+    "file": "02-observe/B03.md"
+  },
+  {
+    "id": "C04",
+    "title": "Control content capture and deletion",
+    "release": 2,
+    "research": false,
+    "workstream": "C",
+    "requires": [
+      "C01",
+      "A03"
+    ],
+    "unlocks": [
+      "B04",
+      "C05",
+      "E02",
+      "J01"
+    ],
+    "wave": 5,
+    "file": "02-observe/C04.md"
+  },
+  {
+    "id": "B04",
+    "title": "Forward Claude Messages and provider errors",
+    "release": 2,
+    "research": false,
+    "workstream": "B",
+    "requires": [
+      "B01",
+      "B03",
+      "C04"
+    ],
+    "unlocks": [
+      "B05",
+      "C05",
+      "F02"
+    ],
+    "wave": 7,
+    "file": "02-observe/B04.md"
+  },
+  {
+    "id": "B05",
+    "title": "Relay Claude event streams without buffering the answer",
+    "release": 2,
+    "research": false,
+    "workstream": "B",
+    "requires": [
+      "B04"
+    ],
+    "unlocks": [
+      "B06",
+      "E08",
+      "F07",
+      "H07"
+    ],
+    "wave": 8,
+    "file": "02-observe/B05.md"
+  },
+  {
+    "id": "B06",
+    "title": "Preserve caller tools, artifacts and opaque state",
+    "release": 2,
+    "research": false,
+    "workstream": "B",
+    "requires": [
+      "B05",
+      "A04"
+    ],
+    "unlocks": [
+      "H02",
+      "D01",
+      "E01",
+      "F01",
+      "I01",
+      "I02",
+      "I08"
+    ],
+    "wave": 9,
+    "file": "02-observe/B06.md"
+  },
+  {
+    "id": "C05",
+    "title": "Expose traces and task outcomes",
+    "release": 2,
+    "research": false,
+    "workstream": "C",
+    "requires": [
+      "B04",
+      "C04"
+    ],
+    "unlocks": [
+      "H02",
+      "C06",
+      "D03",
+      "G04",
+      "I05"
+    ],
+    "wave": 8,
+    "file": "02-observe/C05.md"
+  },
+  {
+    "id": "H01",
+    "title": "Build the web app shell and connection setup",
+    "release": 2,
+    "research": false,
+    "workstream": "H",
+    "requires": [
+      "B01",
+      "A06"
+    ],
+    "unlocks": [
+      "H02",
+      "H03"
+    ],
+    "wave": 6,
+    "file": "02-observe/H01.md"
+  },
+  {
+    "id": "H02",
+    "title": "Show sessions, tasks and the attempt timeline",
+    "release": 2,
+    "research": false,
+    "workstream": "H",
+    "requires": [
+      "H01",
+      "C05",
+      "B06"
+    ],
+    "unlocks": [
+      "H04"
+    ],
+    "wave": 10,
+    "file": "02-observe/H02.md"
+  },
+  {
+    "id": "C06",
+    "title": "Account for subscriptions and local inference",
+    "release": 2,
+    "research": false,
+    "workstream": "C",
+    "requires": [
+      "C02",
+      "C05"
+    ],
+    "unlocks": [
+      "D06",
+      "I08"
+    ],
+    "wave": 9,
+    "file": "02-observe/C06.md"
+  },
+  {
+    "id": "D01",
+    "title": "Freeze evaluation cases and the build failure example",
+    "release": 3,
+    "research": false,
+    "workstream": "D",
+    "requires": [
+      "A05",
+      "B06"
+    ],
+    "unlocks": [
+      "D02",
+      "D05",
+      "E01",
+      "F01"
+    ],
+    "wave": 10,
+    "file": "03-evaluation/D01.md"
+  },
+  {
+    "id": "D02",
+    "title": "Isolate read-only replay and simulate tools",
+    "release": 3,
+    "research": false,
+    "workstream": "D",
+    "requires": [
+      "D01",
+      "C03"
+    ],
+    "unlocks": [
+      "D03"
+    ],
+    "wave": 11,
+    "file": "03-evaluation/D02.md"
+  },
+  {
+    "id": "D03",
+    "title": "Schedule capped comparison jobs",
+    "release": 3,
+    "research": false,
+    "workstream": "D",
+    "requires": [
+      "D02",
+      "B03",
+      "C05"
+    ],
+    "unlocks": [
+      "D04",
+      "J02"
+    ],
+    "wave": 12,
+    "file": "03-evaluation/D03.md"
+  },
+  {
+    "id": "D04",
+    "title": "Implement matched baselines and trial controls",
+    "release": 3,
+    "research": false,
+    "workstream": "D",
+    "requires": [
+      "D03"
+    ],
+    "unlocks": [
+      "D05",
+      "D06",
+      "E03",
+      "E04",
+      "F02"
+    ],
+    "wave": 13,
+    "file": "03-evaluation/D04.md"
+  },
+  {
+    "id": "D05",
+    "title": "Score quality and collect blind reviews",
+    "release": 3,
+    "research": false,
+    "workstream": "D",
+    "requires": [
+      "D01",
+      "D04"
+    ],
+    "unlocks": [
+      "D06",
+      "E06",
+      "F03",
+      "F06"
+    ],
+    "wave": 14,
+    "file": "03-evaluation/D05.md"
+  },
+  {
+    "id": "D06",
+    "title": "Calculate task economics, latency and uncertainty",
+    "release": 3,
+    "research": false,
+    "workstream": "D",
+    "requires": [
+      "D04",
+      "D05",
+      "C06"
+    ],
+    "unlocks": [
+      "H03",
+      "E08",
+      "F07",
+      "G01",
+      "H05",
+      "I03",
+      "I06",
+      "J05",
+      "R01",
+      "R04"
+    ],
+    "wave": 15,
+    "file": "03-evaluation/D06.md"
+  },
+  {
+    "id": "H03",
+    "title": "Run comparisons and review results in the browser",
+    "release": 3,
+    "research": false,
+    "workstream": "H",
+    "requires": [
+      "H01",
+      "D06"
+    ],
+    "unlocks": [
+      "H05",
+      "H06"
+    ],
+    "wave": 16,
+    "file": "03-evaluation/H03.md"
+  },
+  {
+    "id": "E01",
+    "title": "Segment native context and protect exact constraints",
+    "release": 4,
+    "research": false,
+    "workstream": "E",
+    "requires": [
+      "D01",
+      "B06",
+      "A03"
+    ],
+    "unlocks": [
+      "E02",
+      "E03"
+    ],
+    "wave": 11,
+    "file": "04-compression/E01.md"
+  },
+  {
+    "id": "E02",
+    "title": "Resolve source references within their allowed lifetime",
+    "release": 4,
+    "research": false,
+    "workstream": "E",
+    "requires": [
+      "E01",
+      "C04"
+    ],
+    "unlocks": [
+      "E03",
+      "E04",
+      "F07"
+    ],
+    "wave": 12,
+    "file": "04-compression/E02.md"
+  },
+  {
+    "id": "E03",
+    "title": "Deduplicate logs and unchanged passages",
+    "release": 4,
+    "research": false,
+    "workstream": "E",
+    "requires": [
+      "E01",
+      "E02",
+      "D04"
+    ],
+    "unlocks": [
+      "E05",
+      "E06"
+    ],
+    "wave": 14,
+    "file": "04-compression/E03.md"
+  },
+  {
+    "id": "E04",
+    "title": "Select relevant evidence from documents and history",
+    "release": 4,
+    "research": false,
+    "workstream": "E",
+    "requires": [
+      "E02",
+      "D04"
+    ],
+    "unlocks": [
+      "E05",
+      "E06"
+    ],
+    "wave": 14,
+    "file": "04-compression/E04.md"
+  },
+  {
+    "id": "E05",
+    "title": "Generate an approved compact input brief",
+    "release": 4,
+    "research": false,
+    "workstream": "E",
+    "requires": [
+      "E03",
+      "E04",
+      "B03"
+    ],
+    "unlocks": [
+      "E06"
+    ],
+    "wave": 15,
+    "file": "04-compression/E05.md"
+  },
+  {
+    "id": "E06",
+    "title": "Verify transformed input and restore unsafe changes",
+    "release": 4,
+    "research": false,
+    "workstream": "E",
+    "requires": [
+      "E03",
+      "E04",
+      "E05",
+      "D05"
+    ],
+    "unlocks": [
+      "E07"
+    ],
+    "wave": 16,
+    "file": "04-compression/E06.md"
+  },
+  {
+    "id": "E07",
+    "title": "Recover missing evidence within one request budget",
+    "release": 4,
+    "research": false,
+    "workstream": "E",
+    "requires": [
+      "E06",
+      "B03"
+    ],
+    "unlocks": [
+      "E08",
+      "G03",
+      "R03",
+      "R04"
+    ],
+    "wave": 17,
+    "file": "04-compression/E07.md"
+  },
+  {
+    "id": "E08",
+    "title": "Deliver the input-only pipeline",
+    "release": 4,
+    "research": false,
+    "workstream": "E",
+    "requires": [
+      "E07",
+      "B05",
+      "D06"
+    ],
+    "unlocks": [
+      "G01"
+    ],
+    "wave": 18,
+    "file": "04-compression/E08.md"
+  },
+  {
+    "id": "F01",
+    "title": "Define complete decision and artifact contracts",
+    "release": 4,
+    "research": false,
+    "workstream": "F",
+    "requires": [
+      "D01",
+      "A04",
+      "B06"
+    ],
+    "unlocks": [
+      "F02"
+    ],
+    "wave": 11,
+    "file": "04-compression/F01.md"
+  },
+  {
+    "id": "F02",
+    "title": "Request a compact answer from the selected main model",
+    "release": 4,
+    "research": false,
+    "workstream": "F",
+    "requires": [
+      "F01",
+      "B04",
+      "D04"
+    ],
+    "unlocks": [
+      "F03"
+    ],
+    "wave": 14,
+    "file": "04-compression/F02.md"
+  },
+  {
+    "id": "F03",
+    "title": "Validate claims and repair incomplete records",
+    "release": 4,
+    "research": false,
+    "workstream": "F",
+    "requires": [
+      "F02",
+      "D05"
+    ],
+    "unlocks": [
+      "F04",
+      "F05"
+    ],
+    "wave": 15,
+    "file": "04-compression/F03.md"
+  },
+  {
+    "id": "F04",
+    "title": "Render validated facts with deterministic templates",
+    "release": 4,
+    "research": false,
+    "workstream": "F",
+    "requires": [
+      "F03"
+    ],
+    "unlocks": [
+      "F06"
+    ],
+    "wave": 16,
+    "file": "04-compression/F04.md"
+  },
+  {
+    "id": "F05",
+    "title": "Add controlled explanation by a smaller model",
+    "release": 4,
+    "research": false,
+    "workstream": "F",
+    "requires": [
+      "F03",
+      "B03"
+    ],
+    "unlocks": [
+      "F06"
+    ],
+    "wave": 16,
+    "file": "04-compression/F05.md"
+  },
+  {
+    "id": "F06",
+    "title": "Verify the final answer and block invented actions",
+    "release": 4,
+    "research": false,
+    "workstream": "F",
+    "requires": [
+      "F04",
+      "F05",
+      "D05"
+    ],
+    "unlocks": [
+      "F07",
+      "R04"
+    ],
+    "wave": 17,
+    "file": "04-compression/F06.md"
+  },
+  {
+    "id": "F07",
+    "title": "Deliver output-only results and opt-in agent records",
+    "release": 4,
+    "research": false,
+    "workstream": "F",
+    "requires": [
+      "F06",
+      "E02",
+      "B05",
+      "D06"
+    ],
+    "unlocks": [
+      "G01",
+      "G03",
+      "I03",
+      "I06"
+    ],
+    "wave": 18,
+    "file": "04-compression/F07.md"
+  },
+  {
+    "id": "G01",
+    "title": "Estimate serialized cost, cache effects and delay",
+    "release": 5,
+    "research": false,
+    "workstream": "G",
+    "requires": [
+      "C02",
+      "D06",
+      "E08",
+      "F07"
+    ],
+    "unlocks": [
+      "G02"
+    ],
+    "wave": 19,
+    "file": "05-control/G01.md"
+  },
+  {
+    "id": "G02",
+    "title": "Choose and explain an eligible strategy",
+    "release": 5,
+    "research": false,
+    "workstream": "G",
+    "requires": [
+      "G01",
+      "A03",
+      "A04"
+    ],
+    "unlocks": [
+      "G03"
+    ],
+    "wave": 20,
+    "file": "05-control/G02.md"
+  },
+  {
+    "id": "G03",
+    "title": "Orchestrate the combined pipeline and fallback",
+    "release": 5,
+    "research": false,
+    "workstream": "G",
+    "requires": [
+      "G02",
+      "E07",
+      "F07"
+    ],
+    "unlocks": [
+      "G04",
+      "I01",
+      "I02",
+      "I08",
+      "J02"
+    ],
+    "wave": 21,
+    "file": "05-control/G03.md"
+  },
+  {
+    "id": "G04",
+    "title": "Expose preview, request overrides and emergency bypass",
+    "release": 5,
+    "research": false,
+    "workstream": "G",
+    "requires": [
+      "G03",
+      "B01",
+      "C05"
+    ],
+    "unlocks": [
+      "H04",
+      "H05",
+      "I03",
+      "J03"
+    ],
+    "wave": 22,
+    "file": "05-control/G04.md"
+  },
+  {
+    "id": "H04",
+    "title": "Inspect four stages and recover the reason for each edit",
+    "release": 5,
+    "research": false,
+    "workstream": "H",
+    "requires": [
+      "H02",
+      "G04"
+    ],
+    "unlocks": [
+      "H06",
+      "H07"
+    ],
+    "wave": 23,
+    "file": "05-control/H04.md"
+  },
+  {
+    "id": "H05",
+    "title": "Version, activate and restore workload policies",
+    "release": 5,
+    "research": false,
+    "workstream": "H",
+    "requires": [
+      "A03",
+      "G04",
+      "D06",
+      "H03"
+    ],
+    "unlocks": [
+      "H06",
+      "J05"
+    ],
+    "wave": 23,
+    "file": "05-control/H05.md"
+  },
+  {
+    "id": "H06",
+    "title": "Build the policy editor and privacy controls",
+    "release": 5,
+    "research": false,
+    "workstream": "H",
+    "requires": [
+      "H04",
+      "H05",
+      "H03"
+    ],
+    "unlocks": [
+      "H07",
+      "J01"
+    ],
+    "wave": 24,
+    "file": "05-control/H06.md"
+  },
+  {
+    "id": "H07",
+    "title": "Run and inspect a request in the web app",
+    "release": 5,
+    "research": false,
+    "workstream": "H",
+    "requires": [
+      "H04",
+      "H06",
+      "B05"
+    ],
+    "unlocks": [
+      "I04",
+      "J04"
+    ],
+    "wave": 25,
+    "file": "05-control/H07.md"
+  },
+  {
+    "id": "I01",
+    "title": "Support OpenAI Chat Completions natively",
+    "release": 6,
+    "research": false,
+    "workstream": "I",
+    "requires": [
+      "B06",
+      "C02",
+      "G03"
+    ],
+    "unlocks": [
+      "I04",
+      "I07"
+    ],
+    "wave": 22,
+    "file": "06-integrations/I01.md"
+  },
+  {
+    "id": "I02",
+    "title": "Preserve OpenAI Responses items and continuation",
+    "release": 6,
+    "research": false,
+    "workstream": "I",
+    "requires": [
+      "B06",
+      "C02",
+      "G03"
+    ],
+    "unlocks": [
+      "I04",
+      "I07",
+      "J01"
+    ],
+    "wave": 22,
+    "file": "06-integrations/I02.md"
+  },
+  {
+    "id": "I08",
+    "title": "Connect an approved local inference server",
+    "release": 6,
+    "research": false,
+    "workstream": "I",
+    "requires": [
+      "B06",
+      "C06",
+      "G03"
+    ],
+    "unlocks": [
+      "I07"
+    ],
+    "wave": 22,
+    "file": "06-integrations/I08.md"
+  },
+  {
+    "id": "I03",
+    "title": "Publish the embedded Rust interface",
+    "release": 6,
+    "research": false,
+    "workstream": "I",
+    "requires": [
+      "G04",
+      "D06",
+      "F07"
+    ],
+    "unlocks": [
+      "I05",
+      "I06",
+      "J06"
+    ],
+    "wave": 23,
+    "file": "06-integrations/I03.md"
+  },
+  {
+    "id": "I04",
+    "title": "Add a typed TypeScript client and web integration",
+    "release": 6,
+    "research": false,
+    "workstream": "I",
+    "requires": [
+      "I01",
+      "I02",
+      "H07"
+    ],
+    "unlocks": [
+      "I07",
+      "J06"
+    ],
+    "wave": 26,
+    "file": "06-integrations/I04.md"
+  },
+  {
+    "id": "I05",
+    "title": "Provide a versioned Pip event bridge",
+    "release": 6,
+    "research": false,
+    "workstream": "I",
+    "requires": [
+      "I03",
+      "C05"
+    ],
+    "unlocks": [
+      "I07",
+      "J06"
+    ],
+    "wave": 24,
+    "file": "06-integrations/I05.md"
+  },
+  {
+    "id": "I06",
+    "title": "Test repeated agent handoffs against full prose",
+    "release": 6,
+    "research": false,
+    "workstream": "I",
+    "requires": [
+      "I03",
+      "F07",
+      "D06"
+    ],
+    "unlocks": [
+      "I07",
+      "R03"
+    ],
+    "wave": 24,
+    "file": "06-integrations/I06.md"
+  },
+  {
+    "id": "I07",
+    "title": "Certify the compatibility matrix and client examples",
+    "release": 6,
+    "research": false,
+    "workstream": "I",
+    "requires": [
+      "I01",
+      "I02",
+      "I04",
+      "I05",
+      "I06",
+      "I08"
+    ],
+    "unlocks": [
+      "J04",
+      "J05",
+      "R01"
+    ],
+    "wave": 27,
+    "file": "06-integrations/I07.md"
+  },
+  {
+    "id": "J01",
+    "title": "Enable authenticated remote workspaces",
+    "release": 7,
+    "research": false,
+    "workstream": "J",
+    "requires": [
+      "B01",
+      "C04",
+      "H06",
+      "I02"
+    ],
+    "unlocks": [
+      "J03",
+      "J04",
+      "R03"
+    ],
+    "wave": 25,
+    "file": "07-release/J01.md"
+  },
+  {
+    "id": "J02",
+    "title": "Bound concurrency and survive overload",
+    "release": 7,
+    "research": false,
+    "workstream": "J",
+    "requires": [
+      "B03",
+      "C03",
+      "G03",
+      "D03"
+    ],
+    "unlocks": [
+      "J03",
+      "J04"
+    ],
+    "wave": 22,
+    "file": "07-release/J02.md"
+  },
+  {
+    "id": "J03",
+    "title": "Expose operating metrics and incident controls",
+    "release": 7,
+    "research": false,
+    "workstream": "J",
+    "requires": [
+      "J02",
+      "G04",
+      "J01"
+    ],
+    "unlocks": [
+      "J05"
+    ],
+    "wave": 26,
+    "file": "07-release/J03.md"
+  },
+  {
+    "id": "J04",
+    "title": "Test failure handling, privacy and restore procedures",
+    "release": 7,
+    "research": false,
+    "workstream": "J",
+    "requires": [
+      "J01",
+      "J02",
+      "I07",
+      "H07"
+    ],
+    "unlocks": [
+      "J05"
+    ],
+    "wave": 28,
+    "file": "07-release/J04.md"
+  },
+  {
+    "id": "J05",
+    "title": "Enforce workload promotion and rollback gates",
+    "release": 7,
+    "research": false,
+    "workstream": "J",
+    "requires": [
+      "D06",
+      "H05",
+      "I07",
+      "J03",
+      "J04"
+    ],
+    "unlocks": [
+      "J06",
+      "R02"
+    ],
+    "wave": 29,
+    "file": "07-release/J05.md"
+  },
+  {
+    "id": "J06",
+    "title": "Package the web service, CLI and SDK with release evidence",
+    "release": 7,
+    "research": false,
+    "workstream": "J",
+    "requires": [
+      "J05",
+      "I03",
+      "I04",
+      "I05"
+    ],
+    "unlocks": [],
+    "wave": 30,
+    "file": "07-release/J06.md"
+  },
+  {
+    "id": "R01",
+    "title": "Compare model-specific compression formats",
+    "release": null,
+    "research": true,
+    "workstream": "R",
+    "requires": [
+      "I07",
+      "D06"
+    ],
+    "unlocks": [],
+    "wave": 28,
+    "file": "08-research/R01.md"
+  },
+  {
+    "id": "R02",
+    "title": "Test learned routing against fixed rules",
+    "release": null,
+    "research": true,
+    "workstream": "R",
+    "requires": [
+      "J05"
+    ],
+    "unlocks": [],
+    "wave": 30,
+    "file": "08-research/R02.md"
+  },
+  {
+    "id": "R03",
+    "title": "Evaluate opt-in memory and long-session retrieval",
+    "release": null,
+    "research": true,
+    "workstream": "R",
+    "requires": [
+      "E07",
+      "I06",
+      "J01"
+    ],
+    "unlocks": [],
+    "wave": 26,
+    "file": "08-research/R03.md"
+  },
+  {
+    "id": "R04",
+    "title": "Test whether a smaller model can detect missing evidence",
+    "release": null,
+    "research": true,
+    "workstream": "R",
+    "requires": [
+      "F06",
+      "E07",
+      "D06"
+    ],
+    "unlocks": [],
+    "wave": 18,
+    "file": "08-research/R04.md"
+  }
+]
