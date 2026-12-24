@@ -50,6 +50,8 @@ policy:
     max_extra_calls: 3
     max_recovery_rounds: 1
     max_repairs: 1
+    # The whole request, including a streamed answer. It is not an idle timeout:
+    # raise it (600000 is ten minutes) before you send long answers through.
     deadline_ms: 30000
     # The most one run may spend. Zero denies every priced call, including a
     # mock server's synthetic rates.

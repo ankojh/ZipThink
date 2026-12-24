@@ -4,7 +4,7 @@
 use std::{ffi::OsString, path::Path, sync::Arc, time::Duration};
 
 use axum::Router;
-use tokio::task::JoinHandle;
+use tokio::{sync::Semaphore, task::JoinHandle};
 use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
     Clock, InstallationConfig, Limit, LimitScope, RunStore,
@@ -13,7 +13,9 @@ use zipthink_core::{
 };
 use zipthink_providers::{Transport, environment_lookup};
 use zipthink_runtime::Coordinator;
-use zipthink_server::{Messages, MessagesParts, content_routes, messages_routes};
+use zipthink_server::{
+    MAX_CONCURRENT_CALLS, Messages, MessagesParts, content_routes, messages_routes,
+};
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 
 /// Where metadata and captured content live, beside the configuration file.
@@ -86,6 +88,7 @@ pub async fn open(
         policy,
         registry,
         clock,
+        permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
     });
     let cleanup = content
         .clone()

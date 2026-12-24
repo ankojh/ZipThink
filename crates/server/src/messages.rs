@@ -1,6 +1,7 @@
-//! `POST /v1/messages`, non-streaming: the client's bytes go to the provider
-//! unchanged, once, and the provider's status, allowed headers and body come
-//! back unchanged. Every send is reserved, recorded and settled.
+//! `POST /v1/messages`: the client's bytes go to the provider unchanged, once,
+//! and the provider's status, allowed headers and body come back unchanged,
+//! streamed as they arrive if the client asked for that. Every send is
+//! reserved, recorded and settled.
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -12,26 +13,34 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
+use tokio::sync::Semaphore;
 use tokio_util::task::TaskTracker;
 use zipthink_accounting::{
-    Evidence, Limits, Measurement, Query, RateSheet, Receipt, Reservation, Tool, Unbounded,
+    Basis, Evidence, Limits, Measurement, Query, RateSheet, Receipt, Reservation, Tool, Unbounded,
 };
 use zipthink_core::{
-    Admission, Clock, DeliveryState, EndpointId, ErrorCode, Event, EventKind, Fingerprint,
-    NativeEnvelope, Operation, PolicyV1, Protocol, ReasonCode, RunError, RunHeader, RunRequest,
-    RunStore, Scope, Stage, TraceId,
+    Admission, AttemptId, BoxFuture, Clock, DeliveryState, EndpointId, ErrorCode, Event, EventKind,
+    Fingerprint, NativeEnvelope, Operation, PolicyV1, Protocol, ReasonCode, RunError, RunHeader,
+    RunRequest, RunStore, Scope, Stage, TraceId,
     capability::{NativeFeatures, Registry},
     config::DEFAULT_DATA_CLASS,
     policy::{Storage, Usd},
 };
 use zipthink_providers::{
     CancellationToken, SendRequest, Transport,
-    anthropic::messages::{Request, Response as Answer, Stop, unbilled_error},
+    anthropic::{
+        messages::{Request, Response as Answer, Stop, unbilled_error},
+        stream::Observer,
+    },
 };
-use zipthink_runtime::{Attempt, Call, Coordinator, Kind, RunSpec};
-use zipthink_store::{ContentStage, ContentStore};
+use zipthink_runtime::{Attempt, Call, Coordinator, Kind, Permit, RunBudget, RunSpec};
+use zipthink_store::{ContentStage, ContentStore, MAX_ITEM_BYTES};
 
-use crate::{auth::Identity, error::LocalError};
+use crate::{
+    auth::Identity,
+    error::LocalError,
+    relay::{self, Ended, Relayed, Sender},
+};
 
 /// Where the route is mounted.
 pub const MESSAGES_PATH: &str = "/v1/messages";
@@ -40,6 +49,8 @@ pub const MESSAGES_PATH: &str = "/v1/messages";
 pub const MESSAGES_BODY_LIMIT: usize = 128 * 1024 * 1024;
 /// Far above the longest answer a model can write.
 const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+/// Provider calls open at once. More wait, within their run's deadline.
+pub const MAX_CONCURRENT_CALLS: usize = 64;
 
 /// What the route sends with. It serves one connection, the selected one.
 pub struct MessagesParts {
@@ -57,6 +68,8 @@ pub struct MessagesParts {
     pub policy: PolicyV1,
     pub registry: Registry,
     pub clock: Arc<dyn Clock>,
+    /// One is held for as long as a provider connection is open.
+    pub permits: Arc<Semaphore>,
 }
 
 /// The native Messages route and the work it has in flight.
@@ -115,10 +128,6 @@ impl Messages {
         let model = view.model.clone().filter(|m| !m.is_empty());
         let model =
             model.ok_or_else(|| refuse(ErrorCode::MalformedRequest, "model", "required"))?;
-        if view.stream {
-            let reason = "streaming_is_not_supported_yet";
-            return Err(refuse(ErrorCode::Unsupported, "stream", reason));
-        }
         let facts = Request::read(native.bytes()).ok_or_else(|| malformed("not_an_object"))?;
         if facts.max_tokens.is_none() {
             let code = ErrorCode::MalformedRequest;
@@ -285,6 +294,16 @@ impl Messages {
         self.record(&run, Stage::Dispatch, EventKind::DispatchIntent, |_| {})
             .await
             .map_err(|error| error.with_delivery(DeliveryState::NotSent))?;
+        let admit = || -> BoxFuture<'_, Result<Permit, RunError>> {
+            Box::pin(async {
+                let permit = parts.permits.clone().acquire_owned().await;
+                let permit = permit.map_err(|_| {
+                    RunError::new(ErrorCode::Internal, trace.clone())
+                        .with_delivery(DeliveryState::NotSent)
+                })?;
+                Ok(Box::new(permit) as Permit)
+            })
+        };
         let call = Call {
             kind: Kind::Main,
             // `accept` refused the request if there is none.
@@ -297,7 +316,7 @@ impl Messages {
             data_class: DEFAULT_DATA_CLASS,
             origin: None,
             bound: &bound,
-            admit: None,
+            admit: Some(&admit),
         };
         let mut attempt = match parts.coordinator.dispatch(&budget, call).await {
             Ok(attempt) => attempt,
@@ -323,6 +342,20 @@ impl Messages {
         // Nothing has reached the client yet, but no other answer may replace
         // this one.
         let allowed = attempt.commit().clone();
+        // An error status is a whole body, whatever was asked for.
+        if accepted.native.view().stream && (200..=299).contains(&status) {
+            let (sender, body) = relay::channel();
+            let stream = Stream {
+                run,
+                accepted,
+                attempt,
+                budget,
+                kept,
+            };
+            // Tracked, so that a shutdown waits for it to be finalized.
+            self.tasks.spawn(self.clone().relay(stream, sender));
+            return Ok(respond(status, allowed, body));
+        }
         let body = match attempt.read_to_end(MAX_RESPONSE_BYTES).await {
             Ok(body) => Bytes::from(body),
             Err(error) => {
@@ -344,12 +377,9 @@ impl Messages {
         // A failed write keeps the hold; the provider's answer still stands.
         let _ = attempt.finish(evidence).await;
 
-        let (kind, outcome) = match (status, answer.is_message, answer.stop) {
-            (200..=299, true, Stop::Finished) => (EventKind::Delivered, "completed_transport"),
-            (200..=299, true, Stop::Refusal) => (EventKind::Delivered, "refusal"),
-            (200..=299, true, Stop::Truncated) => (EventKind::Delivered, "truncated"),
-            (200..=299, true, Stop::Paused) => (EventKind::Delivered, "paused"),
-            (200..=299, _, _) => (EventKind::Delivered, "unknown_outcome"),
+        let (kind, outcome) = match status {
+            200..=299 if answer.is_message => (EventKind::Delivered, outcome(answer.stop)),
+            200..=299 => (EventKind::Delivered, "unknown_outcome"),
             _ => (EventKind::Failed, "upstream_error"),
         };
         let _ = self
@@ -365,10 +395,107 @@ impl Messages {
             self.capture(&run, ContentStage::Response, &response).await;
         }
 
-        let mut response = Response::new(Body::from(body));
-        *response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
-        *response.headers_mut() = allowed;
-        Ok(response)
+        Ok(respond(status, allowed, Body::from(body)))
+    }
+
+    /// Relays a streamed answer, then finalizes it. Every way a stream can end
+    /// comes through here, once.
+    async fn relay(self: Arc<Self>, stream: Stream, mut sender: Sender) {
+        let Stream {
+            run,
+            accepted,
+            mut attempt,
+            budget,
+            kept,
+        } = stream;
+        let capture = self.parts.capture.is_some();
+        let mut observer = Observer::new(capture.then_some(MAX_ITEM_BYTES));
+        let Relayed {
+            ended,
+            start,
+            delta,
+            first_useful,
+            answered,
+        } = relay::pump(
+            &mut attempt,
+            &budget,
+            &mut observer,
+            &mut sender,
+            &*self.parts.clock,
+        )
+        .await;
+
+        // Counts are final only once the terminal event has arrived after a
+        // cumulative output count. Unreadable streams have unknown counts.
+        let complete = observer.is_complete();
+        let readable = !observer.has_failed() && (start.is_some() || delta.is_some());
+        let delta = delta.map(|usage| Measurement::anthropic_messages(&usage));
+        let billable = complete && delta.as_ref().is_some_and(|d| d.counters.output.is_some());
+        let measured = readable.then(|| {
+            let mut measured = start.map_or_else(
+                || Measurement::missing(Basis::Separate),
+                |usage| Measurement::anthropic_messages(&usage).interim(),
+            );
+            if let Some(later) = delta {
+                measured.update(later);
+            }
+            if billable {
+                measured
+            } else {
+                measured.interim()
+            }
+        });
+        let evidence = measured
+            .as_ref()
+            .filter(|_| billable)
+            .and_then(|measured| self.usage_evidence(&attempt, &accepted, measured));
+        // Closes the connection and frees the permit. Anything but final
+        // usage keeps the hold.
+        let _ = attempt.finish(evidence).await;
+
+        if let Some(at) = first_useful {
+            let _ = self
+                .record(&run, Stage::Upstream, EventKind::FirstContent, |e| {
+                    e.at_unix_ms = at;
+                    e.attempt_id = kept.clone();
+                })
+                .await;
+        }
+        let failure = match ended {
+            _ if answered => None,
+            _ if observer.has_error() => Some("stream_error"),
+            Ended::ClientGone => Some("client_disconnected"),
+            Ended::Failed(ErrorCode::Deadline) => Some("deadline"),
+            Ended::Failed(_) => Some("unknown_outcome"),
+            Ended::Eof if complete || observer.has_failed() => None,
+            Ended::Eof => Some("incomplete_stream"),
+        };
+        let (kind, outcome, delivery) = match failure {
+            Some(failure) => (EventKind::Failed, failure, DeliveryState::Incomplete),
+            None => {
+                let stop = if observer.has_failed() {
+                    Stop::Unknown
+                } else {
+                    observer.stop()
+                };
+                let outcome = outcome(stop);
+                (EventKind::Delivered, outcome, DeliveryState::Completed)
+            }
+        };
+        let _ = self
+            .record(&run, Stage::Upstream, kind, |e| {
+                e.attempt_id = kept;
+                e.reason_code = reason(outcome);
+                e.delivery = Some(delivery);
+                e.usage = measured.as_ref().map(Measurement::usage);
+            })
+            .await;
+        if let Some(message) = observer.into_message() {
+            let response = NativeEnvelope::opaque(Protocol::AnthropicMessages, message);
+            self.capture(&run, ContentStage::Response, &response).await;
+        }
+        // Ends the client's body, after everything above is durable.
+        drop(sender);
     }
 
     /// What the response proves about its cost. `None` keeps the whole hold.
@@ -379,14 +506,10 @@ impl Messages {
         answer: &Answer,
         measured: Option<&Measurement>,
     ) -> Option<Evidence> {
-        let source_id = attempt.id().as_str().to_owned();
         if let Some(measured) = measured {
-            let location = accepted.facts.inference_geo.as_deref().unwrap_or("global");
-            let query = self.query(&accepted.model, &accepted.facts, location);
-            let at = self.parts.clock.now().ok()?;
-            let charge = Box::new(self.parts.prices.price(&query, measured, at.unix_ms));
-            return Some(Evidence::Usage { source_id, charge });
+            return self.usage_evidence(attempt, accepted, measured);
         }
+        let source_id = attempt.id().as_str().to_owned();
         (answer.is_error && unbilled_error(attempt.status())).then(|| {
             Evidence::Receipt(Receipt {
                 source_id,
@@ -394,6 +517,47 @@ impl Messages {
                 amount: Usd::default(),
             })
         })
+    }
+
+    fn usage_evidence(
+        &self,
+        attempt: &Attempt,
+        accepted: &Accepted,
+        measured: &Measurement,
+    ) -> Option<Evidence> {
+        let source_id = attempt.id().as_str().to_owned();
+        let location = accepted.facts.inference_geo.as_deref().unwrap_or("global");
+        let query = self.query(&accepted.model, &accepted.facts, location);
+        let at = self.parts.clock.now().ok()?;
+        let charge = Box::new(self.parts.prices.price(&query, measured, at.unix_ms));
+        Some(Evidence::Usage { source_id, charge })
+    }
+}
+
+/// An answer that is being streamed.
+struct Stream {
+    run: RunRequest,
+    accepted: Accepted,
+    attempt: Attempt,
+    budget: RunBudget,
+    kept: Option<AttemptId>,
+}
+
+fn respond(status: u16, headers: HeaderMap, body: Body) -> Response {
+    let mut response = Response::new(body);
+    *response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
+    *response.headers_mut() = headers;
+    response
+}
+
+/// How a whole answer ended. None of these says that the task was done.
+fn outcome(stop: Stop) -> &'static str {
+    match stop {
+        Stop::Finished => "completed_transport",
+        Stop::Refusal => "refusal",
+        Stop::Truncated => "truncated",
+        Stop::Paused => "paused",
+        Stop::Unknown => "unknown_outcome",
     }
 }
 

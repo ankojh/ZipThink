@@ -11,7 +11,7 @@ pub mod sqlite;
 
 pub use content::{
     CaptureSettings, ContentError, ContentRead, ContentStage, ContentStore, DerivedPurger,
-    KeyError, KeyLookup, Persistence, PurgeItem, PurgeKind, resolve,
+    KeyError, KeyLookup, MAX_ITEM_BYTES, Persistence, PurgeItem, PurgeKind, resolve,
 };
 pub use memory::MemoryStore;
 pub use sqlite::{MIGRATOR, OpenError, SqliteStore, store_error};

@@ -2,3 +2,4 @@
 //! never rebuilt from what is read here.
 
 pub mod messages;
+pub mod stream;

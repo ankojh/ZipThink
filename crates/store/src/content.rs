@@ -44,8 +44,8 @@ use crate::{
 /// The revocation list inside the data directory.
 pub const REVOCATION_FILE: &str = "content.revoked";
 const LIST_HEADER: &str = "zipthink-revocations 1 ";
-/// Largest redacted item.
-const MAX_ITEM_BYTES: usize = 8 * 1024 * 1024;
+/// Largest item that is captured.
+pub const MAX_ITEM_BYTES: usize = 8 * 1024 * 1024;
 /// Most items one cleanup call handles.
 const MAX_BATCH: u32 = 100;
 

@@ -10,6 +10,7 @@ mod error;
 mod listener;
 mod messages;
 mod privacy;
+mod relay;
 mod router;
 
 pub use auth::{
@@ -17,6 +18,9 @@ pub use auth::{
 };
 pub use error::LocalError;
 pub use listener::{Listener, Shutdown, SystemClock, bind};
-pub use messages::{MESSAGES_BODY_LIMIT, MESSAGES_PATH, Messages, MessagesParts, messages_routes};
+pub use messages::{
+    MAX_CONCURRENT_CALLS, MESSAGES_BODY_LIMIT, MESSAGES_PATH, Messages, MessagesParts,
+    messages_routes,
+};
 pub use privacy::content_routes;
 pub use router::{Access, Gateway, MAX_REQUEST_BYTES, TRACE_HEADER};

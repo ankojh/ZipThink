@@ -138,6 +138,19 @@ pub enum Stop {
     Unknown,
 }
 
+impl Stop {
+    /// Reads a `stop_reason`.
+    pub fn of(reason: Option<&str>) -> Self {
+        match reason {
+            Some("end_turn" | "stop_sequence" | "tool_use") => Self::Finished,
+            Some("refusal") => Self::Refusal,
+            Some("max_tokens" | "model_context_window_exceeded") => Self::Truncated,
+            Some("pause_turn") => Self::Paused,
+            _ => Self::Unknown,
+        }
+    }
+}
+
 /// What a whole, non-streaming response body says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Response {
@@ -156,13 +169,7 @@ impl Response {
         let text = |name| -> Option<String> { serde_json::from_str(fields.get(name)?.get()).ok() };
         let kind = text("type");
         let is_object = |name| fields.get(name).is_some_and(|v| v.get().starts_with('{'));
-        let stop = match text("stop_reason").as_deref() {
-            Some("end_turn" | "stop_sequence" | "tool_use") => Stop::Finished,
-            Some("refusal") => Stop::Refusal,
-            Some("max_tokens" | "model_context_window_exceeded") => Stop::Truncated,
-            Some("pause_turn") => Stop::Paused,
-            _ => Stop::Unknown,
-        };
+        let stop = Stop::of(text("stop_reason").as_deref());
         Self {
             usage: is_object("usage").then(|| fields["usage"].get().into()),
             stop,

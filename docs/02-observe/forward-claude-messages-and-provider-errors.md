@@ -14,7 +14,7 @@ policy:
     max_spend_usd: "0.50"     # one request
 ```
 
-Before a send, the most it could cost is held against both limits: every input byte counted as a token (the whole 1M context window for images or PDFs given by URL or file ID), `max_tokens` of output, and the dearest location it could run in. So a limit must cover the worst case, not the usual cost. A request with server tools or fields this version does not know cannot be bounded and is refused. `policy.limits.deadline_ms` ends a request that takes longer.
+Before a send, the most it could cost is held against both limits: every input byte counted as a token (the whole 1M context window for images or PDFs given by URL or file ID), `max_tokens` of output, and the dearest location it could run in. So a limit must cover the worst case, not the usual cost. A request with server tools or fields this version does not know cannot be bounded and is refused. `policy.limits.deadline_ms` ends a request that takes longer. `stream: true` is relayed as it arrives; see [Relay Claude event streams](relay-claude-event-streams-without-buffering-the-answer.md).
 
 ```sh
 curl http://127.0.0.1:8787/v1/messages -H "x-api-key: $ZIPTHINK_API_KEY" \
@@ -24,7 +24,7 @@ curl http://127.0.0.1:8787/v1/messages -H "x-api-key: $ZIPTHINK_API_KEY" \
 
 ## When it fails
 
-Refused locally, with nothing sent (`error.fields` names the cause): invalid JSON or a repeated key; no `model` or `max_tokens`; a model that is not listed or priced; `stream: true` (not supported yet); an `anthropic-beta` value not listed in `config/capabilities/betas.json`; no budget. The body limit on this route is 128 MiB, the [documented API limit](https://platform.claude.com/docs/en/api/errors#request-size-limits); capture keeps only bodies up to 8 MiB.
+Refused locally, with nothing sent (`error.fields` names the cause): invalid JSON or a repeated key; no `model` or `max_tokens`; a model that is not listed or priced; an `anthropic-beta` value not listed in `config/capabilities/betas.json`; no budget. The body limit on this route is 128 MiB, the [documented API limit](https://platform.claude.com/docs/en/api/errors#request-size-limits); capture keeps only bodies up to 8 MiB.
 
 A provider's error is returned as it came. An error body with status 400, 401, 402, 403, 404, 413, 429, 500 or 529 is settled at zero, because [failed requests aren't charged](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage). Any other status without usage, a lost connection, a timeout or a client that goes away keeps the whole hold as unresolved: the provider may bill it.
 

@@ -1,20 +1,21 @@
 //! Native Messages forwarding over real sockets, against the mock provider.
 
-use std::{net::SocketAddr, sync::Arc};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use tokio::sync::Semaphore;
 use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
-    Event, InstallationConfig, Limit, LimitScope, PageRequest, ProjectId, RunStore,
-    builtin_registry, policy::Usd,
+    Clock, DeliveryState, Event, EventKind, InstallationConfig, Limit, LimitScope, Measure,
+    PageRequest, ProjectId, RunStore, builtin_registry, policy::Usd,
 };
-use zipthink_fixtures::{MockServer, Scenario, Script};
+use zipthink_fixtures::{MockEventKind, MockServer, Scenario, Script};
 use zipthink_providers::Transport;
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    Authenticator, Gateway, MESSAGES_PATH, Messages, MessagesParts, Shutdown, SystemClock,
-    TRACE_HEADER, bind, content_routes, messages_routes,
+    Authenticator, Gateway, MAX_CONCURRENT_CALLS, MESSAGES_PATH, Messages, MessagesParts, Shutdown,
+    SystemClock, TRACE_HEADER, bind, content_routes, messages_routes,
 };
 use zipthink_store::{Persistence, resolve};
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
@@ -32,6 +33,7 @@ struct Harness {
     script: Arc<Script>,
     scenario: Scenario,
     content: Arc<zipthink_store::ContentStore>,
+    permits: Arc<Semaphore>,
     _upstream: MockServer,
     _directory: TempDir,
 }
@@ -72,13 +74,18 @@ async fn serve(
 }
 
 async fn harness() -> Harness {
+    let scenario: Scenario = serde_json::from_str(SCENARIO).unwrap();
+    harness_with(scenario, Arc::new(SystemClock::default())).await
+}
+
+/// `upstream_clock` times the mock's delays, so that a test can hold a chunk.
+async fn harness_with(scenario: Scenario, upstream_clock: Arc<dyn Clock>) -> Harness {
     // Price rows are dated, so the route needs the real date.
     let clock = Arc::new(SystemClock::default());
-    let scenario: Scenario = serde_json::from_str(SCENARIO).unwrap();
     let script = Script::new(scenario.clone()).unwrap();
     script.record_requests();
     let addr = SocketAddr::from(([127, 0, 0, 1], 0));
-    let upstream = MockServer::bind(script.clone(), clock.clone(), addr)
+    let upstream = MockServer::bind(script.clone(), upstream_clock, addr)
         .await
         .unwrap();
     let yaml = format!(
@@ -119,6 +126,7 @@ policy:
         .await
         .unwrap();
     let transport = Transport::new(config.connection("mock").unwrap(), Arc::new(|_| None));
+    let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS));
     let messages = Messages::new(MessagesParts {
         coordinator: Coordinator::new(clock.clone(), Some(ledger.clone())),
         store: store.clone(),
@@ -130,6 +138,7 @@ policy:
         policy,
         registry: builtin_registry().unwrap(),
         clock,
+        permits: permits.clone(),
     });
     let control = content_routes(content.clone());
     let (addr, auth) = serve(project(), |gateway| {
@@ -146,6 +155,7 @@ policy:
         script,
         scenario,
         content,
+        permits,
         _upstream: upstream,
         _directory: directory,
     }
@@ -216,12 +226,10 @@ async fn test_b04_1() {
     let harness = harness().await;
     let without_model = r#"{"max_tokens":8,"messages":[]}"#;
     let duplicate = r#"{"model":"mock-small","model":"other","max_tokens":8,"messages":[]}"#;
-    let streaming = r#"{"model":"mock-small","max_tokens":8,"stream":true,"messages":[]}"#;
     let blocked = r#"{"model":"mock-large","max_tokens":8,"messages":[]}"#;
     for (body, field) in [
         (without_model, "model"),
         (duplicate, "body"),
-        (streaming, "stream"),
         (blocked, "model"),
         ("{", "body"),
     ] {
@@ -343,4 +351,196 @@ async fn test_b04_3() {
     let balance = balance.await.unwrap();
     assert_eq!((balance.held, balance.unresolved), Default::default());
     assert!(balance.paid > Usd::default());
+}
+
+const STREAM: &str = include_str!("../../../fixtures/anthropic/sse/message.sse");
+const STREAMING: &str = r#"{"model":"mock-small","max_tokens":64,"stream":true,"messages":[]}"#;
+
+/// One streamed step per list of `(delay_ms, text)` chunks.
+fn streams(steps: &[&[(u64, &str)]]) -> Scenario {
+    let steps: Vec<Value> = steps
+        .iter()
+        .enumerate()
+        .map(|(number, chunks)| {
+            let chunks: Vec<Value> = chunks
+                .iter()
+                .map(|(delay, text)| json!({ "delay_ms": delay, "text": text }))
+                .collect();
+            json!({
+                "id": format!("s{number}"),
+                "method": "POST",
+                "path": "/v1/messages",
+                "response": {
+                    "headers": { "content-type": "text/event-stream" },
+                    "chunks": chunks,
+                },
+            })
+        })
+        .collect();
+    serde_json::from_value(json!({ "version": 1, "name": "sse", "steps": steps })).unwrap()
+}
+
+impl Harness {
+    async fn open(&self) -> LoopbackClient {
+        let headers = [("x-api-key", KEY), ("content-type", "application/json")];
+        let body = STREAMING.as_bytes();
+        let send = LoopbackClient::send_with(&self.addr, "POST", MESSAGES_PATH, &headers, body);
+        within(send).await.unwrap()
+    }
+
+    /// Waits until `count` runs have ended, and returns their last events.
+    async fn ended(&self, count: usize) -> Vec<Event> {
+        within(async {
+            loop {
+                let last: Vec<Event> = self
+                    .events()
+                    .await
+                    .into_iter()
+                    .filter_map(|mut events| events.pop())
+                    .filter(|e| matches!(e.kind, EventKind::Delivered | EventKind::Failed))
+                    .collect();
+                if last.len() == count {
+                    return last;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+    }
+
+    fn sent_chunks(&self) -> usize {
+        let events = self.script.events();
+        let chunks = events.iter();
+        chunks
+            .filter(|e| matches!(e.kind, MockEventKind::Chunk { .. }))
+            .count()
+    }
+}
+
+/// Reads until `length` bytes have arrived.
+async fn read(client: &mut LoopbackClient, into: &mut Vec<u8>, length: usize) {
+    within(async {
+        while into.len() < length {
+            into.extend(client.chunk().await.unwrap().unwrap());
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn test_b05_2() {
+    let cut = STREAM.find("event: some_future_event").unwrap();
+    let (head, tail) = STREAM.split_at(cut);
+    // Far more than the channel and the sockets can hold.
+    let filler = format!(": {}\n\n", "x".repeat(256 * 1024));
+    let large = vec![(0, filler.as_str()); 256];
+    let clock = FakeClock::new();
+    let scenario = streams(&[&[(0, head), (1_000, tail)], &large]);
+    let harness = harness_with(scenario, Arc::new(clock.clone())).await;
+
+    let mut client = harness.open().await;
+    assert_eq!(client.status(), 200);
+    assert_eq!(client.header("content-type"), Some("text/event-stream"));
+    // The first text is here while the provider still holds the rest.
+    let mut body = Vec::new();
+    read(&mut client, &mut body, head.len()).await;
+    assert_eq!(body, head.as_bytes());
+    clock.wait_for_pending(1).await;
+    clock.advance_to(1_000);
+    within(async {
+        while let Some(chunk) = client.chunk().await.unwrap() {
+            body.extend(chunk);
+        }
+    })
+    .await;
+    assert_eq!(body, STREAM.as_bytes());
+
+    // By the end of the body the run is settled and recorded, once.
+    let events = harness.events().await.remove(0);
+    assert!(events.iter().any(|e| e.kind == EventKind::FirstContent));
+    let last = events.last().unwrap();
+    assert_eq!(last.kind, EventKind::Delivered);
+    assert_eq!(last.usage.unwrap().output_tokens, Measure::Measured(7));
+    let balance = harness.ledger.balance(project(), LimitScope::Project);
+    let balance = balance.await.unwrap();
+    assert_eq!((balance.held, balance.unresolved), Default::default());
+    assert!(balance.paid > Usd::default());
+
+    // A client that does not read stops the provider being read.
+    let before = harness.sent_chunks();
+    let paused = harness.open().await;
+    let mut sent = 0;
+    within(async {
+        loop {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let now = harness.sent_chunks() - before;
+            if now > 0 && now == sent {
+                break;
+            }
+            sent = now;
+        }
+    })
+    .await;
+    assert!(sent < large.len(), "{sent} chunks were read");
+    drop(paused);
+    harness.ended(2).await;
+}
+
+#[tokio::test]
+async fn test_b05_3() {
+    let start = &STREAM[..STREAM.find("event: some_future_event").unwrap()];
+    let error =
+        "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}\n\n";
+    let failing = format!("{start}{error}");
+    // All the counts, but no terminal event.
+    let unended = &STREAM[..STREAM.find("event: message_stop").unwrap()];
+    let clock = FakeClock::new();
+    let scenario = streams(&[
+        &[(0, &failing)],
+        &[(0, unended)],
+        &[(0, start), (60_000, "never sent")],
+    ]);
+    let harness = harness_with(scenario, Arc::new(clock.clone())).await;
+
+    let mut held = Usd::default();
+    for (number, (body, outcome)) in [
+        (failing.as_str(), "stream_error"),
+        (unended, "incomplete_stream"),
+        (start, "client_disconnected"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut client = harness.open().await;
+        let mut received = Vec::new();
+        read(&mut client, &mut received, body.len()).await;
+        assert_eq!(received, body.as_bytes(), "{outcome}");
+        if outcome == "client_disconnected" {
+            // The provider is silent; leaving must still close its connection.
+            clock.wait_for_pending(1).await;
+            drop(client);
+            clock.wait_for_pending(0).await;
+        } else {
+            assert_eq!(within(client.chunk()).await, Ok(None), "{outcome}");
+        }
+
+        let runs = harness.ended(number + 1).await;
+        let ended = runs.iter().find(|e| {
+            let reason = e.reason_code.as_ref().unwrap();
+            reason.as_str() == outcome
+        });
+        let ended = ended.unwrap();
+        assert_eq!(ended.kind, EventKind::Failed, "{outcome}");
+        assert_eq!(ended.delivery, Some(DeliveryState::Incomplete));
+        assert_eq!(ended.usage.unwrap().output_tokens, Measure::Unknown);
+
+        // The whole hold stays, and the connection's permit is free again.
+        let balance = harness.ledger.balance(project(), LimitScope::Project);
+        let balance = balance.await.unwrap();
+        assert_eq!(balance.paid, Usd::default(), "{outcome}");
+        assert!(balance.unresolved > held, "{outcome}");
+        held = balance.unresolved;
+        assert_eq!(harness.permits.available_permits(), MAX_CONCURRENT_CALLS);
+        assert_eq!(harness.script.sends(), number as u64 + 1);
+    }
 }
