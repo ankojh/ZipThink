@@ -1,0 +1,165 @@
+//! What `serve` needs to send native requests: storage, the spend ledger, the
+//! run coordinator and the selected connection's transport and prices.
+
+use std::{ffi::OsString, path::Path, sync::Arc, time::Duration};
+
+use axum::Router;
+use tokio::task::JoinHandle;
+use zipthink_accounting::{Ledger, RateSheet};
+use zipthink_core::{
+    Clock, InstallationConfig, Limit, LimitScope, RunStore,
+    capability::Registry,
+    config::{Connection, MOCK_PROVIDER},
+};
+use zipthink_providers::{Transport, environment_lookup};
+use zipthink_runtime::Coordinator;
+use zipthink_server::{Messages, MessagesParts, content_routes, messages_routes};
+use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
+
+/// Where metadata and captured content live, beside the configuration file.
+const DATA_DIRECTORY: &str = "data";
+const CLEANUP_INTERVAL: Duration = Duration::from_secs(60);
+/// The newest reviewed sheets. A landed sheet is never edited.
+const ANTHROPIC_PRICES: &str = include_str!("../../../config/prices/anthropic-2026-12-24.json");
+const SYNTHETIC_PRICES: &str = include_str!("../../../config/prices/synthetic.json");
+
+pub struct Native {
+    messages: Arc<Messages>,
+    content: Option<Arc<ContentStore>>,
+    store: Option<Arc<SqliteStore>>,
+    cleanup: Option<JoinHandle<()>>,
+}
+
+/// Opens the stores in the configured mode and applies the configured project
+/// spend limit. Nothing is sent.
+pub async fn open(
+    path: &Path,
+    config: &InstallationConfig,
+    registry: Registry,
+    env: &dyn Fn(&str) -> Option<OsString>,
+    clock: Arc<dyn Clock>,
+) -> Result<Native, String> {
+    let policy = config.effective_policy().policy().clone();
+    let connection = config
+        .connection(config.selected.as_str())
+        .ok_or("the selected connection does not exist")?;
+
+    let directory = path.parent().unwrap_or(Path::new(".")).join(DATA_DIRECTORY);
+    let capture = capture_settings(config, env);
+    let persistence = resolve(&policy, &directory, capture, clock.clone())
+        .await
+        .map_err(|error| format!("storage: {error}"))?;
+    let (runs, store, content, capturing): (Arc<dyn RunStore>, _, _, _) = match persistence {
+        Persistence::NoStorage(memory) => (memory, None, None, false),
+        Persistence::Metadata(store, content) => (store.clone(), Some(store), Some(content), false),
+        Persistence::Capture(store, content) => (store.clone(), Some(store), Some(content), true),
+    };
+    // Without storage there is no ledger, and every priced call is refused.
+    let ledger = match &store {
+        None => None,
+        Some(store) => {
+            let failed = |_| "cannot open the spend ledger".to_string();
+            let ledger = Ledger::open(store.clone(), clock.clone())
+                .await
+                .map_err(failed)?;
+            // Applied at every start, so that lowering it takes effect.
+            let limit = Limit::Cap(config.project_spend_limit);
+            ledger
+                .set_limit(config.project.clone(), LimitScope::Project, limit)
+                .await
+                .map_err(failed)?;
+            Some(ledger)
+        }
+    };
+
+    let (price_connection, sheet) = prices(connection);
+    let prices = RateSheet::parse(sheet).map_err(|_| "a built-in price sheet is invalid")?;
+    let messages = Messages::new(MessagesParts {
+        coordinator: Coordinator::new(clock.clone(), ledger),
+        store: runs,
+        capture: content.clone().filter(|_| capturing),
+        // A connection without an origin refuses each request, not the start.
+        transport: Transport::new(connection, environment_lookup()).ok(),
+        provider: connection.provider.as_str().into(),
+        prices,
+        price_connection: price_connection.into(),
+        policy,
+        registry,
+        clock,
+    });
+    let cleanup = content
+        .clone()
+        .map(|content| tokio::spawn(async move { content.run_cleanup(CLEANUP_INTERVAL).await }));
+    Ok(Native {
+        messages,
+        content,
+        store,
+        cleanup,
+    })
+}
+
+/// The billing route and price rows of a connection. Another provider has none.
+fn prices(connection: &Connection) -> (&'static str, &'static str) {
+    match connection.provider.as_str() {
+        MOCK_PROVIDER => ("mock", SYNTHETIC_PRICES),
+        "anthropic" => ("anthropic-api", ANTHROPIC_PRICES),
+        _ => ("unpriced", SYNTHETIC_PRICES),
+    }
+}
+
+fn capture_settings(
+    config: &InstallationConfig,
+    env: &dyn Fn(&str) -> Option<OsString>,
+) -> Option<CaptureSettings> {
+    let key_ref = config.capture_key_env.clone()?;
+    // The server's own keys never enter captured content.
+    let secrets = config
+        .connections
+        .iter()
+        .filter_map(|c| c.env.as_deref())
+        .chain(config.api_key_env.as_deref())
+        .filter_map(env)
+        .filter_map(|value| value.into_string().ok())
+        .filter(|value| !value.is_empty())
+        .collect();
+    Some(CaptureSettings {
+        key_ref,
+        keys: Arc::new(|name| std::env::var_os(name)),
+        ttl: CaptureSettings::DEFAULT_TTL,
+        secrets,
+    })
+}
+
+impl Native {
+    /// Routes for the gateway's native router.
+    pub fn native_routes(&self) -> Router {
+        messages_routes(self.messages.clone())
+    }
+
+    /// Routes for the gateway's control router.
+    pub fn control_routes(&self) -> Router {
+        self.content
+            .clone()
+            .map_or_else(Router::new, content_routes)
+    }
+
+    /// Call after the gateway has stopped: finishes every request and ledger
+    /// write, then closes the store.
+    pub async fn close(self) {
+        let Self {
+            messages,
+            content,
+            store,
+            cleanup,
+        } = self;
+        messages.drain().await;
+        if let Some(cleanup) = cleanup {
+            cleanup.abort();
+            let _ = cleanup.await;
+        }
+        drop((messages, content));
+        if let Some(store) = store.and_then(Arc::into_inner) {
+            store.close().await;
+        }
+    }
+}

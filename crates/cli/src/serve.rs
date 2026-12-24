@@ -12,8 +12,12 @@ use std::{
 };
 
 use tokio::signal::unix::{SignalKind, signal};
-use zipthink_core::{InstallationConfig, builtin_registry};
-use zipthink_server::{Access, Authenticator, Gateway, Shutdown, SystemClock};
+use zipthink_core::{Clock, InstallationConfig, builtin_registry};
+use zipthink_server::{
+    Access, Authenticator, Gateway, MESSAGES_BODY_LIMIT, MESSAGES_PATH, Shutdown, SystemClock,
+};
+
+use crate::native::{self, Native};
 
 /// Arguments and values are never echoed: they can contain a secret.
 fn refuse(message: &str) -> ExitCode {
@@ -70,7 +74,7 @@ pub fn run(
     }
 
     let clock = Arc::new(SystemClock::default());
-    let mut auth = Authenticator::new(config.project.clone(), clock);
+    let mut auth = Authenticator::new(config.project.clone(), clock.clone());
     match project_key(&config, env) {
         Ok(Some(key)) => match auth.with_project_key(&key) {
             Ok(with_key) => auth = with_key,
@@ -94,10 +98,21 @@ pub fn run(
         eprintln!("serve failed: cannot start the runtime");
         return ExitCode::from(1);
     };
-    runtime.block_on(serve(address, Arc::new(auth), ready))
+    runtime.block_on(async {
+        let clock: Arc<dyn Clock> = clock;
+        match native::open(path, &config, registry, env, clock).await {
+            Ok(native) => serve(address, Arc::new(auth), ready, native).await,
+            Err(message) => refuse(&message),
+        }
+    })
 }
 
-async fn serve(address: SocketAddr, auth: Arc<Authenticator>, ready: bool) -> ExitCode {
+async fn serve(
+    address: SocketAddr,
+    auth: Arc<Authenticator>,
+    ready: bool,
+    native: Native,
+) -> ExitCode {
     // Registered before listening, so that no signal is missed.
     let (Ok(mut interrupt), Ok(mut terminate)) = (
         signal(SignalKind::interrupt()),
@@ -134,8 +149,12 @@ async fn serve(address: SocketAddr, auth: Arc<Authenticator>, ready: bool) -> Ex
     Gateway::new(auth)
         .ready(ready)
         .access_log(log)
+        .native_routes(native.native_routes())
+        .control_routes(native.control_routes())
+        .route_body_limit(MESSAGES_PATH, MESSAGES_BODY_LIMIT)
         .serve(listener, shutdown)
         .await;
+    native.close().await;
     println!("zipthink stopped");
     ExitCode::SUCCESS
 }

@@ -17,6 +17,9 @@ credentials.json
 *.local.*
 
 # Runtime files: databases, traces, logs
+/data/
+/config/data/
+content.revoked
 *.db
 *.db-*
 *.sqlite

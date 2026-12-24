@@ -113,6 +113,12 @@ impl NativeFeatures {
         self.protocol
     }
 
+    /// Whether the body is not JSON, repeats a key or nests too deeply, so
+    /// that a provider might read it differently. Such a body is not forwarded.
+    pub fn is_unparsed(&self) -> bool {
+        self.features == Err(Problem::Unparsed)
+    }
+
     /// The sorted features, or `None` if anything was not recognized.
     pub fn features(&self) -> Option<&BTreeSet<Feature>> {
         self.features.as_ref().ok()

@@ -4,6 +4,7 @@
 
 mod doctor;
 mod init;
+mod native;
 mod serve;
 
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};

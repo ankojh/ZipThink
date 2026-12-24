@@ -340,16 +340,20 @@ pub(crate) async fn require_key(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let valid = match (&site.auth.key, presented_key(request.headers())) {
-        (Some(stored), Some(key)) => matches(stored, key),
-        _ => false,
-    };
-    if !valid {
+    if !has_project_key(&site.auth, request.headers()) {
         return LocalError::new(ErrorCode::Unauthenticated, &trace).into_response();
     }
     let identity = site.auth.identity("prn_local_client", Client::Native);
     request.extensions_mut().insert(identity);
     next.run(request).await
+}
+
+/// Whether the request carries the project API key.
+pub(crate) fn has_project_key(auth: &Authenticator, headers: &HeaderMap) -> bool {
+    match (&auth.key, presented_key(headers)) {
+        (Some(stored), Some(key)) => matches(stored, key),
+        _ => false,
+    }
 }
 
 /// `Secure` is absent because loopback is served over plain HTTP.

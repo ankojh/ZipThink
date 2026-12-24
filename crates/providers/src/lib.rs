@@ -4,6 +4,7 @@
 //! then reads the credential, then sends the native bytes at most once. It never
 //! retries, follows a redirect or uses a proxy.
 
+pub mod anthropic;
 mod credentials;
 mod transport;
 

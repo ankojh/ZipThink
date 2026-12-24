@@ -51,6 +51,7 @@ pub(crate) struct Site {
     hosts: Vec<String>,
     origin: String,
     max_request_bytes: usize,
+    route_limits: Vec<(&'static str, usize)>,
     access_log: Option<AccessLog>,
 }
 
@@ -62,6 +63,7 @@ pub struct Gateway {
     web: Router,
     ready: bool,
     max_request_bytes: usize,
+    route_limits: Vec<(&'static str, usize)>,
     drain_timeout: Duration,
     access_log: Option<AccessLog>,
 }
@@ -75,6 +77,7 @@ impl Gateway {
             web: Router::new().fallback(placeholder),
             ready: true,
             max_request_bytes: MAX_REQUEST_BYTES,
+            route_limits: Vec::new(),
             drain_timeout: DRAIN_TIMEOUT,
             access_log: None,
         }
@@ -112,6 +115,13 @@ impl Gateway {
         self
     }
 
+    /// A different body limit for the native route at exactly `path`. Only a
+    /// caller with the project key gets it.
+    pub fn route_body_limit(mut self, path: &'static str, bytes: usize) -> Self {
+        self.route_limits.push((path, bytes));
+        self
+    }
+
     /// How long a shutdown waits for requests in flight.
     pub fn drain_timeout(mut self, timeout: Duration) -> Self {
         self.drain_timeout = timeout;
@@ -143,6 +153,7 @@ impl Gateway {
             origin: format!("http://{short}"),
             hosts: vec![short.to_owned(), authority.clone()],
             max_request_bytes: self.max_request_bytes,
+            route_limits: self.route_limits,
             access_log: self.access_log,
         });
         Router::new()
@@ -274,7 +285,14 @@ async fn limit_body(
     request: Request,
     next: Next,
 ) -> Response {
-    let limit = site.max_request_bytes;
+    // A larger limit means more memory, so it takes the key first.
+    let limit = site
+        .route_limits
+        .iter()
+        .find(|(path, _)| {
+            *path == request.uri().path() && auth::has_project_key(&site.auth, request.headers())
+        })
+        .map_or(site.max_request_bytes, |(_, bytes)| *bytes);
     let too_large = || LocalError::new(ErrorCode::TooLarge, &trace).into_response();
     let unread = || {
         LocalError::new(ErrorCode::MalformedRequest, &trace)

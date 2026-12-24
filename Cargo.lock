@@ -2973,14 +2973,19 @@ dependencies = [
 name = "zipthink-cli"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "rustix",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "zipthink-accounting",
  "zipthink-core",
  "zipthink-fixtures",
+ "zipthink-providers",
+ "zipthink-runtime",
  "zipthink-server",
+ "zipthink-store",
 ]
 
 [[package]]
@@ -3060,8 +3065,13 @@ dependencies = [
  "subtle",
  "tempfile",
  "tokio",
+ "tokio-util",
  "tower",
+ "zipthink-accounting",
  "zipthink-core",
+ "zipthink-fixtures",
+ "zipthink-providers",
+ "zipthink-runtime",
  "zipthink-store",
  "zipthink-test-support",
 ]

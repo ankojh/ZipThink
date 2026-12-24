@@ -22,7 +22,7 @@ use crate::{
     error::FieldError,
     id::ProjectId,
     policy::{
-        Alias, EffectivePolicy, PartialPolicy, compile_policy,
+        Alias, EffectivePolicy, PartialPolicy, Usd, compile_policy,
         document::{self, Node, Step},
         known_path as policy_path,
     },
@@ -53,6 +53,7 @@ macro_rules! embedded {
 
 /// Every file under `config/capabilities/`, compiled into the binary.
 pub const CAPABILITY_DOCUMENTS: &[Document<'static>] = embedded![
+    "config/capabilities/betas.json",
     "config/capabilities/mock.json",
     "config/capabilities/fixtures/mock-text.json",
     "config/capabilities/fixtures/mock-image.json",
@@ -198,6 +199,11 @@ pub struct InstallationConfig {
     /// The server environment variable that holds the project API key for
     /// native clients. Without it, native routes refuse every request.
     pub api_key_env: Option<String>,
+    /// The server environment variable that holds the content capture key.
+    pub capture_key_env: Option<String>,
+    /// The most the project may ever spend. Zero, the default, denies every
+    /// paid call. Only this installation file grants spend.
+    pub project_spend_limit: Usd,
     pub connections: Vec<Connection>,
     /// The installation policy layer.
     pub policy: PartialPolicy,
@@ -295,6 +301,9 @@ fn known_path(path: &[Step]) -> String {
         "server",
         "server.listen",
         "server.api_key_env",
+        "server.capture_key_env",
+        "spending",
+        "spending.project_limit_usd",
         "connections",
         "connections.alias",
         "connections.provider",
@@ -414,6 +423,7 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
         "project",
         "selected",
         "server",
+        "spending",
         "connections",
         "policy",
     ];
@@ -424,8 +434,13 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
 
     let mut listen = DEFAULT_LISTEN;
     let mut api_key_env = None;
+    let mut capture_key_env = None;
     if let Some(node) = top.get("server") {
-        let server = Section::new("server", node, &["listen", "api_key_env"])?;
+        let keys = ["listen", "api_key_env", "capture_key_env"];
+        let server = Section::new("server", node, &keys)?;
+        if server.get("capture_key_env").is_some() {
+            capture_key_env = Some(env_name(&server, "capture_key_env")?);
+        }
         if server.get("api_key_env").is_some() {
             api_key_env = Some(env_name(&server, "api_key_env")?);
         }
@@ -438,6 +453,13 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
         if !listen.ip().is_loopback() {
             return Err(error("server.listen", "not_loopback"));
         }
+    }
+
+    let mut project_spend_limit = Usd::default();
+    if let Some(node) = top.get("spending") {
+        let spending = Section::new("spending", node, &["project_limit_usd"])?;
+        project_spend_limit = Usd::parse(spending.text("project_limit_usd")?)
+            .ok_or_else(|| error("spending.project_limit_usd", "invalid_amount"))?;
     }
 
     let mut connections: Vec<Connection> = Vec::new();
@@ -453,6 +475,12 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
     // A client key must never double as a provider credential.
     if api_key_env.is_some() && connections.iter().any(|c| c.env == api_key_env) {
         return Err(error("server.api_key_env", "reused_variable"));
+    }
+    // Nor may the capture key be a credential that others are given.
+    if capture_key_env.is_some()
+        && (capture_key_env == api_key_env || connections.iter().any(|c| c.env == capture_key_env))
+    {
+        return Err(error("server.capture_key_env", "reused_variable"));
     }
     if !connections.iter().any(|c| c.alias == selected) {
         return Err(error("selected", "unknown_connection"));
@@ -476,6 +504,8 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
         selected,
         listen,
         api_key_env,
+        capture_key_env,
+        project_spend_limit,
         connections,
         policy,
         effective,

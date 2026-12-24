@@ -1,0 +1,459 @@
+//! `POST /v1/messages`, non-streaming: the client's bytes go to the provider
+//! unchanged, once, and the provider's status, allowed headers and body come
+//! back unchanged. Every send is reserved, recorded and settled.
+
+use std::{collections::BTreeSet, sync::Arc};
+
+use axum::{
+    Router,
+    body::{Body, Bytes},
+    extract::{DefaultBodyLimit, Extension, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::post,
+};
+use tokio_util::task::TaskTracker;
+use zipthink_accounting::{
+    Evidence, Limits, Measurement, Query, RateSheet, Receipt, Reservation, Tool, Unbounded,
+};
+use zipthink_core::{
+    Admission, Clock, DeliveryState, EndpointId, ErrorCode, Event, EventKind, Fingerprint,
+    NativeEnvelope, Operation, PolicyV1, Protocol, ReasonCode, RunError, RunHeader, RunRequest,
+    RunStore, Scope, Stage, TraceId,
+    capability::{NativeFeatures, Registry},
+    config::DEFAULT_DATA_CLASS,
+    policy::{Storage, Usd},
+};
+use zipthink_providers::{
+    CancellationToken, SendRequest, Transport,
+    anthropic::messages::{Request, Response as Answer, Stop, unbilled_error},
+};
+use zipthink_runtime::{Attempt, Call, Coordinator, Kind, RunSpec};
+use zipthink_store::{ContentStage, ContentStore};
+
+use crate::{auth::Identity, error::LocalError};
+
+/// Where the route is mounted.
+pub const MESSAGES_PATH: &str = "/v1/messages";
+/// The provider's own request limit for the Messages API.
+/// <https://platform.claude.com/docs/en/api/errors#request-size-limits>
+pub const MESSAGES_BODY_LIMIT: usize = 128 * 1024 * 1024;
+/// Far above the longest answer a model can write.
+const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+
+/// What the route sends with. It serves one connection, the selected one.
+pub struct MessagesParts {
+    pub coordinator: Coordinator,
+    pub store: Arc<dyn RunStore>,
+    /// Set in capture mode.
+    pub capture: Option<Arc<ContentStore>>,
+    /// `None` if the connection cannot send, such as one without an origin.
+    pub transport: Option<Transport>,
+    /// The provider name of that connection, which selects the approved betas.
+    pub provider: String,
+    pub prices: RateSheet,
+    /// The billing route that the price rows are for.
+    pub price_connection: String,
+    pub policy: PolicyV1,
+    pub registry: Registry,
+    pub clock: Arc<dyn Clock>,
+}
+
+/// The native Messages route and the work it has in flight.
+pub struct Messages {
+    parts: MessagesParts,
+    policy: Arc<PolicyV1>,
+    tasks: TaskTracker,
+}
+
+/// A request that may be sent.
+struct Accepted {
+    native: NativeEnvelope,
+    model: String,
+    facts: Request,
+}
+
+impl Messages {
+    pub fn new(parts: MessagesParts) -> Arc<Self> {
+        let mut policy = parts.policy.clone();
+        // One client request is one upstream call: no retry and no helper.
+        policy.max_extra_calls = 0;
+        Arc::new(Self {
+            parts,
+            policy: Arc::new(policy),
+            tasks: TaskTracker::new(),
+        })
+    }
+
+    /// Waits for every request and ledger write. Call it after the gateway has
+    /// stopped and before closing the store.
+    pub async fn drain(&self) {
+        self.tasks.close();
+        self.tasks.wait().await;
+        self.parts.coordinator.drain().await;
+    }
+
+    /// Everything that is refused before anything is recorded or sent.
+    fn accept(
+        &self,
+        trace: &TraceId,
+        headers: &HeaderMap,
+        body: Bytes,
+    ) -> Result<Accepted, RunError> {
+        let refuse = |code, field: &str, reason| {
+            RunError::new(code, trace.clone())
+                .with_field(field, reason)
+                .with_delivery(DeliveryState::NotSent)
+        };
+        let malformed = |reason| refuse(ErrorCode::MalformedRequest, "body", reason);
+        let native = NativeEnvelope::parse(Protocol::AnthropicMessages, &*body)
+            .map_err(|_| malformed("not_a_json_object_with_unique_keys"))?;
+        if NativeFeatures::of(&native).is_unparsed() {
+            return Err(malformed("not_a_json_object_with_unique_keys"));
+        }
+        let view = native.view();
+        let model = view.model.clone().filter(|m| !m.is_empty());
+        let model =
+            model.ok_or_else(|| refuse(ErrorCode::MalformedRequest, "model", "required"))?;
+        if view.stream {
+            let reason = "streaming_is_not_supported_yet";
+            return Err(refuse(ErrorCode::Unsupported, "stream", reason));
+        }
+        let facts = Request::read(native.bytes()).ok_or_else(|| malformed("not_an_object"))?;
+        if facts.max_tokens.is_none() {
+            let code = ErrorCode::MalformedRequest;
+            return Err(refuse(code, "max_tokens", "required"));
+        }
+        for value in headers.get_all("anthropic-beta") {
+            let approved = value.to_str().is_ok_and(|list| {
+                list.split(',').all(|name| {
+                    self.parts
+                        .registry
+                        .approves_beta(&self.parts.provider, name.trim())
+                })
+            });
+            if !approved {
+                let code = ErrorCode::Unsupported;
+                return Err(refuse(code, "anthropic-beta", "beta_not_approved"));
+            }
+        }
+        let transport = self.parts.transport.as_ref().ok_or_else(|| {
+            let code = ErrorCode::Unsupported;
+            refuse(code, "connections.base_url", "required_to_send")
+        })?;
+        // The destination, model allowlist and policy, before a run exists.
+        transport.check(&SendRequest {
+            native: &native,
+            headers,
+            data_class: DEFAULT_DATA_CLASS,
+            origin: None,
+            policy: &self.policy,
+            trace_id: trace,
+        })?;
+        Ok(Accepted {
+            native,
+            model,
+            facts,
+        })
+    }
+
+    fn query<'a>(&'a self, model: &'a str, facts: &'a Request, location: &'a str) -> Query<'a> {
+        Query {
+            connection: &self.parts.price_connection,
+            model,
+            currency: "USD",
+            tier: if facts.fast { "fast" } else { "standard" },
+            location,
+        }
+    }
+
+    /// The most the call can cost, at the dearest location it may run in.
+    fn bound(&self, accepted: &Accepted) -> Result<Reservation, Unbounded> {
+        let facts = &accepted.facts;
+        let limits = Limits {
+            max_input_tokens: facts.max_input_tokens.ok_or(Unbounded::Tool(Tool::Other))?,
+            max_output_tokens: facts.max_tokens.ok_or(Unbounded::Overflow)?,
+            tools: &[],
+        };
+        let at = self.parts.clock.now().map_err(|_| Unbounded::Overflow)?;
+        // Without a named location the workspace default applies, which may be
+        // the dearer US one.
+        let locations: &[&str] = match facts.inference_geo.as_deref() {
+            Some("global") => &["global"],
+            Some("us") => &["us"],
+            _ => &["global", "us"],
+        };
+        let mut dearest = Err(Unbounded::NoRow);
+        for location in locations {
+            let query = self.query(&accepted.model, facts, location);
+            match self.parts.prices.upper_bound(&query, &limits, at.unix_ms) {
+                Ok(bound)
+                    if dearest
+                        .as_ref()
+                        .is_ok_and(|d: &Reservation| d.amount >= bound.amount) => {}
+                Ok(bound) => dearest = Ok(bound),
+                Err(error) if dearest.is_err() => dearest = Err(error),
+                Err(_) => {}
+            }
+        }
+        dearest
+    }
+
+    /// Appends an event. Only the one before a send has to succeed.
+    async fn record(
+        &self,
+        run: &RunRequest,
+        stage: Stage,
+        kind: EventKind,
+        set: impl FnOnce(&mut Event),
+    ) -> Result<(), RunError> {
+        let failed = || {
+            RunError::new(ErrorCode::StoreUnavailable, run.trace_id().clone())
+                .with_stage(Stage::Storage)
+        };
+        let at = self.parts.clock.now().map_err(|_| failed())?;
+        let mut event = Event::new(run, at, stage, kind);
+        set(&mut event);
+        self.parts.store.append(event).await.map_err(|_| failed())?;
+        Ok(())
+    }
+
+    /// Stores one body in capture mode. A failure is recorded and changes
+    /// nothing else; there is no plaintext fallback.
+    async fn capture(&self, run: &RunRequest, stage: ContentStage, body: &NativeEnvelope) {
+        let Some(content) = &self.parts.capture else {
+            return;
+        };
+        let stored = content.put(run.scope(), &self.policy, run.run_id(), stage, 0, body);
+        if stored.await.is_err() {
+            let _ = self
+                .record(run, Stage::Storage, EventKind::Failed, |e| {
+                    e.reason_code = reason("capture_failed");
+                })
+                .await;
+        }
+    }
+
+    async fn forward(
+        self: Arc<Self>,
+        identity: Identity,
+        trace: TraceId,
+        headers: HeaderMap,
+        accepted: Accepted,
+        cancel: CancellationToken,
+    ) -> Result<Response, RunError> {
+        let parts = &self.parts;
+        let scope = Scope {
+            principal: identity.principal,
+            project: identity.project,
+            operations: BTreeSet::from([Operation::Run]),
+        };
+        let run = RunRequest::new(
+            trace.clone(),
+            scope,
+            RunHeader::default(),
+            accepted.native.clone(),
+        )?;
+        let endpoint = EndpointId::new("v1.messages").map_err(|_| {
+            RunError::new(ErrorCode::Internal, trace.clone()).with_delivery(DeliveryState::NotSent)
+        })?;
+        let fingerprint = Fingerprint::of(&[accepted.native.bytes()]);
+        parts
+            .store
+            .admit(Admission::new(&run, endpoint, None, fingerprint))
+            .await
+            .map_err(|error| {
+                error
+                    .into_run_error(trace.clone())
+                    .with_delivery(DeliveryState::NotSent)
+            })?;
+        self.record(&run, Stage::Validation, EventKind::Admitted, |_| {})
+            .await?;
+        self.capture(&run, ContentStage::Request, &accepted.native)
+            .await;
+
+        let spec = RunSpec {
+            project: run.project_id().clone(),
+            run: run.run_id().clone(),
+            job: None,
+            trace: trace.clone(),
+        };
+        let budget = parts
+            .coordinator
+            .budget(spec, self.policy.clone(), &cancel)?;
+        let bound = self.bound(&accepted);
+        self.record(&run, Stage::Dispatch, EventKind::DispatchIntent, |_| {})
+            .await
+            .map_err(|error| error.with_delivery(DeliveryState::NotSent))?;
+        let call = Call {
+            kind: Kind::Main,
+            // `accept` refused the request if there is none.
+            transport: parts.transport.as_ref().ok_or_else(|| {
+                RunError::new(ErrorCode::Internal, trace.clone())
+                    .with_delivery(DeliveryState::NotSent)
+            })?,
+            native: &accepted.native,
+            headers: &headers,
+            data_class: DEFAULT_DATA_CLASS,
+            origin: None,
+            bound: &bound,
+            admit: None,
+        };
+        let mut attempt = match parts.coordinator.dispatch(&budget, call).await {
+            Ok(attempt) => attempt,
+            Err(error) => {
+                let delivery = error.safe().delivery;
+                let outcome = if delivery == DeliveryState::NotSent {
+                    "not_sent"
+                } else {
+                    "unknown_outcome"
+                };
+                let _ = self
+                    .record(&run, Stage::Dispatch, EventKind::Failed, |e| {
+                        e.reason_code = reason(outcome);
+                        e.delivery = Some(delivery);
+                    })
+                    .await;
+                return Err(explain(error, &bound));
+            }
+        };
+        // Attempts are kept, and can be named in events, only with a store.
+        let kept = (self.policy.storage != Storage::None).then(|| attempt.id().clone());
+        let status = attempt.status();
+        // Nothing has reached the client yet, but no other answer may replace
+        // this one.
+        let allowed = attempt.commit().clone();
+        let body = match attempt.read_to_end(MAX_RESPONSE_BYTES).await {
+            Ok(body) => Bytes::from(body),
+            Err(error) => {
+                let _ = attempt.finish(None).await;
+                let _ = self
+                    .record(&run, Stage::Upstream, EventKind::Failed, |e| {
+                        e.attempt_id = kept;
+                        e.reason_code = reason("unknown_outcome");
+                        e.delivery = Some(DeliveryState::Incomplete);
+                    })
+                    .await;
+                return Err(error);
+            }
+        };
+
+        let answer = Answer::read(&body);
+        let measured = answer.usage.as_deref().map(Measurement::anthropic_messages);
+        let evidence = self.evidence(&attempt, &accepted, &answer, measured.as_ref());
+        // A failed write keeps the hold; the provider's answer still stands.
+        let _ = attempt.finish(evidence).await;
+
+        let (kind, outcome) = match (status, answer.is_message, answer.stop) {
+            (200..=299, true, Stop::Finished) => (EventKind::Delivered, "completed_transport"),
+            (200..=299, true, Stop::Refusal) => (EventKind::Delivered, "refusal"),
+            (200..=299, true, Stop::Truncated) => (EventKind::Delivered, "truncated"),
+            (200..=299, true, Stop::Paused) => (EventKind::Delivered, "paused"),
+            (200..=299, _, _) => (EventKind::Delivered, "unknown_outcome"),
+            _ => (EventKind::Failed, "upstream_error"),
+        };
+        let _ = self
+            .record(&run, Stage::Upstream, kind, |e| {
+                e.attempt_id = kept;
+                e.reason_code = reason(outcome);
+                e.delivery = Some(DeliveryState::Completed);
+                e.usage = measured.as_ref().map(Measurement::usage);
+            })
+            .await;
+        if parts.capture.is_some() {
+            let response = NativeEnvelope::opaque(Protocol::AnthropicMessages, &*body);
+            self.capture(&run, ContentStage::Response, &response).await;
+        }
+
+        let mut response = Response::new(Body::from(body));
+        *response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
+        *response.headers_mut() = allowed;
+        Ok(response)
+    }
+
+    /// What the response proves about its cost. `None` keeps the whole hold.
+    fn evidence(
+        &self,
+        attempt: &Attempt,
+        accepted: &Accepted,
+        answer: &Answer,
+        measured: Option<&Measurement>,
+    ) -> Option<Evidence> {
+        let source_id = attempt.id().as_str().to_owned();
+        if let Some(measured) = measured {
+            let location = accepted.facts.inference_geo.as_deref().unwrap_or("global");
+            let query = self.query(&accepted.model, &accepted.facts, location);
+            let at = self.parts.clock.now().ok()?;
+            let charge = Box::new(self.parts.prices.price(&query, measured, at.unix_ms));
+            return Some(Evidence::Usage { source_id, charge });
+        }
+        (answer.is_error && unbilled_error(attempt.status())).then(|| {
+            Evidence::Receipt(Receipt {
+                source_id,
+                currency: "USD".into(),
+                amount: Usd::default(),
+            })
+        })
+    }
+}
+
+fn reason(code: &str) -> Option<ReasonCode> {
+    ReasonCode::new(code).ok()
+}
+
+/// Says what to configure when the budget refused the call.
+fn explain(error: RunError, bound: &Result<Reservation, Unbounded>) -> RunError {
+    if error.safe().code != ErrorCode::BudgetExceeded {
+        return error;
+    }
+    match bound {
+        Err(Unbounded::Tool(_)) => error.with_field(
+            "body",
+            "cost_cannot_be_bounded_remove_server_tools_and_unlisted_fields",
+        ),
+        Err(_) => error.with_field(
+            "model",
+            "no_price_for_this_model_use_one_listed_in_config_prices",
+        ),
+        Ok(_) => error.with_field(
+            "spending.project_limit_usd",
+            "raise_it_and_policy.limits.max_spend_usd_to_cover_the_bound",
+        ),
+    }
+}
+
+async fn post_messages(
+    State(route): State<Arc<Messages>>,
+    Extension(trace): Extension<TraceId>,
+    identity: Identity,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let accepted = match route.accept(&trace, &headers, body) {
+        Ok(accepted) => accepted,
+        Err(error) => return LocalError(error).into_response(),
+    };
+    // A client that goes away drops this handler, which cancels the run. The
+    // task still settles and records it.
+    let cancel = CancellationToken::new();
+    let guard = cancel.clone().drop_guard();
+    let work = route
+        .clone()
+        .forward(identity, trace.clone(), headers, accepted, cancel);
+    let result = route.tasks.spawn(work).await;
+    guard.disarm();
+    match result {
+        Ok(Ok(response)) => response,
+        Ok(Err(error)) => LocalError(error).into_response(),
+        Err(_) => LocalError::new(ErrorCode::Internal, &trace).into_response(),
+    }
+}
+
+/// The routes to mount under the native router.
+pub fn messages_routes(messages: Arc<Messages>) -> Router {
+    Router::new()
+        .route(MESSAGES_PATH, post(post_messages))
+        // The gateway has already read the body within its own limit.
+        .layer(DefaultBodyLimit::disable())
+        .with_state(messages)
+}

@@ -20,4 +20,4 @@ With `privacy.storage: none` there is no ledger: `Limit::without_ledger(bound)` 
 
 ## Not covered
 
-No HTTP route or command sets limits or reads conflicts yet. Call `verify` periodically to find damage while running.
+`serve` sets the project limit from `spending.project_limit_usd` at each start. No HTTP route or command changes limits or reads conflicts. Call `verify` periodically to find damage while running.

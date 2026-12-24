@@ -4,7 +4,7 @@ The policy picks the mode (`resolve`). `storage: none` keeps runs in memory and
 writes no files (1000 runs per project, then the oldest finished one is dropped).
 The default stores metadata only: IDs, labels, endpoint, times, states, token
 counts, prices and digests. `capture_content: true` also keeps bodies, never
-headers. `serve` does not use any of this yet.
+headers. `serve` uses it; see [forwarding](forward-claude-messages-and-provider-errors.md).
 
 Capture keeps listed message fields and tool input, removes recognized
 credentials, then encrypts (XChaCha20-Poly1305). Pattern matching cannot find

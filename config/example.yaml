@@ -9,14 +9,22 @@ server:
   # Native clients authenticate with the key in this server variable. While it
   # is unset, native routes refuse every request.
   api_key_env: ZIPTHINK_API_KEY
+  # Needed only with policy.privacy.capture_content: the variable that holds the
+  # 64 hex character key that seals captured content.
+  # capture_key_env: ZIPTHINK_CAPTURE_KEY
+# The most this project may ever spend, in USD, across restarts. Zero denies
+# every paid call. No request or command can raise it.
+spending:
+  project_limit_usd: "0.00"
 connections:
   - alias: mock
     provider: mock
     auth: {kind: none}
     models: [mock-small]
   # Example live connection. It stays unusable until you export ANTHROPIC_API_KEY,
-  # list exact model IDs here, add `claude` to policy.privacy.allowed_connections
-  # and set policy.limits.max_spend_usd above zero.
+  # list exact model IDs here (with rates in config/prices/), add `claude` to
+  # policy.privacy.allowed_connections, set `selected` to it, and set both
+  # spending.project_limit_usd and policy.limits.max_spend_usd above zero.
   - alias: claude
     provider: anthropic
     base_url: https://api.anthropic.com
@@ -43,7 +51,8 @@ policy:
     max_recovery_rounds: 1
     max_repairs: 1
     deadline_ms: 30000
-    # Zero permits free mock work only.
+    # The most one run may spend. Zero denies every priced call, including a
+    # mock server's synthetic rates.
     max_spend_usd: "0.00"
     min_estimated_savings_fraction: 0.15
   privacy:
