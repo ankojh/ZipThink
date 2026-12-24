@@ -1,0 +1,13 @@
+//! The one coordinator that every dispatch goes through.
+//!
+//! Make one [`RunBudget`] per admitted run and send every main, helper,
+//! recovery, repair and fallback call through [`Coordinator::dispatch`]. It
+//! holds cost in the ledger before the send, settles once after it, charges all
+//! extra calls to one set of counters, retries only what is demonstrably safe
+//! and stops at the run's deadline or cancellation.
+
+mod attempt;
+mod cancel;
+
+pub use attempt::{Admit, Attempt, Call, Coordinator, Kind, Permit};
+pub use cancel::{RunBudget, RunSpec};

@@ -8,5 +8,6 @@ mod credentials;
 mod transport;
 
 pub use credentials::{Ask, ConnectionId, Destination, Refusal, SecretLookup, environment_lookup};
+pub use reqwest::header;
 pub use tokio_util::sync::CancellationToken;
 pub use transport::{SendRequest, Transport, UpstreamResponse};

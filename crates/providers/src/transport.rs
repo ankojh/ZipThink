@@ -110,6 +110,22 @@ impl Transport {
         &self.destination
     }
 
+    /// The local half of [`Transport::send_once`]: protocol, origin, model,
+    /// data class and policy. It reads no secret and sends nothing.
+    pub fn check(&self, request: &SendRequest<'_>) -> Result<(), RunError> {
+        let view = request.native.view();
+        let ask = Ask {
+            protocol: request.native.protocol(),
+            model: view.model.as_deref(),
+            data_class: request.data_class,
+            origin: request.origin,
+        };
+        self.destination
+            .permit(ask, request.policy)
+            .map(drop)
+            .map_err(|refusal| refusal.into_run_error(request.trace_id.clone()))
+    }
+
     /// Checks the destination, reads the credential and sends at most once.
     ///
     /// Any status below 300 or from 400 is a response, to be classified by the

@@ -221,6 +221,28 @@ impl Ledger {
             .await
     }
 
+    /// Records that a sent attempt has no known result. The whole hold stays,
+    /// counted as unresolved. An attempt in any other state is unchanged.
+    pub async fn mark_unresolved(
+        &self,
+        project: ProjectId,
+        attempt: AttemptId,
+    ) -> Result<(), StoreError> {
+        let at = u64::try_from(self.now()?).map_err(|_| StoreError::Unavailable)?;
+        self.store
+            .write(move |c| {
+                Box::pin(async move {
+                    let held = hold(c, project.as_str(), attempt.as_str()).await?;
+                    if held.attempt != AttemptState::DispatchIntent {
+                        return Ok(());
+                    }
+                    let to = AttemptState::Unresolved;
+                    SqliteStore::transition_attempt_in(c, &project, &attempt, to, at).await
+                })
+            })
+            .await
+    }
+
     /// Applies evidence of an attempt's cost. Repeating it changes nothing. A
     /// charge above the bound, or for an attempt recorded as unsent, is kept in
     /// full and freezes its scopes. If the write fails, paid sends stay frozen
