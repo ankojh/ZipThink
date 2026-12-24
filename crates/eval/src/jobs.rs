@@ -833,9 +833,9 @@ impl Jobs {
             cache_stratum: claim.stratum,
             variant_id: claim.variant_id.clone(),
         };
-        let request = self.prepare(claim, variant.as_ref(), case).await?;
+        let (request, note) = self.prepare(claim, variant.as_ref(), case).await?;
         let rubric = suite.rubric_version();
-        match claim.mode {
+        let (end, judging) = match claim.mode {
             JobMode::Offline => {
                 let variant = variant.as_ref();
                 self.offline_trial(claim, variant, (case, rubric), &trial, request)
@@ -846,7 +846,12 @@ impl Jobs {
                 self.paid_trial(claim, variant, (case, rubric), &trial, request, token)
                     .await
             }
-        }
+        }?;
+        let end = match end {
+            CellEnd::Completed(_) => CellEnd::Completed(note),
+            other => other,
+        };
+        Ok((end, judging))
     }
 
     /// Materializes a cell's request from the job's frozen controls, stores its
@@ -856,15 +861,15 @@ impl Jobs {
         claim: &Claim,
         variant: &dyn Variant,
         case: &Case,
-    ) -> Result<NativeEnvelope, &'static str> {
+    ) -> Result<(NativeEnvelope, Option<&'static str>), &'static str> {
         let queue = &self.parts.queue;
         let project = self.parts.project.clone();
         let controls = queue.controls(project, claim.job.clone()).await;
         let controls = controls.map_err(|_| "controls_missing")?;
         let input = case.provider_input();
         let original = original_request(&input, &controls);
-        let sent = variant.prepare(&original, &controls);
-        let sent = sent.map_err(|error| reason(&error))?;
+        let arm = variant.arm(&original, &controls);
+        let (sent, note) = arm.map_err(|error| reason(&error))?;
         let differences = differences(&original, &sent);
         let native = NativeEnvelope::parse(Protocol::AnthropicMessages, sent)
             .map_err(|_| "request_unreadable")?;
@@ -905,7 +910,7 @@ impl Jobs {
                 return Err("model_not_authorized");
             }
         }
-        Ok(native)
+        Ok((native, note))
     }
 
     async fn offline_trial(
@@ -940,7 +945,7 @@ impl Jobs {
             }
             None => None,
         };
-        Ok((CellEnd::Completed, judging))
+        Ok((CellEnd::Completed(None), judging))
     }
 
     async fn paid_trial(
@@ -997,7 +1002,7 @@ impl Jobs {
         }
         run.map_err(|error| reason(&error))?;
         observed.map_err(|_| "store_unavailable")?;
-        Ok((CellEnd::Completed, judging))
+        Ok((CellEnd::Completed(None), judging))
     }
 
     /// A run of the job's submitter, for a cell's attempts or captured answer.

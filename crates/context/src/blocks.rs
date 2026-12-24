@@ -199,7 +199,7 @@ fn escape(raw: &str) -> Option<(char, usize)> {
 
 /// What a block is to the conversation. It is decided by where the block
 /// stands, never by what it says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Source {
     /// System and developer text.
     Instructions,

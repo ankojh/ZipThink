@@ -46,7 +46,7 @@ impl Field {
 }
 
 /// Source role of a block.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Role {
     System,
     /// OpenAI `developer` role.

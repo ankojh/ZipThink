@@ -89,7 +89,8 @@ pub struct Claim {
 /// How a worker's turn with a cell ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CellEnd {
-    Completed,
+    /// With why its arm sent the original, if it did so on purpose.
+    Completed(Option<&'static str>),
     Failed(&'static str),
     /// It was sent and its result or cost is unknown.
     Unresolved(&'static str),
@@ -744,7 +745,7 @@ async fn finish(
     at: i64,
 ) -> Result<bool, StoreError> {
     let (state, reason, from) = match end {
-        CellEnd::Completed => ("completed", None, "leased,sent,unresolved"),
+        CellEnd::Completed(note) => ("completed", note, "leased,sent,unresolved"),
         CellEnd::Failed(reason) => ("failed", Some(reason), "leased,sent,unresolved"),
         CellEnd::Unresolved(reason) => ("unresolved", Some(reason), "leased,sent,unresolved"),
         CellEnd::Released => ("queued", None, "leased"),

@@ -29,6 +29,11 @@ const WHY: Record<string, string> = {
   controls_differ: "the two requests differ in more than allowed",
   snapshot_differs: "the model snapshot differs",
   cache_differs: "the cache state differs",
+  no_repeats: "cleanup found no exact repeats, so the original was sent",
+  no_gain: "cleanup would not have made the request smaller, so the original was sent",
+  uncertain_measurement: "the size could not be measured for sure, so the original was sent",
+  invariant_failed: "cleanup failed its own check, so the original was sent",
+  unsupported_request: "cleanup cannot read this request, so the original was sent",
 };
 
 export const why = (code: string | null) =>

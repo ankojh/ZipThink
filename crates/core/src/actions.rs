@@ -33,7 +33,7 @@ pub enum ActionState {
 /// Who a reported result comes from. The server decides this from the
 /// authenticated caller and its policy. It deliberately cannot be
 /// deserialized: nothing in a request body or in tool text can set it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Trust {
     /// A claim. The default, and what every transcript is today.
     #[default]

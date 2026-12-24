@@ -5,6 +5,8 @@
 //! [`Group::Compression`] may change only what the model is told, and one of
 //! [`Group::ModelChange`] only which model is told it. The two are never pooled.
 
+pub mod cleanup;
+
 use std::{collections::BTreeSet, sync::Arc};
 
 use serde::{Deserialize, Serialize};
@@ -145,9 +147,11 @@ pub fn original_request(input: &ProviderInput, controls: &Controls) -> Vec<u8> {
             .iter()
             .map(|part| match part {
                 ProviderPart::Text { text: body, .. } => text(body),
+                // A document block, so that it is data and not the request.
                 ProviderPart::Attachment {
                     name, text: body, ..
-                } => text(&format!("Attachment {name}:\n{body}")),
+                } => json!({"type": "document", "title": name, "source":
+                    {"type": "text", "media_type": "text/plain", "data": body}}),
                 ProviderPart::ToolCall {
                     call_id,
                     name,
@@ -464,4 +468,5 @@ pub(crate) fn register(variants: &mut Variants) {
     variants.register(Arc::new(Direct));
     variants.register(Arc::new(Brevity));
     variants.register(Arc::new(Cheap));
+    variants.register(Arc::new(cleanup::Cleanup));
 }

@@ -446,6 +446,8 @@ fn units(text: &str) -> Vec<TextSpan> {
     // The last line with something on it, and whether a blank one followed.
     let mut last: Option<&str> = None;
     let mut blank = false;
+    // Whether the last line repeats the one before it, as log records do.
+    let mut repeated = false;
     let mut at = 0;
     for line in text.split_inclusive('\n') {
         let content = line.trim_end();
@@ -459,7 +461,8 @@ fn units(text: &str) -> Vec<TextSpan> {
             let goes_on = dangling(last);
             let lower = content.starts_with(|c: char| c.is_ascii_lowercase());
             if !indented
-                && (ends_sentence(last) || (!goes_on && (record(content) || (blank && !lower))))
+                && (ends_sentence(last)
+                    || (!goes_on && (record(content) || ((blank || repeated) && !lower))))
             {
                 ends.push(at);
             }
@@ -477,6 +480,7 @@ fn units(text: &str) -> Vec<TextSpan> {
                 ends.push(at + content.len() - next.len());
             }
         }
+        repeated = !blank && last == Some(content);
         last = Some(content);
         blank = false;
         at += line.len();

@@ -17,6 +17,7 @@ tempfile = "=3.27.0"
 tokio = { version = "=1.55.0", features = ["macros", "rt", "sync"] }
 tokio-util = { version = "=0.7.20", features = ["rt"] }
 zipthink-accounting = { path = "../accounting" }
+zipthink-context = { path = "../context" }
 zipthink-core = { path = "../core" }
 zipthink-fixtures = { path = "../fixtures" }
 zipthink-providers = { path = "../providers" }

@@ -480,3 +480,51 @@ async fn test_d04_2() {
     // The second job ran nothing: only its own cells are claimed.
     assert_eq!(h.script.sends(), 9);
 }
+
+#[tokio::test]
+async fn test_e03_3() {
+    let builtin = Variants::builtin();
+    let cleanup = builtin.get("cleanup").unwrap();
+    let controls = Controls {
+        model: "mock-small".into(),
+        cheap_model: None,
+        effort: None,
+        max_output_tokens: 4096,
+    };
+    // A marker would be longer than what it replaces.
+    let short = br#"{"model":"mock-small","max_tokens":16,"messages":[{"role":"user","content":[
+{"type":"document","source":{"type":"text","media_type":"text/plain","data":"a\na\n"}},
+{"type":"text","text":"Why?"}]}]}"#;
+    let (sent, why) = cleanup.arm(short, &controls).unwrap();
+    assert_eq!((sent.as_slice(), why), (short.as_slice(), Some("no_gain")));
+
+    // The long build, through a job: `ci-01` is the fourth case.
+    let step = answer("mock-small", json!({"input_tokens": 1, "output_tokens": 1}));
+    let h = harness(4, &[step.as_str(); 4]).await;
+    h.script.record_requests();
+    let jobs = h.jobs_of(Variants::builtin());
+    let request = h.request(&["cleanup"], 1, Some("1"));
+    let job = jobs.create(&scope(), &key("a"), request).await.unwrap();
+    within(jobs.run_job(job.job_id.clone())).await.unwrap();
+    let cells = jobs.status(&project(), job.job_id).await.unwrap().job.cells;
+    // One send for each cell, so no helper call.
+    assert_eq!(h.script.sends(), 4);
+    for cell in &cells {
+        assert_eq!(cell.state, CellState::Completed, "{}", cell.case_id);
+        assert_eq!(cell.attempts.len(), 1);
+        let why = (cell.case_id != "ci-01").then_some("no_repeats");
+        assert_eq!(cell.reason.as_deref(), why, "{}", cell.case_id);
+    }
+    let requests = h.script.requests();
+    let bodies = requests.iter().map(|r| String::from_utf8_lossy(&r.body));
+    let build: Vec<_> = bodies.filter(|b| b.contains("$ npm test")).collect();
+    assert_eq!(build.len(), 1);
+    for kept in [
+        r"$ npm test\n",
+        r"config/test.ts:17:9\nError: API_BASE_URL is unset\nProcess exited with code 1\n",
+        "occurs 10000 times in all, at lines 2-80, 84-10004;",
+    ] {
+        assert!(build[0].contains(kept), "{kept}");
+    }
+    assert!(build[0].len() < 2000, "{}", build[0].len());
+}

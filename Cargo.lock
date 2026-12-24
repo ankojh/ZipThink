@@ -3027,6 +3027,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "zipthink-accounting",
+ "zipthink-context",
  "zipthink-core",
  "zipthink-fixtures",
  "zipthink-providers",

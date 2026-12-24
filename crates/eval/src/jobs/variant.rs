@@ -48,6 +48,16 @@ pub trait Variant: Send + Sync {
         Ok(original.to_vec())
     }
 
+    /// [`Variant::prepare`], with why the arm left the original as it is if it
+    /// did so on purpose. A completed cell keeps that as its reason.
+    fn arm(
+        &self,
+        original: &[u8],
+        controls: &Controls,
+    ) -> Result<(Vec<u8>, Option<&'static str>), RunError> {
+        Ok((self.prepare(original, controls)?, None))
+    }
+
     /// The scripted responses of an offline trial.
     fn script(&self, _case: &Case) -> Option<Scenario> {
         Scenario::from_json(OFFLINE_SCRIPT.as_bytes()).ok()
@@ -111,7 +121,7 @@ pub(crate) fn variant_error(code: ErrorCode) -> RunError {
 pub struct Variants(BTreeMap<String, Arc<dyn Variant>>);
 
 impl Variants {
-    /// The matched baselines: `direct`, `brevity` and `cheap`.
+    /// The matched baselines: `direct`, `brevity`, `cheap` and `cleanup`.
     pub fn builtin() -> Self {
         let mut variants = Self::default();
         crate::variants::register(&mut variants);
