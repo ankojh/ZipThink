@@ -2877,6 +2877,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "zipthink-accounting"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "zipthink-core",
+ "zipthink-fixtures",
+]
+
+[[package]]
 name = "zipthink-cli"
 version = "0.1.0"
 dependencies = [

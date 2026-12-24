@@ -2,6 +2,7 @@
 
 use std::{collections::BTreeSet, fmt};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::document::Node;
@@ -255,13 +256,35 @@ fn decimal_schema() -> Value {
 }
 
 /// US dollars as a whole number of nanodollars (10^-9 USD). Never a float.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+/// Serializes as that integer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "u64", into = "u64")]
 pub struct Usd(u64);
+
+impl TryFrom<u64> for Usd {
+    type Error = &'static str;
+
+    fn try_from(nanos: u64) -> Result<Self, Self::Error> {
+        Self::from_nanos(nanos).ok_or("too_large")
+    }
+}
+
+impl From<Usd> for u64 {
+    fn from(amount: Usd) -> u64 {
+        amount.0
+    }
+}
 
 impl Usd {
     /// `None` above `i64::MAX`, so every amount fits a signed database column.
     pub fn from_nanos(nanos: u64) -> Option<Self> {
         (nanos <= i64::MAX as u64).then_some(Self(nanos))
+    }
+
+    /// Parses decimal dollars such as `0.125`, without rounding. `None` for a
+    /// sign, an exponent, more than nine decimals or an amount too large.
+    pub fn parse(text: &str) -> Option<Self> {
+        billionths(text).ok().map(Self)
     }
 
     pub fn nanos(self) -> u64 {
