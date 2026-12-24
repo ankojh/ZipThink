@@ -1,0 +1,52 @@
+import { useState, type ReactNode } from "react";
+
+import { ObserveBanner } from "../setup/ObserveBanner";
+import { ProjectPicker } from "../setup/ProjectPicker";
+import { Link, usePath } from "./router";
+import { useSession } from "./SessionProvider";
+
+const SECTIONS = [
+  ["/setup", "Setup"],
+  ["/sessions", "Sessions"],
+  ["/experiments", "Experiments"],
+  ["/settings", "Settings"],
+] as const;
+
+/** The frame of every signed-in view. */
+export function AppShell({ project, children }: { project: string; children: ReactNode }) {
+  const { signOut } = useSession();
+  const path = usePath();
+  const [failed, setFailed] = useState(false);
+  const leave = () => {
+    setFailed(false);
+    signOut().catch(() => setFailed(true));
+  };
+  return (
+    <>
+      <header>
+        <span className="brand">ZipThink</span>
+        <nav aria-label="Main">
+          {SECTIONS.map(([href, label]) => {
+            const current = path === href || path.startsWith(`${href}/`);
+            return (
+              <Link key={href} href={href} aria-current={current ? "page" : undefined}>
+                {label}
+              </Link>
+            );
+          })}
+        </nav>
+        <ProjectPicker projects={[project]} />
+        <button type="button" onClick={leave}>
+          Sign out
+        </button>
+      </header>
+      <ObserveBanner />
+      {failed && (
+        <p role="alert" className="notice error">
+          Sign-out failed and the session is still open. Check the gateway and try again.
+        </p>
+      )}
+      <main>{children}</main>
+    </>
+  );
+}

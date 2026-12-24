@@ -5,7 +5,9 @@
 //! Every request passes these checks before a handler runs: trace ID, exact
 //! `Host` and `Origin`, one identity, and the body size limit.
 
+mod assets;
 mod auth;
+mod connections;
 mod error;
 mod listener;
 mod messages;
@@ -14,9 +16,11 @@ mod relay;
 mod router;
 mod traces;
 
+pub use assets::asset_routes;
 pub use auth::{
     Authenticator, CSRF_HEADER, Client, Identity, LoginCode, ProjectKeyError, SESSION_TTL,
 };
+pub use connections::connection_routes;
 pub use error::LocalError;
 pub use listener::{Listener, Shutdown, SystemClock, bind};
 pub use messages::{

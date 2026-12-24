@@ -1,0 +1,99 @@
+// A small cache of GET results. One cache belongs to one sign-in and project:
+// the session provider drops it, and every component under it, when either
+// changes, so nothing read for one can show under another.
+
+import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
+
+import { ApiError } from "./api";
+
+export type QueryState<T> =
+  | { status: "loading"; data?: undefined; error?: undefined }
+  | { status: "ok"; data: T; error?: undefined }
+  | { status: "error"; data?: undefined; error: ApiError };
+
+type Fetcher<T> = (signal: AbortSignal) => Promise<T>;
+
+interface Entry {
+  state: QueryState<unknown>;
+  listeners: Set<() => void>;
+  controller: AbortController;
+}
+
+const LOADING: QueryState<never> = { status: "loading" };
+
+export class QueryCache {
+  #entries = new Map<string, Entry>();
+
+  get(key: string): QueryState<unknown> {
+    return this.#entries.get(key)?.state ?? LOADING;
+  }
+
+  /** Fetches unless the key is cached. The last watcher to leave a pending request cancels it. */
+  watch(key: string, fetcher: Fetcher<unknown>, listener: () => void): () => void {
+    const entry = this.#entries.get(key) ?? this.#load(key, fetcher, new Set());
+    entry.listeners.add(listener);
+    return () => {
+      const current = this.#entries.get(key);
+      if (!current) return;
+      current.listeners.delete(listener);
+      if (current.listeners.size === 0 && current.state.status !== "ok") {
+        current.controller.abort();
+        this.#entries.delete(key);
+      }
+    };
+  }
+
+  reload(key: string, fetcher: Fetcher<unknown>): void {
+    const old = this.#entries.get(key);
+    old?.controller.abort();
+    const entry = this.#load(key, fetcher, old?.listeners ?? new Set());
+    for (const listener of entry.listeners) listener();
+  }
+
+  /** Cancels everything and forgets it. */
+  clear(): void {
+    for (const entry of this.#entries.values()) entry.controller.abort();
+    this.#entries.clear();
+  }
+
+  #load(key: string, fetcher: Fetcher<unknown>, listeners: Set<() => void>): Entry {
+    const entry: Entry = { state: LOADING, listeners, controller: new AbortController() };
+    this.#entries.set(key, entry);
+    const finish = (state: QueryState<unknown>) => {
+      // A replaced or cleared request may not write.
+      if (this.#entries.get(key) !== entry || entry.controller.signal.aborted) return;
+      entry.state = state;
+      for (const listener of entry.listeners) listener();
+    };
+    fetcher(entry.controller.signal).then(
+      (data) => finish({ status: "ok", data }),
+      (error: unknown) =>
+        finish({
+          status: "error",
+          error: error instanceof ApiError ? error : new ApiError("failed"),
+        }),
+    );
+    return entry;
+  }
+}
+
+export const QueryContext = createContext<QueryCache | null>(null);
+
+/**
+ * `key` names everything the fetcher reads, such as the path with its filters.
+ * Only usable in the signed-in tree, so the project is already part of it.
+ */
+export function useQuery<T>(
+  key: string,
+  fetcher: Fetcher<T>,
+): QueryState<T> & { reload: () => void } {
+  const cache = useContext(QueryContext);
+  if (!cache) throw new Error("useQuery needs a signed-in tree");
+  const subscribe = useCallback(
+    (listener: () => void) => cache.watch(key, fetcher, listener),
+    // The key stands for the fetcher.
+    [cache, key],
+  );
+  const state = useSyncExternalStore(subscribe, () => cache.get(key)) as QueryState<T>;
+  return { ...state, reload: () => cache.reload(key, fetcher) };
+}

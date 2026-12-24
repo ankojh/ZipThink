@@ -318,3 +318,38 @@ async fn test_b01_3() {
         .unwrap();
     TcpListener::bind(server.addr).unwrap();
 }
+
+/// H01: only the cookie holder can read a session back with its CSRF token.
+#[tokio::test]
+async fn session_read_is_for_the_cookie_holder() {
+    let server = start(1024).await;
+    let (cookie, csrf) = server.sign_in().await;
+    let path = "/zipthink/v1/session";
+    let cookie = ("cookie", cookie.as_str());
+
+    let own = [cookie, ("sec-fetch-site", "same-origin")];
+    let read = server.send("GET", path, &own, "").await;
+    assert_eq!(read.status, 200);
+    assert_eq!(read.body["csrf_token"], csrf.as_str());
+    assert_eq!(read.body["project_id"], "prj_test");
+    assert_eq!(read.cache.as_deref(), Some("no-store"));
+    assert!(!read.cors);
+
+    let bearer = format!("Bearer {KEY}");
+    let refused: [(&[(&str, &str)], u16); 5] = [
+        (&[], 401),
+        (&[("x-api-key", KEY), ("authorization", &bearer)], 401),
+        (&[cookie, ("sec-fetch-site", "same-site")], 403),
+        (&[cookie, ("sec-fetch-site", "cross-site")], 403),
+        (&[cookie, ("origin", "http://127.0.0.1:1")], 403),
+    ];
+    for (headers, status) in refused {
+        let reply = server.send("GET", path, headers, "").await;
+        assert_eq!(reply.status, status, "{headers:?}");
+        assert!(reply.body.get("csrf_token").is_none(), "{headers:?}");
+    }
+
+    server.clock.advance_to(24 * 60 * 60 * 1000);
+    assert_eq!(server.send("GET", path, &own, "").await.status, 401);
+    server.shutdown.trigger();
+}

@@ -16,7 +16,7 @@ use zipthink_core::config::default_config_path;
 const USAGE: &str = "usage: zipthink --version
        zipthink init [--config PATH] [--json]
        zipthink doctor --offline [--config PATH] [--json]
-       zipthink serve [--mode observe] [--listen IP:PORT] [--config PATH]
+       zipthink serve [--mode observe] [--listen IP:PORT] [--web DIR] [--config PATH]
        zipthink inspect TRACE_ID [--config PATH] [--json]";
 
 #[derive(Default)]
@@ -26,6 +26,7 @@ struct Options {
     offline: bool,
     mode: Option<OsString>,
     listen: Option<OsString>,
+    web: Option<PathBuf>,
 }
 
 fn options(args: &[OsString]) -> Option<Options> {
@@ -37,6 +38,7 @@ fn options(args: &[OsString]) -> Option<Options> {
             "--json" => options.json = true,
             "--offline" => options.offline = true,
             "--mode" if options.mode.is_none() => options.mode = Some(args.next()?.clone()),
+            "--web" if options.web.is_none() => options.web = Some(args.next()?.into()),
             "--listen" if options.listen.is_none() => options.listen = Some(args.next()?.clone()),
             _ => return None,
         }
@@ -79,7 +81,7 @@ fn main() -> ExitCode {
     }
     // Each command takes only its own flags.
     let allowed = |o: &Options| {
-        let serving = o.mode.is_some() || o.listen.is_some();
+        let serving = o.mode.is_some() || o.listen.is_some() || o.web.is_some();
         if inspect {
             !serving && !o.offline
         } else if serve {
@@ -109,7 +111,8 @@ fn main() -> ExitCode {
     }
     if serve {
         let listen = options.listen.as_deref();
-        return serve::run(&path, options.mode.as_deref(), listen, &env);
+        let mode = options.mode.as_deref();
+        return serve::run(&path, mode, listen, options.web, &env);
     }
     if init {
         return run_init(&path, options.json);

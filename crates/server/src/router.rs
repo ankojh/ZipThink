@@ -10,7 +10,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{get, post},
 };
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 use tower::ServiceExt;
@@ -189,7 +189,7 @@ fn health_router(ready: bool) -> Router {
 fn control_router(site: &Arc<Site>, routes: Router) -> Router {
     let guard = middleware::from_fn_with_state(site.clone(), auth::require_browser);
     let protected = Router::new()
-        .route("/session", delete(auth::sign_out))
+        .route("/session", get(auth::read_session).delete(auth::sign_out))
         .with_state(site.clone())
         .merge(routes)
         .route_layer(guard);
@@ -332,11 +332,11 @@ async fn fallback(
     }
 }
 
-/// Stands in until the web app is embedded.
+/// Answers when no web app was given.
 async fn placeholder(method: Method, Extension(trace): Extension<TraceId>) -> Response {
     if method != Method::GET && method != Method::HEAD {
         return LocalError::new(ErrorCode::NotFound, &trace).into_response();
     }
-    Html("<!doctype html><title>ZipThink</title><p>ZipThink is running. The web app is not available yet.</p>")
+    Html("<!doctype html><title>ZipThink</title><p>ZipThink is running without the web app.</p>")
         .into_response()
 }

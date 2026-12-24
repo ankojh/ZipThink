@@ -3,6 +3,9 @@ target/
 node_modules/
 dist/
 coverage/
+test-results/
+playwright-report/
+blob-report/
 *.tsbuildinfo
 
 # Credentials and local configuration

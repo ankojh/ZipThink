@@ -1,0 +1,47 @@
+:root {
+  color-scheme: light dark;
+  --line: #8886;
+  --accent: light-dark(#0b57d0, #8ab4f8);
+  --bad: light-dark(#a50e0e, #f2b8b5);
+  --soft: #8881;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.brand { font-weight: 700; }
+nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-right: auto; }
+nav a[aria-current="page"] { font-weight: 700; text-decoration-thickness: 3px; }
+a { color: var(--accent); }
+main, .banner, main ~ *, header ~ .notice { max-width: 48rem; }
+main, .banner, header ~ .notice { margin: 1rem auto; padding-inline: 1rem; }
+.banner { padding-block: 0.5rem; background: var(--soft); border-left: 4px solid var(--accent); }
+h1 { font-size: 1.5rem; }
+h2 { font-size: 1.15rem; margin-top: 2rem; }
+h1[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+p, li, code { overflow-wrap: anywhere; }
+pre { overflow-x: auto; padding: 0.75rem; background: var(--soft); border-radius: 4px; }
+pre code { overflow-wrap: normal; }
+.plain { padding-left: 1.2rem; }
+input, select, button { font: inherit; padding: 0.4rem 0.6rem; max-width: 100%; }
+button { cursor: pointer; }
+form { display: flex; flex-direction: column; gap: 0.5rem; align-items: start; }
+form input { width: min(100%, 24rem); }
+.project { display: flex; gap: 0.5rem; align-items: center; }
+fieldset { margin: 2rem 0 0; padding: 0.5rem 1rem; border: 1px solid var(--line); min-width: 0; }
+legend { font-weight: 700; }
+.connection { padding-block: 0.5rem; border-bottom: 1px solid var(--line); }
+.connection label { display: flex; gap: 0.5rem; align-items: center; font-weight: 700; }
+.detail p { margin: 0.25rem 0 0 1.7rem; }
+.hint { font-size: 0.9rem; }
+.notice { padding: 0.5rem 1rem; border-left: 4px solid var(--line); }
+.error { border-color: var(--bad); }
+[aria-invalid="true"] { border: 2px solid var(--bad); }

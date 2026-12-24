@@ -46,11 +46,22 @@ fn matches(stored: &Digest32, secret: &str) -> bool {
     stored.ct_eq(&digest(secret)).into()
 }
 
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// `bytes` random bytes from the operating system, in hex.
 fn random_hex<const BYTES: usize>() -> Option<String> {
     let mut bytes = [0u8; BYTES];
     getrandom::fill(&mut bytes).ok()?;
-    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    Some(hex(&bytes))
+}
+
+/// The CSRF token of the session that `token` opens. It is derived, so that the
+/// holder of the cookie can read it again after a page reload while no token is
+/// kept here. One way: it does not reveal the cookie.
+fn csrf_token(token: &str) -> String {
+    hex(&digest(&format!("zipthink-csrf-v1:{token}")))
 }
 
 /// A one-time sign-in code. Show [`Self::expose`] on the private terminal only.
@@ -206,7 +217,7 @@ impl Authenticator {
     /// opens at most one session.
     fn exchange(&self, code: &str) -> Result<NewSession, ExchangeError> {
         let token = random_hex::<32>().ok_or(ExchangeError::Internal)?;
-        let csrf = random_hex::<32>().ok_or(ExchangeError::Internal)?;
+        let csrf = csrf_token(&token);
         let mut secrets = self.secrets();
         let now = self.now().ok_or(ExchangeError::Internal)?;
         let live = secrets.code.as_mut().ok_or(ExchangeError::Refused)?;
@@ -237,14 +248,15 @@ impl Authenticator {
         Ok(NewSession { token, csrf })
     }
 
-    /// The live session for a cookie token, with its CSRF hash.
-    fn session(&self, token: &str) -> Option<(u64, Digest32)> {
+    /// The live session for a cookie token: its number, its CSRF hash and the
+    /// time it has left.
+    fn session(&self, token: &str) -> Option<(u64, Digest32, Duration)> {
         let now = self.now()?;
         let hash = digest(token);
         let secrets = self.secrets();
         let mut live = secrets.sessions.iter().filter(|s| now < s.expires);
         live.find(|s| bool::from(s.token.ct_eq(&hash)))
-            .map(|s| (s.number, s.csrf))
+            .map(|s| (s.number, s.csrf, s.expires - now))
     }
 
     fn revoke(&self, number: u64) {
@@ -306,7 +318,7 @@ pub(crate) async fn require_browser(
 ) -> Response {
     let headers = request.headers();
     let session = cookies(headers, &site.cookie).find_map(|token| site.auth.session(token));
-    let Some((number, csrf)) = session else {
+    let Some((number, csrf, _)) = session else {
         return LocalError::new(ErrorCode::Unauthenticated, &trace).into_response();
     };
     if !matches!(
@@ -392,12 +404,41 @@ pub(crate) async fn sign_in(
     let body = Json(serde_json::json!({
         "project_id": site.auth.project,
         "csrf_token": session.csrf,
+        "expires_in_seconds": SESSION_TTL.as_secs(),
     }));
     let headers = [
         (header::SET_COOKIE, set),
         (header::CACHE_CONTROL, "no-store".into()),
     ];
     Ok((headers, body).into_response())
+}
+
+/// `GET /zipthink/v1/session`, behind [`require_browser`]: what a reloaded page
+/// needs, for the holder of the session cookie only. A browser that says the
+/// request comes from anywhere but this origin is refused, another port of the
+/// same host included.
+pub(crate) async fn read_session(
+    State(site): State<Arc<Site>>,
+    Extension(trace): Extension<TraceId>,
+    headers: HeaderMap,
+) -> Result<Response, LocalError> {
+    let mut fetch_sites = headers.get_all("sec-fetch-site").iter();
+    if fetch_sites.any(|from| from.as_bytes() != b"same-origin") {
+        let error = LocalError::new(ErrorCode::Denied, &trace);
+        return Err(error.with_field("sec-fetch-site", "not_allowed"));
+    }
+    let (token, left) = cookies(&headers, &site.cookie)
+        .find_map(|token| {
+            let (_, _, left) = site.auth.session(token)?;
+            Some((token, left))
+        })
+        .ok_or_else(|| LocalError::new(ErrorCode::Unauthenticated, &trace))?;
+    let body = Json(serde_json::json!({
+        "project_id": site.auth.project,
+        "csrf_token": csrf_token(token),
+        "expires_in_seconds": left.as_secs(),
+    }));
+    Ok(([(header::CACHE_CONTROL, "no-store")], body).into_response())
 }
 
 /// `DELETE /zipthink/v1/session`, behind [`require_browser`].

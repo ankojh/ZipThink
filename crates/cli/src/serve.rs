@@ -6,7 +6,7 @@ use std::{
     fs::{File, OpenOptions},
     io::{BufRead, BufReader, Write},
     net::SocketAddr,
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
 };
@@ -15,9 +15,14 @@ use tokio::signal::unix::{SignalKind, signal};
 use zipthink_core::{Clock, InstallationConfig, builtin_registry};
 use zipthink_server::{
     Access, Authenticator, Gateway, MESSAGES_BODY_LIMIT, MESSAGES_PATH, Shutdown, SystemClock,
+    asset_routes, connection_routes,
 };
 
 use crate::native::{self, Native};
+
+/// Where `npm run build` puts the web app in the checkout this binary was built
+/// from. `--web` names another directory. Never the working directory.
+const WEB_BUILD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/web/dist");
 
 /// Arguments and values are never echoed: they can contain a secret.
 fn refuse(message: &str) -> ExitCode {
@@ -48,6 +53,7 @@ pub fn run(
     path: &Path,
     mode: Option<&OsStr>,
     listen: Option<&OsStr>,
+    web: Option<PathBuf>,
     env: &dyn Fn(&str) -> Option<OsString>,
 ) -> ExitCode {
     if mode.is_some_and(|mode| mode != "observe") {
@@ -90,6 +96,8 @@ pub fn run(
         .readiness(&registry, env)
         .iter()
         .any(|c| c.alias == config.selected.as_str() && c.usable());
+    let connections = connection_routes(&config, &registry, env, auth.accepts_native_clients());
+    let web = web.unwrap_or_else(|| WEB_BUILD.into());
 
     let Ok(runtime) = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -101,7 +109,7 @@ pub fn run(
     runtime.block_on(async {
         let clock: Arc<dyn Clock> = clock;
         match native::open(path, &config, registry, env, clock).await {
-            Ok(native) => serve(address, Arc::new(auth), ready, native).await,
+            Ok(native) => serve(address, Arc::new(auth), ready, native, connections, &web).await,
             Err(message) => refuse(&message),
         }
     })
@@ -112,6 +120,8 @@ async fn serve(
     auth: Arc<Authenticator>,
     ready: bool,
     native: Native,
+    connections: axum::Router,
+    web: &Path,
 ) -> ExitCode {
     // Registered before listening, so that no signal is missed.
     let (Ok(mut interrupt), Ok(mut terminate)) = (
@@ -130,6 +140,11 @@ async fn serve(
     };
     let origin = format!("http://{}", listener.addr());
     println!("zipthink serving {origin} (mode observe)");
+    if web.join("index.html").is_file() {
+        println!("web app: {origin}/setup");
+    } else {
+        println!("web app not built: run npm --prefix apps/web run build, then restart");
+    }
     if !auth.accepts_native_clients() {
         println!(
             "native API routes are closed: set the variable named by server.api_key_env to open them"
@@ -155,6 +170,8 @@ async fn serve(
         .access_log(log)
         .native_routes(native.native_routes())
         .control_routes(control)
+        .control_routes(connections)
+        .web_app(asset_routes(web))
         .route_body_limit(MESSAGES_PATH, MESSAGES_BODY_LIMIT)
         .serve(listener, shutdown)
         .await;

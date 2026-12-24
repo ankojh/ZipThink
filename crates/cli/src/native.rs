@@ -9,8 +9,9 @@ use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
     Clock, InstallationConfig, Limit, LimitScope, RunStore,
     capability::Registry,
-    config::{Connection, MOCK_PROVIDER},
+    config::{Connection, Endpoint, MOCK_PROVIDER},
 };
+use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, environment_lookup};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
@@ -24,6 +25,11 @@ const CLEANUP_INTERVAL: Duration = Duration::from_secs(60);
 /// The newest reviewed sheets. A landed sheet is never edited.
 const ANTHROPIC_PRICES: &str = include_str!("../../../config/prices/anthropic-2026-12-24.json");
 const SYNTHETIC_PRICES: &str = include_str!("../../../config/prices/synthetic.json");
+/// What the built-in mock answers to every message, without streaming.
+const MOCK_SCENARIO: &str = r#"{"version":1,"name":"built-in-mock","repeat":true,"steps":[{
+    "id":"reply","method":"POST","path":"/v1/messages","response":{
+    "headers":{"content-type":"application/json"},
+    "chunks":[{"text":"{\"id\":\"msg_mock\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"mock-small\",\"content\":[{\"type\":\"text\",\"text\":\"This is the built-in ZipThink mock. No model was called.\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":10,\"output_tokens\":12}}"}]}}]}"#;
 
 pub struct Native {
     messages: Arc<Messages>,
@@ -31,6 +37,8 @@ pub struct Native {
     store: Option<Arc<SqliteStore>>,
     cleanup: Option<JoinHandle<()>>,
     clock: Arc<dyn Clock>,
+    /// The mock provider of a selected mock connection that names no address.
+    mock: Option<MockServer>,
 }
 
 /// Opens the stores in the configured mode and applies the configured project
@@ -75,14 +83,23 @@ pub async fn open(
         }
     };
 
-    let (price_connection, sheet) = prices(connection);
+    // Such a mock runs in this process, on a loopback port of its own.
+    let mut connection = connection.clone();
+    let mock = if connection.provider.as_str() == MOCK_PROVIDER && connection.base_url.is_none() {
+        let server = built_in_mock(clock.clone()).await?;
+        connection.base_url = Endpoint::parse(&format!("http://{}", server.addr()));
+        Some(server)
+    } else {
+        None
+    };
+    let (price_connection, sheet) = prices(&connection);
     let prices = RateSheet::parse(sheet).map_err(|_| "a built-in price sheet is invalid")?;
     let messages = Messages::new(MessagesParts {
         coordinator: Coordinator::new(clock.clone(), ledger),
         store: runs,
         capture: content.clone().filter(|_| capturing),
         // A connection without an origin refuses each request, not the start.
-        transport: Transport::new(connection, environment_lookup()).ok(),
+        transport: Transport::new(&connection, environment_lookup()).ok(),
         provider: connection.provider.as_str().into(),
         prices,
         price_connection: price_connection.into(),
@@ -102,7 +119,17 @@ pub async fn open(
         store,
         cleanup,
         clock,
+        mock,
     })
+}
+
+async fn built_in_mock(clock: Arc<dyn Clock>) -> Result<MockServer, String> {
+    let failed = || "cannot start the built-in mock".to_string();
+    let scenario = Scenario::from_json(MOCK_SCENARIO.as_bytes()).map_err(|_| failed())?;
+    let script = Script::new(scenario).map_err(|_| failed())?;
+    MockServer::bind(script, clock, ([127, 0, 0, 1], 0).into())
+        .await
+        .map_err(|_| failed())
 }
 
 /// The billing route and price rows of a connection. Another provider has none.
@@ -161,8 +188,10 @@ impl Native {
             store,
             cleanup,
             clock: _,
+            mock,
         } = self;
         messages.drain().await;
+        drop(mock);
         if let Some(cleanup) = cleanup {
             cleanup.abort();
             let _ = cleanup.await;

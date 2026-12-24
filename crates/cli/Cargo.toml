@@ -13,6 +13,7 @@ path = "src/main.rs"
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
 zipthink-accounting = { path = "../accounting" }
 zipthink-core = { path = "../core" }
+zipthink-fixtures = { path = "../fixtures" }
 zipthink-providers = { path = "../providers" }
 zipthink-runtime = { path = "../runtime" }
 zipthink-server = { path = "../server" }
@@ -24,6 +25,5 @@ tokio = { version = "=1.55.0", features = ["rt-multi-thread", "signal"] }
 
 [dev-dependencies]
 tempfile = "=3.27.0"
-zipthink-fixtures = { path = "../fixtures" }
 zipthink-test-support = { path = "../test-support" }
 tokio = { version = "=1.55.0", features = ["macros"] }
