@@ -15,6 +15,7 @@ mod listener;
 mod messages;
 mod privacy;
 mod relay;
+mod reviews;
 mod router;
 mod traces;
 
@@ -32,5 +33,6 @@ pub use messages::{
     SESSION_HEADER, TASK_HEADER, messages_routes,
 };
 pub use privacy::content_routes;
+pub use reviews::reviews_routes;
 pub use router::{Access, Gateway, MAX_REQUEST_BYTES, TRACE_HEADER};
 pub use traces::{MAX_PAGE_LIMIT, trace_routes};

@@ -21,9 +21,10 @@ use crate::{
     variants::{BREVITY_VERSION, CacheSeen, Controls, Effort, Group, Trial, TrialSpec},
 };
 
-const SCHEMA: [&str; 2] = [
+const SCHEMA: [&str; 3] = [
     include_str!("../../../../migrations/0006_jobs.sql"),
     include_str!("../../../../migrations/0007_job_trials.sql"),
+    include_str!("../../../../migrations/0008_scores.sql"),
 ];
 
 type Write<'c, T> = BoxFuture<'c, Result<T, StoreError>>;
@@ -129,7 +130,7 @@ impl JobQueue {
     }
 
     /// One transaction that runs to its end even if the caller goes away.
-    async fn write<T, F>(&self, work: F) -> Result<T, StoreError>
+    pub(super) async fn write<T, F>(&self, work: F) -> Result<T, StoreError>
     where
         F: for<'c> FnOnce(&'c mut SqliteConnection) -> Write<'c, T> + Send + 'static,
         T: Send + 'static,
@@ -146,7 +147,7 @@ impl JobQueue {
     }
 
     /// Reads of one moment.
-    async fn read<T, F>(&self, work: F) -> Result<T, StoreError>
+    pub(super) async fn read<T, F>(&self, work: F) -> Result<T, StoreError>
     where
         F: for<'c> FnOnce(&'c mut SqliteConnection) -> Write<'c, T> + Send + 'static,
         T: Send + 'static,
@@ -923,13 +924,13 @@ async fn events(
     Ok((events, ended && seen >= last))
 }
 
-fn get<'r, T>(row: &'r SqliteRow, name: &str) -> Result<T, StoreError>
+pub(super) fn get<'r, T>(row: &'r SqliteRow, name: &str) -> Result<T, StoreError>
 where
     T: sqlx::Decode<'r, sqlx::Sqlite> + sqlx::Type<sqlx::Sqlite>,
 {
     row.try_get(name).map_err(store_error)
 }
 
-fn small(row: &SqliteRow, name: &str) -> Result<u32, StoreError> {
+pub(super) fn small(row: &SqliteRow, name: &str) -> Result<u32, StoreError> {
     u32::try_from(get::<i64>(row, name)?).map_err(|_| StoreError::Unavailable)
 }

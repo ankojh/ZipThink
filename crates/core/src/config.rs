@@ -22,7 +22,7 @@ use crate::{
     error::FieldError,
     id::ProjectId,
     policy::{
-        Alias, EffectivePolicy, PartialPolicy, Usd, compile_policy,
+        Alias, EffectivePolicy, Fraction, PartialPolicy, Usd, compile_policy,
         document::{self, Node, Step},
         known_path as policy_path,
     },
@@ -216,6 +216,17 @@ pub struct ApprovedSuite {
     pub digest: String,
 }
 
+/// The optional judge of comparison answers. Off unless all three are set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JudgeConfig {
+    /// One of the selected connection's.
+    pub model: Alias,
+    /// The agreement with reviewers below which its labels are never applied.
+    pub min_agreement: Fraction,
+    /// The most one job may spend on it, inside the job's cap.
+    pub budget: Usd,
+}
+
 /// A validated settings file.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -238,6 +249,7 @@ pub struct InstallationConfig {
     pub approved_suites: Vec<ApprovedSuite>,
     /// The model comparison jobs ask for. One of the selected connection's.
     pub main_model: Option<Alias>,
+    pub judge: Option<JudgeConfig>,
     /// The only model a model-change comparison may ask for instead. Never
     /// chosen by default.
     pub cheap_model: Option<Alias>,
@@ -354,6 +366,10 @@ fn known_path(path: &[Step]) -> String {
         "evaluation",
         "evaluation.main_model",
         "evaluation.cheap_model",
+        "evaluation.judge",
+        "evaluation.judge.model",
+        "evaluation.judge.min_agreement",
+        "evaluation.judge.budget_usd",
         "evaluation.suites",
         "evaluation.suites.path",
         "evaluation.suites.digest",
@@ -532,8 +548,9 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
 
     let mut approved_suites = Vec::new();
     let (mut main_model, mut cheap_model) = (None, None);
+    let mut judge = None;
     if let Some(node) = top.get("evaluation") {
-        let keys = ["suites", "main_model", "cheap_model"];
+        let keys = ["suites", "main_model", "cheap_model", "judge"];
         let evaluation = Section::new("evaluation", node, &keys)?;
         // Only a model the selected connection lists is authorized.
         let model = |key: &str| {
@@ -548,6 +565,24 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
             Ok(Some(model))
         };
         (main_model, cheap_model) = (model("main_model")?, model("cheap_model")?);
+        if let Some(node) = evaluation.get("judge") {
+            let keys = ["model", "min_agreement", "budget_usd"];
+            let section = Section::new("evaluation.judge", node, &keys)?;
+            let name = section.alias("model")?;
+            let mut of_selected = connections.iter().filter(|c| c.alias == selected);
+            if !of_selected.any(|c| c.models.contains(&name)) {
+                return Err(error(section.field("model"), "not_a_connection_model"));
+            }
+            let min_agreement = Fraction::parse(section.text("min_agreement")?)
+                .ok_or_else(|| error(section.field("min_agreement"), "invalid_fraction"))?;
+            let budget = Usd::parse(section.text("budget_usd")?)
+                .ok_or_else(|| error(section.field("budget_usd"), "invalid_amount"))?;
+            judge = Some(JudgeConfig {
+                model: name,
+                min_agreement,
+                budget,
+            });
+        }
         let items = list(evaluation.need("suites")?, "evaluation.suites", MAX_SUITES)?;
         for (index, node) in items.iter().enumerate() {
             let path = format!("evaluation.suites[{index}]");
@@ -579,6 +614,7 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
         approved_suites,
         main_model,
         cheap_model,
+        judge,
         policy,
         effective,
     })

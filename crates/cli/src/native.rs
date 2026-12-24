@@ -12,7 +12,8 @@ use zipthink_core::{
     config::{Connection, Endpoint, MOCK_PROVIDER},
 };
 use zipthink_eval::{
-    jobs::{JobQueue, Jobs, JobsParts, PaidDeps, SuiteSource, Variants},
+    jobs::{Capture, JobQueue, Jobs, JobsParts, PaidDeps, SuiteSource, Variants},
+    score::JudgeSettings,
     variants::Models,
 };
 use zipthink_fixtures::{MockServer, Scenario, Script};
@@ -20,7 +21,7 @@ use zipthink_providers::{Transport, environment_lookup};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
     MAX_CONCURRENT_CALLS, Messages, MessagesParts, allowance_routes, compare_routes,
-    content_routes, messages_routes, trace_routes,
+    content_routes, messages_routes, reviews_routes, trace_routes,
 };
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 
@@ -180,7 +181,22 @@ pub async fn installation(
         paid,
         clock: clock.clone(),
     });
-    let jobs = Arc::new(jobs.with_models(models));
+    let mut jobs = jobs.with_models(models);
+    if let (true, Some(content)) = (capturing, &content) {
+        jobs = jobs.with_capture(Capture {
+            content: content.clone(),
+            runs: runs.clone(),
+            policy: Arc::new(policy.clone()),
+        });
+    }
+    if let Some(judge) = &config.judge {
+        jobs = jobs.with_judge(JudgeSettings {
+            model: judge.model.as_str().to_owned(),
+            threshold: judge.min_agreement,
+            budget: judge.budget,
+        });
+    }
+    let jobs = Arc::new(jobs);
     Ok(Installation {
         jobs,
         runs,
@@ -305,6 +321,8 @@ impl Native {
         let allowances = allowance_routes(config, self.store.clone(), self.clock.clone())?;
         let traces = trace_routes(self.store.clone(), self.clock.clone())?;
         let compare = compare_routes(self.jobs.clone());
+        let reviews = reviews_routes(self.jobs.clone());
+        let compare = compare.merge(reviews);
         Some(content.merge(traces).merge(allowances).merge(compare))
     }
 

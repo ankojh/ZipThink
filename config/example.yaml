@@ -47,6 +47,10 @@ connections:
 #   cheap_model: mock-small-2026-01-01
 #   suites:
 #     - {path: suites/core, digest: "sha256:..."}
+#   # Optional, off by default: a judge of answers in paid jobs. Setting it spends
+#   # up to budget_usd per job at once, though its labels count only after they
+#   # agree with reviewers at min_agreement.
+#   judge: {model: mock-small, min_agreement: "0.9", budget_usd: "0.50"}
 # The installation policy. Only this layer can grant permissions.
 policy:
   version: 1

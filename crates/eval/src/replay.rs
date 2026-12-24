@@ -323,6 +323,8 @@ pub struct ReplayContext {
     sends: u64,
     /// The request a job's runner prepared for this trial.
     request: Option<NativeEnvelope>,
+    /// The last response, for the job to score. Never part of the report.
+    answer: Option<NativeEnvelope>,
     output: TempDir,
 }
 
@@ -366,6 +368,7 @@ impl ReplayContext {
             events,
             sends: 0,
             request: None,
+            answer: None,
             output: output_dir().map_err(|_| deny(DenyReason::OutputDirectory))?,
         })
     }
@@ -391,6 +394,10 @@ impl ReplayContext {
     /// The offline trial's script, for a runner that serves it over loopback.
     pub fn script(&self) -> Option<&Arc<Script>> {
         self.offline.as_ref().map(|offline| &offline.script)
+    }
+
+    pub(crate) fn take_answer(&mut self) -> Option<NativeEnvelope> {
+        self.answer.take()
     }
 
     /// Sends one model request to the scripted provider.
@@ -419,6 +426,7 @@ impl ReplayContext {
         match offline.provider.send(request.clone()).await {
             Ok(response) => {
                 emit(EventKind::Delivered, Some(DeliveryState::Completed));
+                self.answer = Some(response.clone());
                 Ok(response)
             }
             Err(error) => {

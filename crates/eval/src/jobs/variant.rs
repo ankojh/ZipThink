@@ -149,6 +149,10 @@ pub struct PaidCell<'a> {
     pub(super) budget: RunBudget,
     pub(super) request: NativeEnvelope,
     pub(super) seen: Seen,
+    /// The last answering message, for the job to score.
+    pub(super) answer: Option<Vec<u8>>,
+    /// Compressor and renderer calls.
+    pub(super) helpers: i64,
 }
 
 /// What a response reported.
@@ -216,6 +220,9 @@ impl PaidCell<'_> {
         };
         attempt.finish(evidence).await?;
         if (200..=299).contains(&status) && answer.is_message {
+            if !matches!(kind, Kind::Compressor | Kind::Renderer) {
+                self.answer = Some(body);
+            }
             Ok(())
         } else {
             Err(variant_error(ErrorCode::UpstreamRejected))
@@ -274,7 +281,11 @@ impl PaidCell<'_> {
             // bound them.
             admit: None,
         };
-        self.deps.coordinator.dispatch(&self.budget, call).await
+        let attempt = self.deps.coordinator.dispatch(&self.budget, call).await?;
+        if matches!(kind, Kind::Compressor | Kind::Renderer) {
+            self.helpers += 1;
+        }
+        Ok(attempt)
     }
 
     /// The dearest price of what the body itself asks for.

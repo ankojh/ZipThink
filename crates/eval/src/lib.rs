@@ -6,6 +6,7 @@ pub mod cases;
 pub mod jobs;
 pub mod replay;
 pub mod schedule;
+pub mod score;
 pub mod variants;
 
 pub use cases::{Case, CaseV1, ManifestV1, ProviderInput, Split, Suite, SuiteError, freeze};

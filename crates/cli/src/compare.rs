@@ -387,6 +387,12 @@ fn report(status: &JobStatus, trials: &[Trial], label: &str) -> bool {
             "cost ({label}): {} USD settled, {} held, {} unresolved",
             status.cost.settled, status.cost.held, status.cost.unresolved
         );
+        if status.judge != Default::default() {
+            println!(
+                "of which judge: {} USD settled, {} held, {} unresolved",
+                status.judge.settled, status.judge.held, status.judge.unresolved
+            );
+        }
     }
     completed == job.cells.len()
 }

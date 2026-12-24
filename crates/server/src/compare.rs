@@ -187,7 +187,7 @@ fn view(status: &JobStatus) -> Value {
             .map(|u| u.to_string())
             .ok()
     };
-    json!({
+    let mut body = json!({
         "job_id": job.job_id,
         "state": job.state,
         "mode": job.mode,
@@ -214,7 +214,16 @@ fn view(status: &JobStatus) -> Value {
             "cancelled": count(CellState::Cancelled),
         },
         "cells": cells,
-    })
+    });
+    // Part of the cost above, shown apart from what the policies spent.
+    if status.judge != Default::default() {
+        body["judge_cost"] = json!({
+            "settled_usd": status.judge.settled.to_string(),
+            "held_usd": status.judge.held.to_string(),
+            "unresolved_usd": status.judge.unresolved.to_string(),
+        });
+    }
+    body
 }
 
 async fn status(

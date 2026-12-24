@@ -1,0 +1,23 @@
+{
+  "version": "1",
+  "trial": { "job_id": "job_example", "ordinal": 0 },
+  "stage": "final_output",
+  "success": false,
+  "checks": [
+    {
+      "id": "cite.cause",
+      "class": "citation_error",
+      "severity": "critical",
+      "result": "pass",
+      "evidence_ref": "log:81-83"
+    },
+    {
+      "id": "action.rerun_tests",
+      "class": "action_error",
+      "severity": "critical",
+      "result": "fail",
+      "evidence_ref": "action:rerun_tests"
+    }
+  ],
+  "source": { "kind": "deterministic", "version": "checks.1", "rubric": "rubric-1" }
+}

@@ -322,6 +322,11 @@ impl Fraction {
         (u64::from(value) <= ONE).then_some(Self(value))
     }
 
+    /// A decimal string from 0 to 1.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::read(&Node::Text(text.into())).ok()
+    }
+
     pub fn billionths(self) -> u32 {
         self.0
     }

@@ -7,6 +7,7 @@
 //! ledger limit, checked in the same write as each reservation.
 
 mod queue;
+mod review;
 mod variant;
 
 use std::{
@@ -30,16 +31,22 @@ use zipthink_providers::Transport;
 use zipthink_runtime::{Coordinator, RunSpec};
 
 pub use queue::{Claim, JobQueue};
+pub use review::{
+    Capture, Labels, ReviewError, ReviewItem, ReviewList, ReviewRole, ReviewSubmission, Reviewed,
+    RubricCheck, TrialScore,
+};
 pub(crate) use variant::variant_error;
 pub use variant::{PaidCell, Variant, Variants};
 
 use queue::{CellEnd, Inserted, NewJob};
+use review::{Judging, SeenAnswers};
 use variant::Seen;
 
 use crate::{
     cases::{Case, Suite},
     replay::{ReplayContext, ReplayMode, admit},
     schedule::schedule,
+    score::{Answer, JudgeSettings},
     variants::{
         Controls, Effort, Group, MAX_OUTPUT_TOKENS, Models, NO_MODEL, Trial, TrialSpec,
         differences, original_request, tool_names,
@@ -205,7 +212,10 @@ pub struct Cost {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobStatus {
     pub job: JobRecord,
+    /// The whole job's bill, the judge's part included.
     pub cost: Cost,
+    /// The judge's part of `cost`; the rest is what the policies spent.
+    pub judge: Cost,
     pub durable: bool,
 }
 
@@ -287,6 +297,12 @@ pub struct Jobs {
     active: Mutex<HashMap<(JobId, u32), CancellationToken>>,
     stop: CancellationToken,
     workers: Mutex<Vec<JoinHandle<()>>>,
+    /// Without it no answer is stored.
+    capture: Option<Capture>,
+    judge: Option<JudgeSettings>,
+    judge_lock: tokio::sync::Mutex<()>,
+    /// For agreement with `direct`; held in memory only.
+    answers: Mutex<SeenAnswers>,
 }
 
 /// Offline trials export nothing.
@@ -320,6 +336,10 @@ impl Jobs {
             active: Mutex::default(),
             stop: CancellationToken::new(),
             workers: Mutex::default(),
+            capture: None,
+            judge: None,
+            judge_lock: tokio::sync::Mutex::default(),
+            answers: Mutex::default(),
         }
     }
 
@@ -604,7 +624,9 @@ impl Jobs {
             // Without the ledger the totals are unknown, not zero.
             (None, JobMode::Paid) => return Err(JobError::Store),
         };
+        let judge = self.judge_cost(project, &record.job_id).await?;
         Ok(JobStatus {
+            judge,
             job: record,
             cost,
             durable: self.parts.queue.is_durable(),
@@ -758,9 +780,9 @@ impl Jobs {
         let id = (claim.job.clone(), claim.ordinal);
         lock(&self.active).insert(id.clone(), token.clone());
         let _active = Active(self, id);
-        let end = match self.trial(&claim, &token).await {
-            Ok(end) => end,
-            Err(reason) => CellEnd::Failed(reason),
+        let (end, judging) = match self.trial(&claim, &token).await {
+            Ok(done) => done,
+            Err(reason) => (CellEnd::Failed(reason), None),
         };
         // A stopping process gives back what it never sent.
         if self.is_halted()
@@ -774,8 +796,16 @@ impl Jobs {
             self.changed();
             return Ok(());
         }
-        self.parts.queue.finish(claim, end).await?;
+        self.parts.queue.finish(claim.clone(), end).await?;
         self.changed();
+        // After the cell is recorded, so a slow judge loses no lease.
+        if let Some(judging) = judging
+            && let Some(suite) = self.suite(&claim.suite_digest).await
+            && let Some(case) = suite.case(&claim.case_id)
+        {
+            self.judge(&claim, case, judging, &token).await;
+            self.changed();
+        }
         Ok(())
     }
 
@@ -783,7 +813,7 @@ impl Jobs {
         &self,
         claim: &Claim,
         token: &CancellationToken,
-    ) -> Result<CellEnd, &'static str> {
+    ) -> Result<(CellEnd, Option<Judging>), &'static str> {
         let suite = self.suite(&claim.suite_digest).await;
         let suite = suite.ok_or("suite_unavailable")?;
         let case = suite.case(&claim.case_id).ok_or("case_unavailable")?;
@@ -799,13 +829,16 @@ impl Jobs {
             variant_id: claim.variant_id.clone(),
         };
         let request = self.prepare(claim, variant.as_ref(), case).await?;
+        let rubric = suite.rubric_version();
         match claim.mode {
             JobMode::Offline => {
-                self.offline_trial(claim, variant.as_ref(), case, &trial, request)
+                let variant = variant.as_ref();
+                self.offline_trial(claim, variant, (case, rubric), &trial, request)
                     .await
             }
             JobMode::Paid => {
-                self.paid_trial(claim, variant.as_ref(), case, &trial, request, token)
+                let variant = variant.as_ref();
+                self.paid_trial(claim, variant, (case, rubric), &trial, request, token)
                     .await
             }
         }
@@ -874,10 +907,10 @@ impl Jobs {
         &self,
         claim: &Claim,
         variant: &dyn Variant,
-        case: &Case,
+        (case, rubric): (&Case, &str),
         trial: &TrialKey,
         request: NativeEnvelope,
-    ) -> Result<CellEnd, &'static str> {
+    ) -> Result<(CellEnd, Option<Judging>), &'static str> {
         let script = variant.script(case).ok_or("variant_unavailable")?;
         let mut replay = ReplayContext::new(case, ReplayMode::Offline(script), Arc::new(NoEvents))
             .map_err(|_| "case_denied")?;
@@ -892,18 +925,28 @@ impl Jobs {
         self.changed();
         let run = variant.run_offline(trial, &mut replay).await;
         run.map_err(|error| reason(&error))?;
-        Ok(CellEnd::Completed)
+        let answer = replay.take_answer();
+        let answer = answer.and_then(|body| Answer::from_message(body.bytes()));
+        let judging = match answer {
+            // No offline runner makes a helper call.
+            Some(answer) => {
+                self.record_score(claim, case, rubric, answer, 0, None)
+                    .await
+            }
+            None => None,
+        };
+        Ok((CellEnd::Completed, judging))
     }
 
     async fn paid_trial(
         &self,
         claim: &Claim,
         variant: &dyn Variant,
-        case: &Case,
+        (case, rubric): (&Case, &str),
         trial: &TrialKey,
         request: NativeEnvelope,
         token: &CancellationToken,
-    ) -> Result<CellEnd, &'static str> {
+    ) -> Result<(CellEnd, Option<Judging>), &'static str> {
         let paid = self.parts.paid.as_ref().ok_or("paid_not_available")?;
         if claim.price_revision.as_deref() != Some(paid.prices.version()) {
             return Err("price_revision_changed");
@@ -912,7 +955,10 @@ impl Jobs {
             connection: paid.connection.clone(),
         };
         admit(case.spec(), &mode).map_err(|_| "case_denied")?;
-        let spec = self.admit_run(paid, claim).await.map_err(|e| reason(&e))?;
+        let label = format!("{}/{}", claim.job.as_str(), claim.ordinal);
+        let spec = self.admit_run(paid.runs.as_ref(), claim, &label).await;
+        let spec = spec.map_err(|e| reason(&e))?;
+        let run_id = spec.run.clone();
         let budget = paid
             .coordinator
             .budget(spec, paid.policy.clone(), token)
@@ -926,20 +972,36 @@ impl Jobs {
             budget: budget.clone(),
             request,
             seen: Seen::default(),
+            answer: None,
+            helpers: 0,
         };
         let run = variant.run_paid(trial, &mut cell).await;
+        let answer = cell.answer.take();
+        let judging = match answer.as_deref().and_then(Answer::from_message) {
+            Some(answer) => {
+                let run = Some(run_id);
+                self.record_score(claim, case, rubric, answer, cell.helpers, run)
+                    .await
+            }
+            None => None,
+        };
         let observed = self.parts.queue.observe(claim.clone(), cell.seen).await;
         // Whatever the variant reports, an unsettled send is unresolved.
         if !budget.unresolved().is_empty() {
-            return Ok(CellEnd::Unresolved("cost_unknown"));
+            return Ok((CellEnd::Unresolved("cost_unknown"), judging));
         }
         run.map_err(|error| reason(&error))?;
         observed.map_err(|_| "store_unavailable")?;
-        Ok(CellEnd::Completed)
+        Ok((CellEnd::Completed, judging))
     }
 
-    /// The run that a cell's attempts are reserved under.
-    async fn admit_run(&self, paid: &PaidDeps, claim: &Claim) -> Result<RunSpec, RunError> {
+    /// A run of the job's submitter, for a cell's attempts or captured answer.
+    async fn admit_run(
+        &self,
+        runs: &dyn RunStore,
+        claim: &Claim,
+        label: &str,
+    ) -> Result<RunSpec, RunError> {
         let trace = TraceId::generate().map_err(|_| {
             let trace = TraceId::new("trc_00000000000000000000000000000000");
             RunError::new(ErrorCode::Internal, trace.expect("a valid ID"))
@@ -953,10 +1015,8 @@ impl Jobs {
         let native = NativeEnvelope::opaque(Protocol::AnthropicMessages, &b"{}"[..]);
         let run = RunRequest::new(trace.clone(), scope, RunHeader::default(), native)?;
         let endpoint = EndpointId::new("v1.compare").map_err(|_| internal())?;
-        let cell = format!("{}/{}", claim.job.as_str(), claim.ordinal);
-        let fingerprint = Fingerprint::of(&[cell.as_bytes()]);
-        paid.runs
-            .admit(Admission::new(&run, endpoint, None, fingerprint))
+        let fingerprint = Fingerprint::of(&[label.as_bytes()]);
+        runs.admit(Admission::new(&run, endpoint, None, fingerprint))
             .await
             .map_err(|error| error.into_run_error(trace.clone()))?;
         Ok(RunSpec {
