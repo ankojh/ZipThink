@@ -32,5 +32,6 @@ attempt.finish(evidence).await?;
   evidence arrives.
 - A 429 that was retried has no usage, so its hold stays too.
 - A helper call that got a 429 is not retried: the original request is sent.
+- A recovery call is never retried, not even one that was not sent.
 
 On shutdown, call `Coordinator::drain` before closing the store.

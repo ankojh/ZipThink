@@ -14,6 +14,7 @@ pub mod brief;
 pub mod dedup;
 pub mod extract;
 pub mod protect;
+mod restore;
 pub mod sources;
 mod splice;
 pub mod verify;
@@ -32,6 +33,7 @@ pub use extract::{
     SelectionOptions, select,
 };
 pub use protect::{Protected, Reason, protect};
+pub use restore::{Restored, restore};
 pub use sources::{CallerStore, RunSources, RunSourcesGuard, map_block};
 pub use verify::{
     Action, BlockCheck, Changes, EditKind, Finding, ProposedEdit, RangeCheck, ValidationReport,

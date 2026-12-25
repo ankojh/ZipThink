@@ -37,6 +37,14 @@ impl SourceHandle {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Whether it has the form [`OsHandles`] writes. Says nothing of whether
+    /// any store knows it.
+    pub fn is_issued_form(&self) -> bool {
+        self.0.strip_prefix("src_").is_some_and(|hex| {
+            hex.len() == 64 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
+    }
 }
 
 impl fmt::Debug for SourceHandle {

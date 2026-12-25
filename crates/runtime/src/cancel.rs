@@ -36,6 +36,8 @@ pub(crate) struct State {
     /// result, so nothing may replace it.
     pub ambiguous: bool,
     pub unresolved: Vec<AttemptId>,
+    /// Attempts marked for sending that have not ended.
+    pub open: u32,
     /// The main call's cost, held before a helper spends.
     pub main_hold: Option<Guard>,
     pub gate: Option<DispatchGate>,
@@ -87,6 +89,7 @@ impl RunBudget {
             committed: false,
             ambiguous: false,
             unresolved: Vec::new(),
+            open: 0,
             main_hold: None,
             gate: None,
         };
@@ -130,6 +133,13 @@ impl RunBudget {
     /// Attempts of this run that ended without a settled cost.
     pub fn unresolved(&self) -> Vec<AttemptId> {
         self.0.state().unresolved.clone()
+    }
+
+    /// Whether the main call was sent, no sent attempt is still being read and
+    /// every one that ended has a known cost.
+    pub fn is_settled(&self) -> bool {
+        let state = self.0.state();
+        state.main_started && state.open == 0 && state.unresolved.is_empty()
     }
 
     pub fn is_committed(&self) -> bool {

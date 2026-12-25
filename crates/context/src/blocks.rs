@@ -13,7 +13,9 @@ use std::{
 };
 
 use serde_json::{Value, value::RawValue};
-use zipthink_core::{Field, NativeEnvelope, Role, RunError, RunId, TraceId, Trust, policy::Alias};
+use zipthink_core::{
+    Field, NativeEnvelope, Protocol, Role, RunError, RunId, TraceId, Trust, policy::Alias,
+};
 use zipthink_providers::anthropic::blocks::{self, BlockIndex, Kind, NativeText};
 
 use crate::protect::{Protected, Reason, protect};
@@ -525,6 +527,10 @@ impl Context {
 
     pub fn block(&self, id: &BlockId) -> Option<&Block> {
         self.blocks.iter().find(|b| &b.id == id)
+    }
+
+    pub fn protocol(&self) -> Protocol {
+        self.envelope().protocol()
     }
 
     pub(crate) fn envelope(&self) -> &NativeEnvelope {

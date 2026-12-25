@@ -114,9 +114,18 @@ impl Guard {
         self.phase = next;
     }
 
+    /// The attempt is no longer open in its run.
+    fn close(&mut self) -> Option<(Arc<Shared>, bool)> {
+        let run = self.run.take();
+        if let Some((run, _)) = &run {
+            run.state().open -= 1;
+        }
+        run
+    }
+
     /// Notes in the run that this attempt has no settled cost.
     fn record_unresolved(&mut self) {
-        if let Some((run, answers)) = self.run.take() {
+        if let Some((run, answers)) = self.close() {
             let mut state = run.state();
             state.unresolved.push(self.attempt.clone());
             // Without a response head, nobody knows what the provider did.
@@ -141,7 +150,7 @@ impl Guard {
     /// Releases an unsent hold. `not_sent` is this attempt's own send error. A
     /// failed write leaves the hold in place.
     fn release(&mut self, not_sent: Option<RunError>) -> Option<tokio::task::JoinHandle<()>> {
-        self.run = None;
+        self.close();
         self.phase = Phase::Finished;
         self.spawn(|ledger, project, attempt| async move {
             let released = ledger
@@ -286,7 +295,7 @@ impl Attempt {
             done(guard.abandon()).await;
             return Ok(None);
         };
-        let run = guard.run.take();
+        let run = guard.close();
         guard.advance(Phase::Finished);
         let task = guard.spawn(|ledger, project, attempt| async move {
             let settled = ledger
@@ -478,6 +487,7 @@ impl Coordinator {
         claim.confirm();
         // From here a dropped future keeps the hold: the mark may have landed.
         guard.advance(Phase::Sent);
+        shared.state().open += 1;
         guard.run = Some((shared.clone(), call.kind.answers()));
         if !call.kind.answers()
             && let Some(ledger) = self.durable(budget)
@@ -642,6 +652,10 @@ fn retry_delay(
     kind: Kind,
     outcome: &Result<Attempt, RunError>,
 ) -> Option<Duration> {
+    // A recovery round is one send: its extra slot does not buy a second.
+    if kind == Kind::Recovery {
+        return None;
+    }
     let delay = match outcome {
         // A helper that was sent is not sent again.
         Ok(attempt) if attempt.status() == 429 && kind.answers() => {

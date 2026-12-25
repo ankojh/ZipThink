@@ -8,6 +8,7 @@ pub mod actions;
 pub mod brief;
 pub mod capability;
 pub mod config;
+pub mod context_request;
 pub mod envelope;
 pub mod error;
 pub mod events;
@@ -22,6 +23,7 @@ pub mod sources;
 pub use actions::{ActionLog, ActionRef, ActionReport, ActionState, Reported, Trust};
 pub use brief::{BriefClause, BriefDraft, BriefSource, BriefV1};
 pub use config::{ApprovedSuite, InstallationConfig, JudgeConfig, builtin_registry};
+pub use context_request::{CONTEXT_REQUEST_FORMAT, ContextRef, ContextRequest, RecoveryReason};
 pub use envelope::{
     Block, BlockKind, BlockPath, EnvelopeMeta, Field, NativeEnvelope, ParsedView, Protocol, Role,
     Upstream,

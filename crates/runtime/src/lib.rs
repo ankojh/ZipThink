@@ -8,6 +8,8 @@
 
 mod attempt;
 mod cancel;
+mod recovery;
 
 pub use attempt::{Admit, Attempt, Call, Coordinator, Kind, Permit};
 pub use cancel::{RunBudget, RunSpec};
+pub use recovery::{Outcome, Queue, Recovery, RecoveryError, RecoveryLimits, SecondCall, Step};

@@ -1,0 +1,22 @@
+[
+  {"name": "omitted_error", "outcome": "recovered",
+   "request": {"reason": "missing_evidence", "needs_context": [
+     {"ref": "$log", "revision": 1, "start": 87, "end": 130}]}},
+  {"name": "repeated_list", "outcome": "clarification_required",
+   "request": {"reason": "missing_evidence", "needs_context": [
+     {"ref": "$log", "revision": 1, "start": 108, "end": 130},
+     {"ref": "$log", "revision": 1, "start": 87, "end": 108},
+     {"ref": "$log", "revision": 1, "start": 87, "end": 130}]}},
+  {"name": "budget_exhausted", "outcome": "exhausted",
+   "request": {"reason": "missing_constraint", "needs_context": [
+     {"ref": "$notes", "revision": 1}]}},
+  {"name": "foreign_source", "outcome": "clarification_required",
+   "request": {"reason": "missing_evidence", "needs_context": [
+     {"ref": "$foreign", "revision": 1}]}},
+  {"name": "expired_reference", "outcome": "clarification_required",
+   "request": {"reason": "exact_text", "needs_context": [
+     {"ref": "$log", "revision": 1, "start": 87, "end": 130}]}},
+  {"name": "never_supplied", "outcome": "clarification_required",
+   "request": {"reason": "missing_evidence", "needs_context": [
+     {"ref": "src_0000000000000000000000000000000000000000000000000000000000000000", "revision": 1}]}}
+]
