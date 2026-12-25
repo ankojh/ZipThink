@@ -77,6 +77,8 @@ pub struct SecondCall {
     pub revision: u32,
     /// The serialized size of the body that was sent.
     pub bytes: u64,
+    /// The request that was sent, for a later repair. Never log its body.
+    pub request: NativeEnvelope,
     pub attempt: Attempt,
 }
 
@@ -228,6 +230,7 @@ impl<'a> Recovery<'a> {
                 Ok(Outcome::Recovered(Box::new(SecondCall {
                     revision: self.revision,
                     bytes: native.bytes().len() as u64,
+                    request: native,
                     attempt,
                 })))
             }

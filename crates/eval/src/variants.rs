@@ -7,6 +7,7 @@
 
 pub mod brief;
 pub mod cleanup;
+pub mod combined;
 pub mod compact;
 pub mod expand;
 pub mod extract;
@@ -537,4 +538,6 @@ pub(crate) fn register(variants: &mut Variants) {
     variants.register(Arc::new(brief::Brief(Profile::Keywords)));
     variants.register(Arc::new(input::Local));
     variants.register(Arc::new(input::Assisted));
+    variants.register(Arc::new(combined::Combined));
+    variants.register(Arc::new(combined::Adaptive));
 }

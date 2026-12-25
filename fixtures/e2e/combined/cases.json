@@ -1,0 +1,73 @@
+{
+  "replies": {
+    "brief": {
+      "text": "{\"evidence\": [{\"text\": \"The team reviewed a telemetry build log.\", \"refs\": [\"s1\"]}]}"
+    },
+    "record": {
+      "text": "{\"version\": \"1\", \"task\": \"explain_ci_failure\", \"status\": \"diagnosed\", \"findings\": [{\"claim\": \"The test process stopped because the service address was blank.\", \"evidence\": [\"src1:1\"]}], \"exceptions\": [], \"recommendations\": [\"Set the service address in the pipeline definition and run the tests again.\"], \"actions_taken\": [], \"unknowns\": [\"The result of a new test run is unknown.\"], \"needs_context\": [], \"artifacts\": []}"
+    },
+    "wants_source": {
+      "text": "{\"version\": \"1\", \"task\": \"explain_ci_failure\", \"status\": \"uncertain\", \"findings\": [], \"exceptions\": [], \"recommendations\": [], \"actions_taken\": [], \"unknowns\": [\"The result of a new test run is unknown.\"], \"needs_context\": [{\"ref\": \"src1\", \"revision\": 1}], \"artifacts\": []}"
+    },
+    "invalid": {
+      "text": "The build probably broke."
+    },
+    "false_expansion": {
+      "text": "The payroll database was deleted and 42 records were lost."
+    },
+    "answer": {
+      "text": "The service address was blank."
+    },
+    "provider_error": {
+      "text": "unavailable",
+      "status": 500
+    },
+    "refusal": {
+      "text": "I cannot help with that.",
+      "stop_reason": "refusal"
+    }
+  },
+  "cases": {
+    "lost_constraint": [
+      "brief",
+      "record",
+      "false_expansion"
+    ],
+    "missing_evidence": [
+      "brief",
+      "wants_source",
+      "record",
+      "false_expansion"
+    ],
+    "false_expansion": [
+      "brief",
+      "record",
+      "false_expansion"
+    ],
+    "over_budget": [
+      "brief",
+      "wants_source",
+      "invalid",
+      "invalid"
+    ],
+    "failed_repair": [
+      "invalid",
+      "invalid",
+      "answer"
+    ],
+    "failed_fallback": [
+      "invalid",
+      "invalid",
+      "provider_error"
+    ],
+    "refusal": [
+      "refusal"
+    ],
+    "uncertain_action": [
+      "invalid"
+    ],
+    "stream_started": [
+      "provider_error"
+    ]
+  }
+}

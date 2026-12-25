@@ -638,10 +638,29 @@ async fn record_helped(
         .map(i64::try_from)
         .transpose()
         .map_err(|_| StoreError::Unavailable)?;
-    let differences = differences
-        .map(|list| serde_json::to_string(&list))
-        .transpose()
-        .map_err(|_| StoreError::Unavailable)?;
+    // What a helper changed adds to what the arm had already changed.
+    let differences = match differences {
+        Some(mut list) => {
+            let stored: Option<String> = sqlx::query_scalar(
+                "SELECT differences FROM job_trials WHERE job_id = ?1 AND ordinal = ?2",
+            )
+            .bind(claim.job.as_str())
+            .bind(claim.ordinal)
+            .fetch_optional(&mut *c)
+            .await
+            .map_err(store_error)?
+            .flatten();
+            if let Some(stored) = stored {
+                let stored: Vec<String> =
+                    serde_json::from_str(&stored).map_err(|_| StoreError::Unavailable)?;
+                list.extend(stored);
+                list.sort();
+                list.dedup();
+            }
+            Some(serde_json::to_string(&list).map_err(|_| StoreError::Unavailable)?)
+        }
+        None => None,
+    };
     sqlx::query(
         "UPDATE job_trials SET differences = COALESCE(?4, differences), \
          helper_snapshot = COALESCE(?5, helper_snapshot), \

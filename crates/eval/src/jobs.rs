@@ -390,16 +390,19 @@ impl Jobs {
         }
         let paid = self.parts.paid.as_ref()?;
         let at = self.parts.clock.now().ok()?;
-        let (model, unpriced) = if renders {
-            (renderer_model(paid), "renderer_unpriced")
-        } else {
-            (helper_model(paid), "helper_unpriced")
-        };
-        match model {
+        let refused = |model: Result<&str, &'static str>, unpriced| match model {
             Err(reason) => Some(reason),
             Ok(model) if !covered(paid, model, at.unix_ms) => Some(unpriced),
             Ok(_) => None,
-        }
+        };
+        let helper = variant
+            .encoder()
+            .and_then(|_| refused(helper_model(paid), "helper_unpriced"));
+        helper.or_else(|| {
+            renders
+                .then(|| refused(renderer_model(paid), "renderer_unpriced"))
+                .flatten()
+        })
     }
 
     /// The price sheet a paid submission must name, if paid jobs can run.

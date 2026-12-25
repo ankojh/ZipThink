@@ -193,16 +193,26 @@ impl InputDraft<'_> {
     /// Verifies the edits. `reply` is the helper's, or why its call failed, and
     /// is `None` if no call was made. A failed or unusable reply sends the
     /// original.
-    pub fn finish(mut self, reply: Option<Result<&str, &'static str>>) -> Input {
+    pub fn finish(self, reply: Option<Result<&str, &'static str>>) -> Input {
+        self.finish_keeping(reply).0
+    }
+
+    /// As [`InputDraft::finish`], with the edits that are in the body, for a
+    /// recovery of what they took out. They hold content: never log them.
+    pub(crate) fn finish_keeping(
+        mut self,
+        reply: Option<Result<&str, &'static str>>,
+    ) -> (Input, Changes) {
+        let original = |reason| (Input::Original(reason), Changes::default());
         if let (Some((plan, profile)), Some(reply)) = (&self.brief, reply) {
             let accepted = reply.and_then(|reply| plan.accept(reply, *profile, self.counting));
             match accepted {
                 Ok(candidate) => self.local.extend(candidate.proposals()),
-                Err(reason) => return Input::Original(reason),
+                Err(reason) => return original(reason),
             }
         }
         if self.local.edits.is_empty() {
-            return Input::Original(self.idle);
+            return original(self.idle);
         }
         let found = verify(
             self.context,
@@ -213,13 +223,13 @@ impl InputDraft<'_> {
         let envelope = found.final_envelope;
         let note = note(&found.report);
         if !envelope.changed() {
-            return Input::Original(note.unwrap_or("invariant_failed"));
+            return original(note.unwrap_or("invariant_failed"));
         }
         let before = self.counting.count(envelope.original());
         match (before, self.counting.count(envelope.body())) {
             (Some(before), Some(after)) if after < before => {}
-            (Some(_), Some(_)) => return Input::Original("no_gain"),
-            _ => return Input::Original("uncertain_measurement"),
+            (Some(_), Some(_)) => return original("no_gain"),
+            _ => return original("uncertain_measurement"),
         }
         let changes = self
             .local
@@ -248,7 +258,16 @@ impl InputDraft<'_> {
             reasons,
             note: note.or(self.refused),
         };
-        Input::Verified(envelope, record)
+        let restored = &found.restored;
+        let edits = self.local.edits.into_iter().zip(self.local.source_map);
+        let mut applied = Changes::default();
+        for (at, (edit, map)) in edits.enumerate() {
+            if !restored.contains(&at) {
+                applied.edits.push(edit);
+                applied.source_map.push(map);
+            }
+        }
+        (Input::Verified(envelope, record), applied)
     }
 }
 

@@ -1,5 +1,5 @@
 import type { Mode, VariantInfo } from "./types";
-import { why } from "./words";
+import { ABOUT, why } from "./words";
 
 /** Why a variant cannot be part of a job in this mode, if it cannot. */
 export function blocked(variant: VariantInfo, all: VariantInfo[], mode: Mode): string | undefined {
@@ -77,6 +77,7 @@ export function VariantTable({
                       />
                       {variant.id}
                     </label>
+                    {ABOUT[variant.id] && <div className="hint">{ABOUT[variant.id]}</div>}
                     {reason && <div className="hint">{reason}</div>}
                   </th>
                   <td>

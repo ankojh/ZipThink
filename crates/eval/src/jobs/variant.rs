@@ -230,7 +230,7 @@ pub struct Variants(BTreeMap<String, Arc<dyn Variant>>);
 impl Variants {
     /// The built-in arms: `direct`, `brevity`, `compact`, `template`,
     /// `expand`, `handoff`, `cheap`, `cleanup`, `extract`, `assisted`, `keywords`,
-    /// `input_local` and `input_assisted`.
+    /// `input_local`, `input_assisted`, `combined` and `adaptive`.
     pub fn builtin() -> Self {
         let mut variants = Self::default();
         crate::variants::register(&mut variants);

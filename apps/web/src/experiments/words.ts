@@ -127,6 +127,16 @@ const WHY: Record<string, string> = {
   renderer_timeout: "the renderer took too long, so the template text was used",
   renderer_rejected:
     "the renderer's reply was rejected, so the template text was used",
+  instruction_changed:
+    "the brief would change the answer instruction, so it was not used",
+  no_history:
+    "the selector has no measured history yet, so the original was sent",
+};
+
+/** What an arm does, where its name alone would mislead. */
+export const ABOUT: Record<string, string> = {
+  combined: "Input brief and compact answer together",
+  adaptive: "Has no history yet: sends the original",
 };
 
 export const why = (code: string | null) =>

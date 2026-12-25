@@ -20,10 +20,10 @@ use zipthink_core::{
 };
 use zipthink_decision::{
     Allowlist, ArtifactScope, Artifacts, ClientOffer, Delivered, Disposition, EXPANSION_MAX_TOKENS,
-    ExpansionRequest, FailureClass, Fallback, Grounds, HandoffV1, NativeCause, Prepared,
-    ProvisionalExpansion, Receipts, RecipientScope, RequestContext, Route, SourceLabel, Status,
-    StopClass, Task, TemplateId, ValidatedDecision, generate, negotiate_handoff, prepare, template,
-    validate, verify_render,
+    ExpansionRequest, FailureClass, Fallback, Grounds, HandoffV1, MissingContext, NativeCause,
+    Outcome, Prepared, ProvisionalExpansion, Receipts, RecipientScope, RequestContext, Route,
+    SourceLabel, Status, StopClass, Task, TemplateId, ValidatedDecision, generate,
+    negotiate_handoff, prepare, template, validate, verify_render,
 };
 use zipthink_providers::{Transport, anthropic::messages::Response, header::HeaderMap};
 
@@ -31,6 +31,7 @@ use crate::{
     attempt::{Admit, Call, Coordinator, Kind},
     cancel::RunBudget,
     evidence::{Retained, source_texts},
+    pipeline::Event,
     recovery::{Queue, may_replace},
     repair::{RepairError, RepairStep, Settle, repair},
 };
@@ -116,6 +117,11 @@ pub struct Accounting {
     pub expansion: Option<HelperAttempt>,
     /// No judge is asked here, so there is none.
     pub verification: Option<HelperAttempt>,
+    /// The other calls of the combined pipeline; [`deliver_output`] makes none.
+    pub compressor: Option<HelperAttempt>,
+    pub recovery: Option<HelperAttempt>,
+    /// The one direct call made instead of a failed answer.
+    pub fallback: Option<HelperAttempt>,
 }
 
 /// Why nothing can be delivered.
@@ -191,11 +197,48 @@ pub async fn half_time<F: Future>(
     }
 }
 
+/// The reply to a second call: the request it answered and its body.
+pub(crate) type Recovered = Result<(NativeEnvelope, Vec<u8>), NoResult>;
+
+/// What the combined pipeline adds between the steps of one delivery. The
+/// defaults add nothing.
+pub(crate) trait Stages {
+    /// Records a transition. `false` stops the run before the step.
+    async fn enter(&mut self, _event: Event) -> bool {
+        true
+    }
+
+    /// The body to send in place of the compact request.
+    async fn shorten(
+        &mut self,
+        compact: NativeEnvelope,
+        _spent: &mut Accounting,
+    ) -> NativeEnvelope {
+        compact
+    }
+
+    /// Makes the one second call for text the model asked for. `None` if none
+    /// was sent.
+    async fn recover(
+        &mut self,
+        _missing: &MissingContext,
+        _spent: &mut Accounting,
+    ) -> Option<Recovered> {
+        None
+    }
+}
+
+impl Stages for () {}
+
 /// Makes the answer of one admitted run, or says why the native one stands.
 pub async fn deliver_output(step: OutputStep<'_>) -> OutputResult {
+    deliver_staged(step, &mut ()).await
+}
+
+pub(crate) async fn deliver_staged(step: OutputStep<'_>, stages: &mut impl Stages) -> OutputResult {
     let mut spent = Accounting::default();
     let mut stop = None;
-    let answer = answer(step, &mut spent, &mut stop).await;
+    let answer = answer(step, stages, &mut spent, &mut stop).await;
     OutputResult {
         answer,
         stop,
@@ -205,6 +248,7 @@ pub async fn deliver_output(step: OutputStep<'_>) -> OutputResult {
 
 async fn answer(
     step: OutputStep<'_>,
+    stages: &mut impl Stages,
     spent: &mut Accounting,
     stop: &mut Option<StopClass>,
 ) -> Answered {
@@ -239,14 +283,30 @@ async fn answer(
         return Answered::Native(NativeCause::Contract(reason));
     };
 
+    let mut sent = stages.shorten(sent, spent).await;
+    if !stages.enter(Event::Send).await {
+        return refused(&step, NoResult::Stopped);
+    }
     let body = match main_call(&step, &sent).await {
         Ok(body) => body,
         Err(reason) => return refused(&step, reason),
     };
     let texts = source_texts(step.store, step.caller, step.destination, step.retained).await;
-    let generated = generate(profile, &body, true, &texts);
-    spent.native_usage = generated.usage;
+    let mut generated = generate(profile, &body, true, &texts);
+    spent.native_usage = generated.usage.take();
     *stop = generated.stop;
+    if let Outcome::MissingContext(missing) = &generated.outcome
+        && let Some(second) = stages.recover(missing, spent).await
+    {
+        match second {
+            Ok((request, body)) => {
+                sent = request;
+                generated = generate(profile, &body, true, &texts);
+                *stop = generated.stop;
+            }
+            Err(reason) => return refused(&step, reason),
+        }
+    }
     let scope = ArtifactScope::of(step.caller);
     let grounds = Grounds {
         sources: &texts,
@@ -257,6 +317,9 @@ async fn answer(
     let decision = match validate(generated.outcome, &grounds, &texts) {
         Ok(decision) => decision,
         Err(failure) => {
+            if failure.class == FailureClass::Repairable && !stages.enter(Event::Correct).await {
+                return refused(&step, NoResult::Stopped);
+            }
             let used = Arc::new(Mutex::new(None));
             let (kept, settle) = (used.clone(), step.settle);
             let observed = |id: &_, status, body: &[u8]| {
@@ -304,16 +367,19 @@ async fn answer(
             }
         }
     };
-    if stopped(budget) {
+    if !stages.enter(Event::Accept).await || stopped(budget) {
         return refused(&step, NoResult::Stopped);
     }
 
     if let Some(recipient) = record {
         let envelope = envelope(&step, &decision, recipient).await;
-        if stopped(budget) {
+        if !stages.enter(Event::Check).await || stopped(budget) {
             return refused(&step, NoResult::Stopped);
         }
         budget.commit();
+        if !stages.enter(Event::Deliver).await {
+            return refused(&step, NoResult::Stopped);
+        }
         return Answered::Record(Box::new(envelope));
     }
 
@@ -329,6 +395,9 @@ async fn answer(
         artifacts: step.artifacts,
         scope: &scope,
     };
+    if !stages.enter(Event::Check).await {
+        return refused(&step, NoResult::Stopped);
+    }
     let found = verify_render(&decision, expansion.as_ref(), &fallback, None);
     if stopped(budget) {
         return refused(&step, NoResult::Stopped);
@@ -338,6 +407,9 @@ async fn answer(
         return refused(&step, NoResult::NoSafeOutput);
     };
     budget.commit();
+    if !stages.enter(Event::Deliver).await {
+        return refused(&step, NoResult::Stopped);
+    }
     Answered::Text {
         text,
         status: decision.status(),
@@ -345,7 +417,7 @@ async fn answer(
     }
 }
 
-fn stopped(budget: &RunBudget) -> bool {
+pub(crate) fn stopped(budget: &RunBudget) -> bool {
     budget.is_cancelled() || budget.remaining().is_zero()
 }
 
@@ -369,7 +441,7 @@ fn unstreamed(body: Vec<u8>) -> Option<Vec<u8>> {
     serde_json::to_vec(&fields).ok()
 }
 
-fn usage_of(body: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn usage_of(body: &[u8]) -> Option<Vec<u8>> {
     Response::read(body).usage.map(|usage| usage.to_vec())
 }
 

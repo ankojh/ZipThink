@@ -11,6 +11,7 @@ mod cancel;
 mod evidence;
 mod input;
 mod output;
+mod pipeline;
 mod recovery;
 mod repair;
 
@@ -23,6 +24,10 @@ pub use input::{
 pub use output::{
     Accounting, Answered, HelperAttempt, NoResult, OutputResult, OutputStep, Recipient, Renderer,
     Switches, deliver_output, half_time, renderer_body,
+};
+pub use pipeline::{
+    Admitted, Compressor, Event, FinalRoute, PipelineResult, PipelineStep, Reply, RunState, Watch,
+    run_pipeline, same_system, transition,
 };
 pub use recovery::{Outcome, Queue, Recovery, RecoveryError, RecoveryLimits, SecondCall, Step};
 pub use repair::{Blocked, RepairError, RepairOutcome, RepairStep, Settle, repair};

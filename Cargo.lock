@@ -3099,6 +3099,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "serde_json",
+ "sqlx",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -3107,6 +3108,7 @@ dependencies = [
  "zipthink-core",
  "zipthink-decision",
  "zipthink-fixtures",
+ "zipthink-planner",
  "zipthink-providers",
  "zipthink-store",
  "zipthink-test-support",

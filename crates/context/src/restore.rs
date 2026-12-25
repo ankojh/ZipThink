@@ -63,6 +63,22 @@ pub fn restore(
     let mut changes = Changes::default();
     let mut paragraphs = Vec::new();
     for ((edit, mapping), units) in sent.edits.iter().zip(&sent.source_map).zip(&covered) {
+        // A rewrite comes back whole if any of its text is wanted.
+        if matches!(edit.kind, EditKind::Brief { .. }) {
+            let span = mapping.ranges.first().map(|r| TextSpan {
+                start: r.start as usize,
+                end: r.end as usize,
+            });
+            let asked = span.filter(|span| {
+                wanted.iter().any(|(block, wanted)| {
+                    *block == edit.block && span.start < wanted.end && wanted.start < span.end
+                })
+            });
+            if let Some(span) = asked {
+                paragraphs.push((edit.block.clone(), span));
+                continue;
+            }
+        }
         if !units.iter().any(|unit| groups.contains(&unit.group)) {
             changes.edits.push(edit.clone());
             changes.source_map.push(mapping.clone());
