@@ -16,7 +16,7 @@ use http::HeaderMap;
 use tokio::sync::mpsc;
 use zipthink_core::{BoxFuture, Clock, ErrorCode, RunId};
 use zipthink_providers::openai::responses::Kept;
-use zipthink_runtime::{Attempt, RunBudget};
+use zipthink_runtime::{Attempt, Buffered, RunBudget, Scheduler};
 
 use crate::dialect::Observe;
 
@@ -57,7 +57,7 @@ pub struct Body(Inner);
 enum Inner {
     Whole(Option<Bytes>),
     Relay {
-        chunks: mpsc::Receiver<Bytes>,
+        chunks: mpsc::Receiver<Held>,
         ended: Arc<AtomicBool>,
         failed: bool,
     },
@@ -104,7 +104,8 @@ impl Body {
         };
         match chunks.poll_recv(cx) {
             Poll::Pending => Poll::Pending,
-            Poll::Ready(Some(chunk)) => Poll::Ready(Some(Ok(chunk))),
+            // Its room is free again once the caller has it.
+            Poll::Ready(Some((chunk, _))) => Poll::Ready(Some(Ok(chunk))),
             Poll::Ready(None) if *failed || ended.load(Ordering::Acquire) => Poll::Ready(None),
             Poll::Ready(None) => {
                 *failed = true;
@@ -121,12 +122,40 @@ impl Body {
 /// The writing side of a response body. Dropped without [`Relayed`] having
 /// reached the provider's end, the body ends in [`Cut`].
 pub(crate) struct Sender {
-    chunks: mpsc::Sender<Bytes>,
+    chunks: mpsc::Sender<Held>,
     ended: Arc<AtomicBool>,
+    scheduler: Option<Scheduler>,
+}
+
+/// A piece of a stream and the room it takes while the client has not.
+type Held = (Bytes, Option<Buffered>);
+
+impl Sender {
+    /// Passes the bytes on, unchanged, in pieces no larger than the scheduler
+    /// holds. Waits for room. `false` once the client has gone.
+    async fn send(&self, mut chunk: Bytes) -> bool {
+        let limit = self.scheduler.as_ref().map(|s| s.limits().chunk_bytes);
+        while !chunk.is_empty() {
+            let size = limit.map_or(chunk.len(), |limit| chunk.len().min(limit.max(1)));
+            let piece = chunk.split_to(size);
+            let room = match &self.scheduler {
+                Some(scheduler) => tokio::select! {
+                    biased;
+                    () = self.chunks.closed() => return false,
+                    room = scheduler.buffer(piece.len()) => room,
+                },
+                None => None,
+            };
+            if self.chunks.send((piece, room)).await.is_err() {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 /// Dropping the body, as a client disconnect does, is seen by [`pump`] at once.
-pub(crate) fn channel() -> (Sender, Body) {
+pub(crate) fn channel(scheduler: Option<Scheduler>) -> (Sender, Body) {
     let (send, receive) = mpsc::channel(QUEUED_CHUNKS);
     let ended = Arc::new(AtomicBool::new(false));
     let body = Body(Inner::Relay {
@@ -137,6 +166,7 @@ pub(crate) fn channel() -> (Sender, Body) {
     let sender = Sender {
         chunks: send,
         ended,
+        scheduler,
     };
     (sender, body)
 }
@@ -199,9 +229,9 @@ pub(crate) async fn pump(
             keep(kept).await;
         }
         // A client that stops reading is still bound by the deadline.
-        match budget.wait(sender.chunks.send(chunk)).await {
-            Ok(Ok(())) => relayed.answered = observer.is_complete(),
-            Ok(Err(_)) => break Ended::ClientGone,
+        match budget.wait(sender.send(chunk)).await {
+            Ok(true) => relayed.answered = observer.is_complete(),
+            Ok(false) => break Ended::ClientGone,
             Err(error) => break Ended::Failed(error.safe().code),
         }
     };

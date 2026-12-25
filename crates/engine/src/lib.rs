@@ -21,8 +21,8 @@ use zipthink_core::{PrincipalId, ProjectId};
 pub use changes::block_path;
 pub use controls::{Bypass, Controls, ControlsParts, Name, Overrides, POLICY};
 pub use messages::{
-    Accepted, BROWSER_PRINCIPAL, Keyed, MAX_CONCURRENT_CALLS, MESSAGES_PATH, Messages,
-    MessagesParts, SESSION_HEADER, TASK_HEADER, Unsent,
+    Accepted, BROWSER_PRINCIPAL, Keyed, MESSAGES_PATH, Messages, MessagesParts, SESSION_HEADER,
+    TASK_HEADER, Unsent,
 };
 pub use policies::{
     Change as PolicyChange, DenyAll, Gate, GateAsk, Policies, Refused as PolicyRefused, invalid,

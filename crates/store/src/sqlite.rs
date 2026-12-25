@@ -11,7 +11,10 @@ use std::{
     io::ErrorKind,
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
@@ -51,6 +54,32 @@ const QUEUE: usize = 64;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a caller waits for its write before reporting `Unavailable`.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
+/// Writes between two checks of how far the checkpoint is behind.
+const CHECKPOINT_EVERY: u64 = 64;
+/// WAL not yet moved into the database, above which no new cost is held. It is
+/// also what the WAL file is truncated to once it restarts.
+const WAL_LIMIT: u64 = 64 * 1024 * 1024;
+
+/// How the writer and its write-ahead log are doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriterStats {
+    /// Writes waiting behind the current one, and how many may.
+    pub queued: usize,
+    pub queue_limit: usize,
+    pub peak_queued: usize,
+    /// WAL not in the database yet, as of the last check.
+    pub wal_pending_bytes: u64,
+    /// Since a check last found the checkpoint complete.
+    pub checkpoint_age: Duration,
+}
+
+/// What the writer's checks of the WAL found.
+#[derive(Default)]
+struct Wal {
+    pending: AtomicU64,
+    /// Monotonic milliseconds.
+    complete_at: AtomicU64,
+}
 
 /// Why the database could not be opened. Carries no driver message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +130,8 @@ pub struct SqliteStore {
     options: SqliteConnectOptions,
     directory: PathBuf,
     recovered: u64,
+    peak_queued: AtomicUsize,
+    wal: Arc<Wal>,
     /// Shared with the writer, so it is held until the last write is done.
     _lock: Arc<File>,
 }
@@ -137,6 +168,7 @@ impl SqliteStore {
             .pragma("fullfsync", "ON")
             .pragma("checkpoint_fullfsync", "ON")
             .busy_timeout(BUSY_TIMEOUT)
+            .pragma("journal_size_limit", WAL_LIMIT.to_string())
             // Deleted rows are overwritten with zeros, not only unlinked.
             .pragma("secure_delete", "ON")
             .disable_statement_logging();
@@ -164,7 +196,16 @@ impl SqliteStore {
             .acquire_timeout(BUSY_TIMEOUT)
             .connect_lazy_with(options.clone().pragma("query_only", "ON"));
         let (queue, jobs) = mpsc::channel(QUEUE);
-        let writer = tokio::spawn(write_jobs(jobs, connection, options.clone(), lock.clone()));
+        let wal = Arc::new(Wal::default());
+        wal.complete_at
+            .store(monotonic_ms(&*clock), Ordering::Relaxed);
+        let writer = tokio::spawn(write_jobs(
+            jobs,
+            connection,
+            options.clone(),
+            (wal.clone(), clock.clone()),
+            lock.clone(),
+        ));
         Ok(Self {
             clock,
             queue,
@@ -173,6 +214,8 @@ impl SqliteStore {
             options,
             directory,
             recovered,
+            peak_queued: AtomicUsize::new(0),
+            wal,
             _lock: lock,
         })
     }
@@ -180,6 +223,26 @@ impl SqliteStore {
     /// Attempts that this opening marked unresolved.
     pub fn recovered(&self) -> u64 {
         self.recovered
+    }
+
+    pub fn stats(&self) -> WriterStats {
+        let age =
+            monotonic_ms(&*self.clock).saturating_sub(self.wal.complete_at.load(Ordering::Relaxed));
+        WriterStats {
+            queued: QUEUE - self.queue.capacity(),
+            queue_limit: QUEUE,
+            peak_queued: self.peak_queued.load(Ordering::Relaxed),
+            wal_pending_bytes: self.wal.pending.load(Ordering::Relaxed),
+            checkpoint_age: Duration::from_millis(age),
+        }
+    }
+
+    /// Whether new paid work can still be recorded to its end: half of the
+    /// queue is kept for the writes of calls already made, and the WAL is
+    /// within its bound.
+    pub fn can_record(&self) -> bool {
+        let stats = self.stats();
+        stats.queued < stats.queue_limit / 2 && stats.wal_pending_bytes <= WAL_LIMIT
     }
 
     /// Query-only connections, for another crate's reads. Keep them short.
@@ -212,6 +275,8 @@ impl SqliteStore {
         });
         let unavailable = || E::from(StoreError::Unavailable);
         self.queue.try_send(job).map_err(|_| unavailable())?;
+        let queued = QUEUE - self.queue.capacity();
+        self.peak_queued.fetch_max(queued, Ordering::Relaxed);
         let started = self.clock.now().map_err(|_| unavailable())?;
         let timeout = self.clock.sleep_until(started.monotonic + WRITE_TIMEOUT);
         tokio::select! {
@@ -302,8 +367,10 @@ async fn write_jobs(
     mut jobs: mpsc::Receiver<Job>,
     mut connection: SqliteConnection,
     options: SqliteConnectOptions,
+    (wal, clock): (Arc<Wal>, Arc<dyn Clock>),
     _lock: Arc<File>,
 ) {
+    let mut writes = 0u64;
     while let Some(job) = jobs.recv().await {
         if !job(&mut connection).await {
             // A failed commit can leave the connection mid-transaction.
@@ -314,8 +381,48 @@ async fn write_jobs(
                 Err(_) => return,
             }
         }
+        writes += 1;
+        // While over the bound, look after every write, to see it recover.
+        if writes.is_multiple_of(CHECKPOINT_EVERY)
+            || wal.pending.load(Ordering::Relaxed) > WAL_LIMIT
+        {
+            check_wal(&mut connection, &wal, &*clock).await;
+        }
     }
     let _ = connection.close().await;
+}
+
+fn monotonic_ms(clock: &dyn Clock) -> u64 {
+    clock.now().map_or(0, |now| {
+        u64::try_from(now.monotonic.as_millis()).unwrap_or(u64::MAX)
+    })
+}
+
+/// Moves what it can of the WAL into the database, without waiting for readers,
+/// and records what is left. A failed check changes nothing.
+async fn check_wal(connection: &mut SqliteConnection, wal: &Wal, clock: &dyn Clock) {
+    let checked = sqlx::query("PRAGMA wal_checkpoint(PASSIVE)")
+        .fetch_one(&mut *connection)
+        .await;
+    let size = sqlx::query("PRAGMA page_size")
+        .fetch_one(&mut *connection)
+        .await;
+    let (Ok(checked), Ok(size)) = (checked, size) else {
+        return;
+    };
+    let (Ok(log), Ok(moved), Ok(size)) = (
+        checked.try_get::<i64, _>(1),
+        checked.try_get::<i64, _>(2),
+        size.try_get::<i64, _>(0),
+    ) else {
+        return;
+    };
+    let pending = u64::try_from((log - moved).max(0).saturating_mul(size)).unwrap_or(0);
+    wal.pending.store(pending, Ordering::Relaxed);
+    if pending == 0 {
+        wal.complete_at
+            .store(monotonic_ms(clock), Ordering::Relaxed);
+    }
 }
 
 /// Creates a missing directory as 0700; refuses one that is not private.

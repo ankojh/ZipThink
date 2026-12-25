@@ -3,7 +3,6 @@
 use std::{sync::Arc, time::Duration};
 
 use serde_json::{Value, json};
-use tokio::sync::Semaphore;
 use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
     InstallationConfig, Limit, LimitScope, ProjectId, builtin_registry, policy::Usd,
@@ -12,8 +11,8 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::Transport;
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    Authenticator, Gateway, MAX_CONCURRENT_CALLS, MESSAGES_PATH, Messages, MessagesParts, Shutdown,
-    SystemClock, TRACE_HEADER, bind, content_routes, messages_routes, trace_routes,
+    Authenticator, Gateway, MESSAGES_PATH, Messages, MessagesParts, Shutdown, SystemClock,
+    TRACE_HEADER, bind, content_routes, messages_routes, trace_routes,
 };
 use zipthink_store::{CaptureSettings, Persistence, resolve};
 use zipthink_test_support::{LoopbackClient, within};
@@ -106,7 +105,6 @@ policy:
         registry: builtin_registry().unwrap(),
         sink: None,
         clock: clock.clone(),
-        permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
     });
     let control = content_routes(content).merge(trace_routes(Some(store), clock.clone()).unwrap());
     let auth = Authenticator::new(project, clock);

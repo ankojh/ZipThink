@@ -4,7 +4,7 @@ use std::{net::SocketAddr, sync::Arc};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use tokio::{sync::Semaphore, task::JoinHandle};
+use tokio::task::JoinHandle;
 use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
     ActionLog, Event, EventKind, InstallationConfig, Limit, LimitScope, NativeEnvelope,
@@ -17,8 +17,8 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, openai::responses};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    Authenticator, Gateway, MAX_CONCURRENT_CALLS, Messages, MessagesParts, RESPONSES_PATH,
-    Shutdown, SystemClock, bind, responses_routes,
+    Authenticator, Gateway, Messages, MessagesParts, RESPONSES_PATH, Shutdown, SystemClock, bind,
+    responses_routes,
 };
 use zipthink_store::{MemoryStore, Persistence, ResponseOwner, SqliteStore, resolve};
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
@@ -170,7 +170,6 @@ impl World {
             registry: builtin_registry().unwrap(),
             sink: None,
             clock,
-            permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
         };
         let kept = stored.then(|| process.store.clone());
         let route = Messages::responses(parts, None, connection, kept);

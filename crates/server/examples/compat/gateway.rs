@@ -1,10 +1,9 @@
 //! One authenticated, budgeted route. Only the mock control bypasses this.
 use std::{path::Path, sync::Arc};
-use tokio::sync::Semaphore;
 use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{InstallationConfig, Limit, LimitScope, builtin_registry};
 use zipthink_providers::{SecretLookup, Transport};
-use zipthink_runtime::Coordinator;
+use zipthink_runtime::{Class, Coordinator, Limits, Scheduler};
 use zipthink_server::{
     Authenticator, CHAT_PATH, Gateway, MESSAGES_PATH, Messages, MessagesParts, RESPONSES_PATH,
     Shutdown, SystemClock, bind, chat_routes, messages_routes, responses_routes,
@@ -47,7 +46,16 @@ impl Route {
             .unwrap();
         let connection = config.connection("target").unwrap();
         let parts = MessagesParts {
-            coordinator: Coordinator::new(clock.clone(), Some(ledger)),
+            coordinator: Coordinator::new(clock.clone(), Some(ledger)).with_scheduler(
+                Scheduler::new(
+                    clock.clone(),
+                    Limits {
+                        global: 1,
+                        ..Limits::default()
+                    },
+                ),
+                Class::Live,
+            ),
             store: store.clone(),
             capture: None,
             transport: Some(Transport::new(connection, secrets).unwrap()),
@@ -58,7 +66,6 @@ impl Route {
             registry: builtin_registry().unwrap(),
             sink: None,
             clock: clock.clone(),
-            permits: Arc::new(Semaphore::new(1)),
         };
         let (messages, router) = match path {
             MESSAGES_PATH => {

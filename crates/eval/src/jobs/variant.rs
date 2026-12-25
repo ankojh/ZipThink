@@ -498,8 +498,7 @@ impl PaidCell<'_> {
             data_class: DEFAULT_DATA_CLASS,
             origin: None,
             bound: &bound,
-            // Jobs take none of the live requests' permits: their own workers
-            // bound them.
+            // The coordinator takes the process's permits, as a job's.
             admit: None,
         };
         let attempt = self.deps.coordinator.dispatch(&self.budget, call).await?;

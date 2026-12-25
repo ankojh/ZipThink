@@ -52,7 +52,6 @@ pub use traces::{MAX_PAGE_LIMIT, trace_routes};
 /// The service behind these routes, which `zipthink-engine` holds.
 pub use zipthink_engine::{
     AllowableChanges, Bypass, CandidateRoute, Change, Controls, ControlsParts, DenyAll, Gate,
-    GateAsk, MAX_CONCURRENT_CALLS, MAX_PLANNED_BYTES, MESSAGES_PATH, Messages, MessagesParts, Plan,
-    PlanInput, Planner, Policies, Projection, ProtectedCounts, Revisions, SESSION_HEADER, Span,
-    TASK_HEADER,
+    GateAsk, MAX_PLANNED_BYTES, MESSAGES_PATH, Messages, MessagesParts, Plan, PlanInput, Planner,
+    Policies, Projection, ProtectedCounts, Revisions, SESSION_HEADER, Span, TASK_HEADER,
 };

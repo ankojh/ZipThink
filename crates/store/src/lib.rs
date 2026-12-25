@@ -27,7 +27,7 @@ pub use memory::MemoryStore;
 pub use policies::{ActivePointer, POLICY_LIST_LIMIT, PolicyEvent, PolicyRevision};
 pub use responses::ResponseOwner;
 pub use sources::{SessionSources, check_content_key};
-pub use sqlite::{MIGRATOR, OpenError, SqliteStore, store_error};
+pub use sqlite::{MIGRATOR, OpenError, SqliteStore, WriterStats, store_error};
 
 use zipthink_core::{Clock, Event, PageRequest, StoreError};
 

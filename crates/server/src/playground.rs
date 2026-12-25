@@ -27,12 +27,12 @@ use zipthink_core::{
     policy::{EffectivePolicy, PartialPolicy, Usd, compile_policy},
 };
 use zipthink_providers::{Refusal, SecretLookup, Transport};
-use zipthink_runtime::Coordinator;
+use zipthink_runtime::{Class, Coordinator, Scheduler};
 use zipthink_store::ContentStore;
 
 use zipthink_engine::{
-    Accepted, Controls, Keyed, MAX_CONCURRENT_CALLS, Messages, MessagesParts, POLICY, Plan,
-    PlanInput, Planner, SESSION_HEADER, Unsent,
+    Accepted, Controls, Keyed, Messages, MessagesParts, POLICY, Plan, PlanInput, Planner,
+    SESSION_HEADER, Unsent,
 };
 
 use crate::{auth::Identity, error::LocalError, messages::respond};
@@ -78,6 +78,8 @@ pub struct SelectedTarget {
 }
 
 pub struct PlaygroundParts {
+    /// The process's one admission queue.
+    pub scheduler: Scheduler,
     pub controls: Arc<Controls>,
     pub registry: Registry,
     pub clock: Arc<dyn Clock>,
@@ -117,7 +119,8 @@ impl Playground {
             // The mock takes no credential.
             let transport = Transport::new(&connection, Arc::new(|_| None)).ok()?;
             Some(Messages::new(MessagesParts {
-                coordinator: Coordinator::new(parts.clock.clone(), parts.ledger.clone()),
+                coordinator: Coordinator::new(parts.clock.clone(), parts.ledger.clone())
+                    .with_scheduler(parts.scheduler.clone(), Class::Live),
                 store: parts.store.clone(),
                 capture: parts.capture.clone(),
                 transport: Some(transport),
@@ -128,7 +131,6 @@ impl Playground {
                 registry: parts.registry.clone(),
                 sink: None,
                 clock: parts.clock.clone(),
-                permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
             }))
         };
         let planner = |connection: Connection, prices: RateSheet, billing: &str| {

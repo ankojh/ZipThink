@@ -11,7 +11,6 @@ use std::{
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use tokio::sync::Semaphore;
 use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
     InstallationConfig, Limit, LimitScope, ProjectId, builtin_registry, config::Connection,
@@ -21,8 +20,8 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::Transport;
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    Authenticator, CHAT_PATH, Gateway, MAX_CONCURRENT_CALLS, Messages, MessagesParts, Shutdown,
-    SystemClock, bind, chat_routes,
+    Authenticator, CHAT_PATH, Gateway, Messages, MessagesParts, Shutdown, SystemClock, bind,
+    chat_routes,
 };
 use zipthink_store::{History, Persistence, SqliteStore, TraceFilter, resolve};
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
@@ -182,7 +181,6 @@ async fn harness(yaml: &str) -> Harness {
         registry: builtin_registry().unwrap(),
         sink: None,
         clock,
-        permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
     };
     let route = Some(Messages::chat_completions(parts, None));
     let auth = Authenticator::new(project(), Arc::new(FakeClock::new()));

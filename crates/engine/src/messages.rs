@@ -10,7 +10,6 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use bytes::Bytes;
 use http::HeaderMap;
-use tokio::sync::Semaphore;
 use tokio_util::task::TaskTracker;
 use zipthink_accounting::{
     Evidence, Limits, Measurement, Query, RateSheet, Receipt, Reservation, Tool, Unbounded,
@@ -32,7 +31,7 @@ use zipthink_providers::{
     openai::responses::MAX_INPUT_TOKENS,
 };
 use zipthink_runtime::{
-    Attempt, Call, Coordinator, Input, InputOptions, InputRecord, Kind, Permit, RunBudget, RunSpec,
+    Attempt, Call, Coordinator, Input, InputOptions, InputRecord, Kind, RunBudget, RunSpec,
     plan_input,
 };
 use zipthink_store::{ContentStage, ContentStore, MAX_ITEM_BYTES, SqliteStore};
@@ -57,9 +56,6 @@ pub const SESSION_HEADER: &str = "x-zipthink-session";
 pub const TASK_HEADER: &str = "x-zipthink-task";
 /// Far above the longest answer a model can write.
 const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
-/// Provider calls open at once. More wait, within their run's deadline.
-pub const MAX_CONCURRENT_CALLS: usize = 64;
-
 /// What a route sends with. It serves one connection.
 pub struct MessagesParts {
     pub coordinator: Coordinator,
@@ -78,8 +74,6 @@ pub struct MessagesParts {
     /// Takes each run's tool-call metadata. Without one none is derived.
     pub sink: Option<Arc<dyn EventSink>>,
     pub clock: Arc<dyn Clock>,
-    /// One is held for as long as a provider connection is open.
-    pub permits: Arc<Semaphore>,
 }
 
 /// One native route, on one connection, and the work it has in flight.
@@ -697,16 +691,6 @@ impl Messages {
         })
         .await
         .map_err(|error| error.with_delivery(DeliveryState::NotSent))?;
-        let admit = || -> BoxFuture<'_, Result<Permit, RunError>> {
-            Box::pin(async {
-                let permit = parts.permits.clone().acquire_owned().await;
-                let permit = permit.map_err(|_| {
-                    RunError::new(ErrorCode::Internal, trace.clone())
-                        .with_delivery(DeliveryState::NotSent)
-                })?;
-                Ok(Box::new(permit) as Permit)
-            })
-        };
         let call = Call {
             kind: Kind::Main,
             // `accept` refused the request if there is none.
@@ -719,7 +703,8 @@ impl Messages {
             data_class: DEFAULT_DATA_CLASS,
             origin: None,
             bound: &bound,
-            admit: Some(&admit),
+            // The coordinator takes the process's permits.
+            admit: None,
         };
         // History only: a record that cannot be written stops nothing.
         let keep = |answer, attempt| {
@@ -758,7 +743,7 @@ impl Messages {
         let allowed = attempt.commit().clone();
         // An error status is a whole body, whatever was asked for.
         if accepted.native.view().stream && (200..=299).contains(&status) {
-            let (sender, body) = relay::channel();
+            let (sender, body) = relay::channel(parts.coordinator.scheduler().cloned());
             let id = run.run_id().clone();
             let stream = Stream {
                 run,
