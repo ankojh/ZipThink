@@ -10,6 +10,10 @@ zipthink-core = { path = "../core" }
 bytes = "=1.12.2"
 serde = "=1.0.230"
 serde_json = { version = "=1.0.157", features = ["raw_value"] }
+# The digest of a local model file.
+sha2 = "=0.11.3"
+# To hash that file off the async threads and to limit the wait for a runtime.
+tokio = { version = "=1.55.0", features = ["rt", "time"] }
 # No default features: no system proxy, decompression, cookies or HTTP/2.
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
 # Only to recognise a TLS failure.

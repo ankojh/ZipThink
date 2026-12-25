@@ -13,6 +13,7 @@ export interface Connection {
   status: "ready" | "missing_credential" | "disabled";
   reason?: string;
   protocol?: string;
+  local?: boolean;
 }
 
 export interface Route {
@@ -104,6 +105,7 @@ export function ConnectionSetup() {
             <div id={`status-${item.alias}`} className="detail">
               <p>
                 {STATUS[item.status]}
+                {item.local && item.status === "ready" && "; the local runtime was not checked"}
                 {item.reason && <>: {reasonText(item.reason)}</>}
               </p>
               {item.env_name && (
@@ -118,11 +120,25 @@ export function ConnectionSetup() {
         <p className="hint">
           This choice only shows setup help. The gateway sends Messages requests to the connection
           named by <code>selected</code> in its configuration, and Chat Completions and Responses
-          requests to the one named by <code>openai</code>.
+          requests to the one named by <code>openai</code>. A local connection named there serves
+          Chat Completions only.
         </p>
       </fieldset>
 
-      {selected && selected.auth_kind !== "none" && (
+      {selected?.local && (
+        <section aria-labelledby="local">
+          <h2 id="local">Request through {selected.alias}</h2>
+          <p>
+            Replace the model with one listed on this connection. The request goes to the runtime on
+            this machine, which must be running the approved model. It is not priced.
+          </p>
+          <pre tabIndex={0}>
+            <code>{chatExample(origin, keyName, "YOUR_MODEL_ID", false)}</code>
+          </pre>
+        </section>
+      )}
+
+      {selected && !selected.local && selected.auth_kind !== "none" && (
         <section aria-labelledby="live">
           <h2 id="live">Request through {selected.alias}</h2>
           <p>Replace the model with one listed on this connection. This request can cost money.</p>
@@ -142,7 +158,7 @@ export function ConnectionSetup() {
           <Link href="/playground">Try the built-in example in the playground</Link>. It needs no
           terminal, no key and no spend limit.
         </p>
-        {selected?.auth_kind === "none" && (
+        {selected && !selected.local && selected.auth_kind === "none" && (
           <p role="status">
             <strong>{selected.alias}</strong> chosen. It runs inside the gateway and calls no model.
           </p>

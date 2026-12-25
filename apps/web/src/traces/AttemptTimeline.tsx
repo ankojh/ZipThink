@@ -1,5 +1,5 @@
 import { Facts } from "./Facts";
-import { count, delivery, money, reason } from "./format";
+import { count, delivery, money, reason, millis } from "./format";
 import type { Attempt, Step } from "./types";
 
 /** Each attempt with its own events, both in the server's order. */
@@ -30,6 +30,13 @@ export function AttemptTimeline({
             items={[
               ["State", attempt.state],
               ["Charge", charge(attempt.cost)],
+              ...(attempt.local
+                ? ([
+                    ["Local connection", attempt.local.connection],
+                    ["Model digest", attempt.local.model_digest],
+                    ["Elapsed time (waiting included)", millis(attempt.local.elapsed_ms)],
+                  ] as [string, string][])
+                : []),
               ["Uncached input tokens", count(attempt.usage?.input_tokens)],
               ["Cache read tokens", count(attempt.usage?.cache_read_tokens)],
               ["Cache write tokens", count(attempt.usage?.cache_write_tokens)],
@@ -53,6 +60,9 @@ export function AttemptTimeline({
 }
 
 export function charge(cost: Attempt["cost"]): string {
+  if (cost.status === "known" && cost.basis === "local") {
+    return `${money(cost.amount_nanousd)}: a local runtime is not priced`;
+  }
   if (cost.status === "known") {
     const basis = cost.basis === "receipt" ? "confirmed by the provider" : "priced from usage";
     return `${money(cost.amount_nanousd)} known, ${basis}`;

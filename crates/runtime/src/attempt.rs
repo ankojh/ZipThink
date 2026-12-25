@@ -10,11 +10,12 @@ use bytes::Bytes;
 use tokio::runtime::Handle;
 use tokio_util::task::TaskTracker;
 use zipthink_accounting::{
-    Evidence, Ledger, LedgerError, Reservation, Reserve, Settlement, Unbounded,
+    Evidence, Ledger, LedgerError, Receipt, Reservation, Reserve, Settlement, Unbounded,
 };
 use zipthink_core::{
     AttemptId, BoxFuture, Clock, DeliveryState, Denial, ErrorCode, Limit, NativeEnvelope, PolicyV1,
     ProjectId, RetryClass, RunError, Stage, StoreError, UpstreamRequestId,
+    config::LOCAL_RATE_PREFIX,
     policy::{Storage, Usd},
 };
 use zipthink_providers::{
@@ -92,7 +93,8 @@ pub struct Call<'a> {
     pub headers: &'a HeaderMap,
     pub data_class: &'a str,
     pub origin: Option<&'a str>,
-    /// From `RateSheet::upper_bound`. A free call passes a zero amount.
+    /// From `RateSheet::upper_bound`. A free call passes a zero amount. A
+    /// call on a local connection is free whatever is passed here.
     pub bound: &'a Result<Reservation, Unbounded>,
     pub admit: Option<Admit<'a>>,
 }
@@ -166,7 +168,33 @@ impl Guard {
         })
     }
 
+    /// The charge of a call to a local runtime, which is zero whatever it
+    /// reported, or did not.
+    fn free(&self) -> Option<Evidence> {
+        let bound = self.bound.as_ref()?;
+        bound.rate_version.starts_with(LOCAL_RATE_PREFIX).then(|| {
+            Evidence::Receipt(Receipt {
+                source_id: format!("local:{}", self.attempt),
+                currency: bound.currency.clone(),
+                amount: Usd::default(),
+            })
+        })
+    }
+
     fn abandon(&mut self) -> Option<tokio::task::JoinHandle<()>> {
+        if let Some(zero) = self.free() {
+            // The outcome may be unknown, but its cost is not.
+            if let Some((run, answers)) = self.close() {
+                run.state().ambiguous |= answers && self.phase == Phase::Sent;
+            }
+            self.phase = Phase::Finished;
+            return self.spawn(|ledger, project, attempt| async move {
+                let settled = ledger.settle(project.clone(), attempt.clone(), zero).await;
+                if settled.is_err() {
+                    let _ = ledger.mark_unresolved(project, attempt).await;
+                }
+            });
+        }
         self.record_unresolved();
         self.phase = Phase::Unresolved;
         self.spawn(|ledger, project, attempt| async move {
@@ -294,7 +322,7 @@ impl Attempt {
         } = self;
         drop((response, permit));
         let trace = budget.trace_id().clone();
-        let Some(evidence) = evidence else {
+        let Some(evidence) = guard.free().or(evidence) else {
             done(guard.abandon()).await;
             return Ok(None);
         };
@@ -457,6 +485,8 @@ impl Coordinator {
     ) -> Result<Result<Attempt, RunError>, RunError> {
         budget.may_dispatch()?;
         self.allowed(budget, call.kind)?;
+        let free = local_bound(call.transport);
+        let bound = free.as_ref().unwrap_or(call.bound);
         let permit = match call.admit {
             Some(admit) => Some(budget.wait(admit()).await??),
             None => None,
@@ -474,10 +504,7 @@ impl Coordinator {
                 && !state.main_started
                 && state.main_hold.is_none()
                 && self.durable(budget).is_some()
-                && call
-                    .bound
-                    .as_ref()
-                    .is_ok_and(|b| b.amount != Usd::default())
+                && bound.as_ref().is_ok_and(|b| b.amount != Usd::default())
             {
                 drop(state);
                 return Err(budget.refused(
@@ -490,12 +517,12 @@ impl Coordinator {
             }
         };
         let mut guard = match held {
-            Some(held) if covers(&held.bound, call.bound) => held,
+            Some(held) if covers(&held.bound, bound) => held,
             held => {
                 if let Some(mut smaller) = held {
                     done(smaller.release(None)).await;
                 }
-                self.reserve(budget, call.bound).await?
+                self.reserve(budget, bound).await?
             }
         };
 
@@ -653,6 +680,22 @@ impl Coordinator {
             }
         }
     }
+}
+
+/// What a call on a local connection holds: nothing, under a rate version that
+/// names the connection and its model for history.
+fn local_bound(transport: &Transport) -> Option<Result<Reservation, Unbounded>> {
+    let destination = transport.destination();
+    let profile = destination.local()?;
+    Some(Ok(Reservation {
+        amount: Usd::default(),
+        currency: "USD".into(),
+        rate_version: format!(
+            "{LOCAL_RATE_PREFIX}{}@{}",
+            destination.id(),
+            profile.model_digest
+        ),
+    }))
 }
 
 /// Whether the hold taken for the main call is enough for what is now sent.

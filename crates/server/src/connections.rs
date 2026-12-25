@@ -18,7 +18,9 @@ use serde::Serialize;
 use zipthink_core::{
     InstallationConfig,
     capability::{Feature, Registry, Transform},
-    config::{ConnectionReadiness, CredentialStatus, MOCK_PROVIDER, OPENAI_PROVIDER},
+    config::{
+        ConnectionReadiness, CredentialStatus, LOCAL_PROVIDER, MOCK_PROVIDER, OPENAI_PROVIDER,
+    },
     envelope::Protocol,
     policy::{Storage, Usd},
 };
@@ -37,9 +39,14 @@ struct Connection {
     auth_kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     env_name: Option<String>,
-    /// Set if the connection serves Chat Completions and Responses, not Messages.
+    /// Set if the connection is the kind `openai` names: it serves Chat
+    /// Completions, and unless local also Responses, not Messages.
     #[serde(skip_serializing_if = "Option::is_none")]
     protocol: Option<Protocol>,
+    /// A runtime on this machine. Its readiness is checked before each send,
+    /// not here.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    local: bool,
     status: Status,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<&'static str>,
@@ -150,7 +157,9 @@ fn connection(config: &InstallationConfig, found: ConnectionReadiness) -> Connec
     let provider = found.provider.as_str();
     let mock = provider == MOCK_PROVIDER;
     let storage = config.effective_policy().policy().storage;
-    let openai = provider == OPENAI_PROVIDER;
+    let local = provider == LOCAL_PROVIDER;
+    // A local runtime is reached as the OpenAI connection, for chat only.
+    let openai = provider == OPENAI_PROVIDER || local;
     let chat_one = config.openai.as_ref().map(|alias| alias.as_str());
     let named = chat_one == Some(found.alias.as_str());
     // `openai` names the connection of its own protocols, apart from `selected`.
@@ -160,7 +169,8 @@ fn connection(config: &InstallationConfig, found: ConnectionReadiness) -> Connec
         let selected = found.alias == config.selected.as_str();
         (!selected && !(mock && named)).then_some("not_selected")
     };
-    let (status, reason) = if !mock && !["anthropic", OPENAI_PROVIDER].contains(&provider) {
+    let supported = ["anthropic", OPENAI_PROVIDER, LOCAL_PROVIDER];
+    let (status, reason) = if !mock && !supported.contains(&provider) {
         (Status::Disabled, Some("provider_not_supported"))
     } else if found.status == CredentialStatus::Unsupported {
         (Status::Disabled, Some("unsupported_auth"))
@@ -173,8 +183,10 @@ fn connection(config: &InstallationConfig, found: ConnectionReadiness) -> Connec
             .endpoint_problem
             .or(no_address.then_some("no_base_url"))
             .or(found.policy_problem)
-            .or((!mock && config.project_spend_limit == Usd::default())
-                .then_some("zero_spend_limit"))
+            .or(
+                (!mock && !local && config.project_spend_limit == Usd::default())
+                    .then_some("zero_spend_limit"),
+            )
             .or(found.model_problem)
             .or((storage == Storage::None).then_some("storage_none"))
             .or(unused);
@@ -188,6 +200,7 @@ fn connection(config: &InstallationConfig, found: ConnectionReadiness) -> Connec
         auth_kind: found.auth_kind.as_str(),
         env_name: found.env_name,
         protocol: openai.then_some(Protocol::OpenaiChatCompletions),
+        local,
         status,
         reason,
     }
@@ -216,9 +229,23 @@ fn protocols(config: &InstallationConfig, native_open: bool) -> Vec<Route> {
             reason: Some("no_openai_connection"),
         },
     };
+    let named = config.openai.as_ref();
+    let local = named
+        .and_then(|alias| config.connection(alias.as_str()))
+        .is_some_and(|c| c.provider.as_str() == LOCAL_PROVIDER);
+    let responses = match local {
+        false => openai("openai_responses", "/v1/responses"),
+        true => Route {
+            protocol: "openai_responses",
+            path: "/v1/responses",
+            status: Status::Disabled,
+            env_name: None,
+            reason: Some("local_connection_chat_only"),
+        },
+    };
     vec![
         served("anthropic_messages", "/v1/messages"),
         openai("openai_chat_completions", "/v1/chat/completions"),
-        openai("openai_responses", "/v1/responses"),
+        responses,
     ]
 }

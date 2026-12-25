@@ -240,6 +240,10 @@ settings! {
     storage: Storage = "privacy.storage", Storage::Metadata, narrow;
     /// Connection aliases that may receive data.
     allowed_connections: BTreeSet<Alias> = "privacy.allowed_connections", BTreeSet::new(), subset;
+    /// Only a local runtime or a loopback mock may receive data. Any layer may
+    /// turn it on and none can turn it off. Off is left out of an export, so
+    /// that earlier documents keep their revisions.
+    local_only: bool = "privacy.local_only", false, most;
 }
 
 fn section(name: &str) -> bool {
@@ -512,7 +516,14 @@ impl PolicyV1 {
     /// `sha256:` and the hex digest of the canonical values, as
     /// [`EffectivePolicy::revision`].
     pub fn revision(&self) -> String {
-        digest(&canonical(self.values()))
+        digest(&canonical(self.stored_values()))
+    }
+
+    /// The values that an export and a revision are made of.
+    fn stored_values(&self) -> Vec<(&'static str, Value)> {
+        let mut values = self.values();
+        values.retain(|(path, _)| self.local_only || *path != "privacy.local_only");
+        values
     }
 }
 
@@ -546,7 +557,7 @@ impl EffectivePolicy {
     /// Canonical JSON of every value: sorted keys and sets, decimal strings,
     /// no origins. It is a valid installation policy with the same revision.
     pub fn export(&self) -> String {
-        canonical(self.policy.values())
+        canonical(self.policy.stored_values())
     }
 
     /// Each value with its source, ordered by field.

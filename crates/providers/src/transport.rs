@@ -14,7 +14,10 @@ use zipthink_core::{
     UpstreamRequestId, config::Connection, policy::PolicyV1,
 };
 
-use crate::credentials::{Ask, Destination, Refusal, SecretLookup};
+use crate::{
+    credentials::{Ask, Destination, Refusal, SecretLookup},
+    local::{self, ModelFile},
+};
 
 const ANTHROPIC_VERSION: &str = "anthropic-version";
 
@@ -74,6 +77,8 @@ pub struct Transport {
     base: Url,
     client: Client,
     secrets: SecretLookup,
+    /// Kept for a local connection.
+    model_file: ModelFile,
 }
 
 impl Transport {
@@ -104,6 +109,7 @@ impl Transport {
             base,
             client,
             secrets,
+            model_file: ModelFile::default(),
         })
     }
 
@@ -111,8 +117,20 @@ impl Transport {
         &self.destination
     }
 
-    /// The local half of [`Transport::send_once`]: protocol, origin, model,
-    /// data class and policy. It reads no secret and sends nothing.
+    /// Starts hashing a local connection's model file, so that the first
+    /// request does not spend its deadline on a large one. The result is only
+    /// remembered: every send still checks it.
+    pub fn warm(&self) {
+        if let Some(profile) = self.destination.local().cloned() {
+            let file = self.model_file.clone();
+            // Not a runtime task, which would hold up a shutdown.
+            std::thread::spawn(move || file.check(&profile));
+        }
+    }
+
+    /// The first half of [`Transport::send_once`]: protocol, origin, model,
+    /// data class and policy, and for a local connection what the request
+    /// holds. It reads no secret and sends nothing.
     pub fn check(&self, request: &SendRequest<'_>) -> Result<(), RunError> {
         let view = request.native.view();
         let ask = Ask {
@@ -123,11 +141,48 @@ impl Transport {
         };
         self.destination
             .permit(ask, request.policy)
-            .map(drop)
-            .map_err(|refusal| refusal.into_run_error(request.trace_id.clone()))
+            .map_err(|refusal| refusal.into_run_error(request.trace_id.clone()))?;
+        self.check_local(request)
+    }
+
+    fn check_local(&self, request: &SendRequest<'_>) -> Result<(), RunError> {
+        let Some(profile) = self.destination.local() else {
+            return Ok(());
+        };
+        local::check_request(request.native.bytes(), profile).map_err(|(code, field, reason)| {
+            RunError::new(code, request.trace_id.clone())
+                .with_stage(Stage::Validation)
+                .with_field(field, reason)
+        })
+    }
+
+    /// The model file and the runtime of a local connection, before its
+    /// request leaves. Any failure says that nothing was sent.
+    async fn ready(&self, trace: &TraceId) -> Result<(), RunError> {
+        let Some(profile) = self.destination.local() else {
+            return Ok(());
+        };
+        let credential = self
+            .destination
+            .credential(&self.secrets)
+            .map_err(|refusal| refusal.into_run_error(trace.clone()))?;
+        local::ready(
+            profile,
+            &self.model_file,
+            &self.client,
+            &self.base,
+            credential,
+        )
+        .await
+        .map_err(|unready| {
+            RunError::new(ErrorCode::Unsupported, trace.clone())
+                .with_stage(Stage::Dispatch)
+                .with_field(unready.field(), unready.reason())
+        })
     }
 
     /// Checks the destination, reads the credential and sends at most once.
+    /// A local runtime is first asked what it serves, see [`local`].
     ///
     /// Any status below 300 or from 400 is a response, to be classified by the
     /// caller. A redirect is an error. The error's delivery state is `NotSent`
@@ -151,8 +206,13 @@ impl Transport {
             .destination
             .permit(ask, request.policy)
             .map_err(refuse)?;
+        self.check_local(&request)?;
         if cancel.is_cancelled() {
             return Err(cancelled(trace, DeliveryState::NotSent));
+        }
+        match cancel.run_until_cancelled(self.ready(trace)).await {
+            None => return Err(cancelled(trace, DeliveryState::NotSent)),
+            Some(ready) => ready?,
         }
         let mut url = self.base.clone();
         url.set_path(path);

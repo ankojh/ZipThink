@@ -121,6 +121,16 @@ pub struct ChargeFacts {
     pub estimate: Option<Usd>,
 }
 
+/// What an attempt on a local connection adds to the record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LocalAttempt {
+    pub connection: String,
+    pub model_digest: String,
+    /// From dispatch to the end of the answer, waiting included. It is not
+    /// compute time.
+    pub elapsed_ms: Option<u64>,
+}
+
 /// One attempt as stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttemptFacts {
@@ -132,6 +142,7 @@ pub struct AttemptFacts {
     pub charge: Option<ChargeFacts>,
     /// Evidence that the ledger kept for review instead of applying.
     pub conflicts: u32,
+    pub local: Option<LocalAttempt>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -154,6 +165,8 @@ pub enum CostBasis {
     Receipt,
     /// Priced locally from the provider's usage counters.
     Usage,
+    /// A local runtime is never priced, so it charges nothing.
+    Local,
 }
 
 /// Amounts are nanodollars. `None` means not known, never zero.
@@ -178,6 +191,8 @@ pub struct AttemptView {
     pub cost: AttemptCost,
     pub usage: Option<Usage>,
     pub ledger_conflict: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local: Option<LocalAttempt>,
 }
 
 /// Known, estimated and unresolved money, kept apart.
@@ -213,7 +228,9 @@ fn cost(attempt: &AttemptFacts) -> AttemptCost {
         Some(charge) if charge.hold == HoldFact::Settled => {
             cost.status = CostStatus::Known;
             cost.amount_nanousd = Some(charge.spent);
-            cost.basis = Some(if charge.confirmed {
+            cost.basis = Some(if attempt.local.is_some() {
+                CostBasis::Local
+            } else if charge.confirmed {
                 CostBasis::Receipt
             } else {
                 CostBasis::Usage
@@ -402,6 +419,18 @@ pub fn fold(
                 .find(|(_, e)| e.attempt_id.as_ref() == Some(&attempt.id) && e.usage.is_some())
                 .and_then(|(_, e)| e.usage),
             ledger_conflict: attempt.conflicts > 0,
+            local: attempt.local.clone().map(|local| LocalAttempt {
+                elapsed_ms: events
+                    .iter()
+                    .rev()
+                    .find(|(_, e)| {
+                        e.attempt_id.as_ref() == Some(&attempt.id)
+                            && matches!(e.kind, EventKind::Delivered | EventKind::Failed)
+                    })
+                    .zip(attempt.dispatched_at_unix_ms)
+                    .map(|((_, e), from)| e.at_unix_ms.saturating_sub(from)),
+                ..local
+            }),
         })
         .collect();
     Fold {

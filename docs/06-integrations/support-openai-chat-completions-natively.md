@@ -3,7 +3,9 @@
 `POST /v1/chat/completions` sends your request to the OpenAI connection
 unchanged, once, and returns the answer unchanged. Nothing is edited, optimized
 or retried. Limits, policies, spending, capture, traces and bypass work as for
-Messages.
+Messages. `openai:` may instead name a
+[local runtime](connect-an-approved-local-inference-server.md), which has its
+own request rules.
 
 ## Set up
 

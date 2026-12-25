@@ -5,7 +5,9 @@ use std::{collections::BTreeSet, ffi::OsString, fmt, sync::Arc};
 use reqwest::header::{AUTHORIZATION, HeaderName, HeaderValue};
 use zipthink_core::{
     ErrorCode, Protocol, RetryClass, RunError, Stage, TraceId,
-    config::{AuthKind, Connection, Endpoint, MOCK_PROVIDER},
+    config::{
+        AuthKind, Connection, Endpoint, LOCAL_PROVIDER, LocalProfile, MOCK_PROVIDER, stays_local,
+    },
     policy::{Alias, PolicyV1},
 };
 
@@ -46,6 +48,8 @@ pub enum Refusal {
     /// The caller expected another scheme, host or port.
     OriginMismatch,
     ConnectionNotAllowed,
+    /// `privacy.local_only` is on and the destination is not on this machine.
+    LocalOnly,
     ModelNotAllowed,
     DataClassNotAllowed,
     CredentialMissing,
@@ -63,6 +67,7 @@ impl Refusal {
             Self::NoOrigin | Self::HttpsRequired | Self::OriginMismatch => "connection.base_url",
             Self::UnsupportedProtocol => "protocol",
             Self::ConnectionNotAllowed => "policy.privacy.allowed_connections",
+            Self::LocalOnly => "policy.privacy.local_only",
             Self::ModelNotAllowed => "model",
             Self::DataClassNotAllowed => "data_class",
             Self::CredentialMissing | Self::CredentialInvalid => "connection.credential",
@@ -79,6 +84,7 @@ impl Refusal {
             Self::UnsupportedProtocol => "unsupported_protocol",
             Self::OriginMismatch => "origin_mismatch",
             Self::ConnectionNotAllowed => "not_allowed_by_policy",
+            Self::LocalOnly => "destination_is_not_local",
             Self::ModelNotAllowed => "model_not_allowed",
             Self::DataClassNotAllowed => "data_class_not_allowed",
             Self::CredentialMissing => "missing",
@@ -91,6 +97,7 @@ impl Refusal {
     pub fn into_run_error(self, trace_id: TraceId) -> RunError {
         let (code, stage) = match self {
             Self::ConnectionNotAllowed
+            | Self::LocalOnly
             | Self::ModelNotAllowed
             | Self::DataClassNotAllowed
             | Self::OriginMismatch
@@ -144,13 +151,14 @@ pub struct Destination {
     data_classes: BTreeSet<Alias>,
     renderer_fields: Option<BTreeSet<Alias>>,
     api_version: Option<String>,
+    local: Option<Arc<LocalProfile>>,
 }
 
 impl Destination {
     pub fn new(connection: &Connection) -> Result<Self, Refusal> {
         if !matches!(
             connection.provider.as_str(),
-            MOCK_PROVIDER | "anthropic" | "openai"
+            MOCK_PROVIDER | "anthropic" | "openai" | LOCAL_PROVIDER
         ) {
             return Err(Refusal::UnsupportedProvider);
         }
@@ -170,6 +178,7 @@ impl Destination {
             data_classes: connection.data_classes.clone(),
             renderer_fields: connection.renderer_fields.clone(),
             api_version: connection.api_version.clone(),
+            local: connection.local.clone().map(Arc::new),
         })
     }
 
@@ -179,6 +188,11 @@ impl Destination {
 
     pub fn origin(&self) -> &Endpoint {
         &self.origin
+    }
+
+    /// The approved runtime and model, of a local connection only.
+    pub fn local(&self) -> Option<&Arc<LocalProfile>> {
+        self.local.as_ref()
     }
 
     pub(crate) fn api_version(&self) -> Option<&str> {
@@ -197,7 +211,11 @@ impl Destination {
         let takes = |provider| [MOCK_PROVIDER, provider].contains(&self.provider.as_str());
         let path = match ask.protocol {
             Protocol::AnthropicMessages if takes("anthropic") => "/v1/messages",
-            Protocol::OpenaiChatCompletions if takes("openai") => "/v1/chat/completions",
+            Protocol::OpenaiChatCompletions
+                if takes("openai") || self.provider.as_str() == LOCAL_PROVIDER =>
+            {
+                "/v1/chat/completions"
+            }
             Protocol::OpenaiResponses if takes("openai") => "/v1/responses",
             _ => return Err(Refusal::UnsupportedProtocol),
         };
@@ -216,6 +234,10 @@ impl Destination {
         }
         if !policy.allowed_connections.contains(&self.id.0) {
             return Err(Refusal::ConnectionNotAllowed);
+        }
+        // Whatever the call is for: a helper or a fallback is asked the same.
+        if policy.local_only && !stays_local(self.provider.as_str(), Some(&self.origin)) {
+            return Err(Refusal::LocalOnly);
         }
         Ok(path)
     }

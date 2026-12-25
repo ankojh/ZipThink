@@ -208,3 +208,55 @@ fn test_a06_3() {
     }
     assert!(upstream.accept().is_err(), "nothing was sent upstream");
 }
+
+/// The offline check of a local profile: the model file, and nothing asked of
+/// the runtime.
+#[test]
+fn test_i08_1() {
+    let root = tempfile::tempdir().unwrap();
+    let (path, model) = (
+        root.path().join("config.yaml"),
+        root.path().join("model.gguf"),
+    );
+    let runtime = TcpListener::bind("127.0.0.1:0").unwrap();
+    runtime.set_nonblocking(true).unwrap();
+    // The SHA-256 of `approved weights`.
+    let yaml = format!(
+        r#"
+version: 1
+project: prj_test
+selected: laptop
+connections:
+  - alias: laptop
+    provider: local
+    base_url: "http://{address}"
+    auth: {{kind: none}}
+    models: [small]
+    local:
+      runtime_build: b1
+      model_file: "{model}"
+      model_digest: "sha256:f4a1176dd9892227eeca6e4ba005fde9443f89d253475bd76457b849537d87c0"
+      context_limit: 4096
+policy:
+  version: 1
+  mode: observe
+"#,
+        address = runtime.local_addr().unwrap(),
+        model = model.display()
+    );
+    fs::write(&path, yaml).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+
+    let (_, missing) = report(&path, None);
+    let file = "connections.laptop.model_file";
+    assert_eq!(check(&missing, file), ("failed", "model_file_missing"));
+    assert_eq!(missing["ready"], false);
+    assert!(!model.exists(), "nothing fetches a model");
+
+    fs::write(&model, "approved weights").unwrap();
+    let (_, found) = report(&path, None);
+    assert_eq!(check(&found, file), ("ok", "digest_approved"));
+    let unasked = check(&found, "connections.laptop.runtime");
+    assert_eq!(unasked, ("warning", "unverified"));
+    assert!(runtime.accept().is_err(), "doctor opened a connection");
+}

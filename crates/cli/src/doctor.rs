@@ -1,5 +1,6 @@
 //! `zipthink doctor --offline`: one typed report, rendered as text or JSON.
-//! It opens no connection and sends nothing.
+//! It opens no connection and sends nothing, so a local runtime stays
+//! unverified: only its model file is checked.
 
 use std::{
     ffi::OsString,
@@ -18,6 +19,7 @@ use zipthink_core::{
     config::{ConnectionReadiness, CredentialStatus},
     policy::Retention,
 };
+use zipthink_providers::local::check_model_file;
 use zipthink_store::{KeyError, check_content_key};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
@@ -88,6 +90,29 @@ impl Report {
             (None, Some(code)) => self.check(name("models"), Status::Warning, code),
             (None, None) => self.check(name("models"), Status::Ok, "registered"),
         }
+    }
+
+    /// Reads each local model file against its digest. No runtime is asked, so
+    /// none is verified. Whether the selected one, if local, passed.
+    fn local_models(&mut self, config: &InstallationConfig) -> bool {
+        let mut selected = true;
+        for connection in &config.connections {
+            let Some(profile) = &connection.local else {
+                continue;
+            };
+            let alias = connection.alias.as_str();
+            let (status, code) = match check_model_file(profile) {
+                Ok(()) => (Status::Ok, "digest_approved"),
+                Err(unready) => {
+                    selected &= connection.alias != config.selected;
+                    (Status::Failed, unready.reason())
+                }
+            };
+            self.check(format!("connections.{alias}.model_file"), status, code);
+            let name = format!("connections.{alias}.runtime");
+            self.check(name, Status::Warning, "unverified");
+        }
+        selected
     }
 
     fn permissions(&mut self, name: &str, path: &Path) {
@@ -223,9 +248,10 @@ pub fn doctor(path: &Path, env: &dyn Fn(&str) -> Option<OsString>) -> Report {
     for connection in report.connections.clone() {
         report.connection(&connection);
     }
+    let approved = report.local_models(&config);
     report.ready = report
         .connections
         .iter()
-        .any(|c| c.alias == config.selected.as_str() && c.usable());
+        .any(|c| c.alias == config.selected.as_str() && c.usable() && approved);
     report
 }

@@ -15,6 +15,8 @@ const REASONS: Record<string, string> = {
   not_selected: "It is configured but is not the selected connection",
   no_openai_connection: "No connection is named by the openai setting",
   not_the_openai_connection: "The openai setting does not name it",
+  local_only: "policy.privacy.local_only refuses every destination off this machine",
+  local_connection_chat_only: "A local connection serves Chat Completions only",
 };
 
 export function reasonText(reason: string | undefined): string {
@@ -36,11 +38,12 @@ export function curlExample(origin: string, keyName: string, model: string): str
   ].join("\n");
 }
 
-export function chatExample(origin: string, keyName: string, model: string): string {
+/** `tier` is for a paid connection; a local one refuses the field. */
+export function chatExample(origin: string, keyName: string, model: string, tier = true): string {
   return [
     `curl ${origin}/v1/chat/completions \\`,
     `  -H "authorization: Bearer $${keyName}" \\`,
     `  -H 'content-type: application/json' \\`,
-    `  -d '{"model":"${model}","max_completion_tokens":64,"service_tier":"default","messages":[{"role":"user","content":"Hi"}]}'`,
+    `  -d '{"model":"${model}","max_completion_tokens":64,${tier ? '"service_tier":"default",' : ""}"messages":[{"role":"user","content":"Hi"}]}'`,
   ].join("\n");
 }

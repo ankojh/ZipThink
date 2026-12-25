@@ -61,12 +61,14 @@ export interface Attempt {
   cost: {
     status: "known" | "unresolved" | "pending" | "not_sent";
     amount_nanousd: number | null;
-    basis: "receipt" | "usage" | null;
+    basis: "receipt" | "usage" | "local" | null;
     estimated_nanousd: number | null;
     reserved_bound_nanousd: number | null;
   };
   usage: Usage | null;
   ledger_conflict: boolean;
+  /** Set for an attempt on a local connection. */
+  local?: { connection: string; model_digest: string; elapsed_ms: number | null };
 }
 
 export interface Step {

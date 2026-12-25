@@ -312,6 +312,8 @@ pub struct Jobs {
     capture: Option<Capture>,
     judge: Option<JudgeSettings>,
     judge_lock: tokio::sync::Mutex<()>,
+    /// Why a paid job is refused when there are no [`PaidDeps`].
+    no_paid: &'static str,
     /// For agreement with `direct`; held in memory only.
     answers: Mutex<SeenAnswers>,
 }
@@ -350,6 +352,7 @@ impl Jobs {
             capture: None,
             judge: None,
             judge_lock: tokio::sync::Mutex::default(),
+            no_paid: "paid_not_available",
             answers: Mutex::default(),
         }
     }
@@ -357,6 +360,12 @@ impl Jobs {
     /// The models the installation authorizes for comparisons.
     pub fn with_models(mut self, models: Models) -> Self {
         self.models = models;
+        self
+    }
+
+    /// Says why this installation has no paid jobs.
+    pub fn without_paid(mut self, reason: &'static str) -> Self {
+        self.no_paid = reason;
         self
     }
 
@@ -625,7 +634,7 @@ impl Jobs {
             return invalid("mode", "paid_needs_durable_storage");
         }
         let Some(paid) = &self.parts.paid else {
-            return invalid("mode", "paid_not_available");
+            return invalid("mode", self.no_paid);
         };
         if paid.policy.storage == Storage::None {
             return invalid("mode", "paid_needs_durable_storage");
@@ -1090,7 +1099,7 @@ impl Jobs {
         (request, checked): (NativeEnvelope, bool),
         token: &CancellationToken,
     ) -> Result<(CellEnd, Option<Judging>), &'static str> {
-        let paid = self.parts.paid.as_ref().ok_or("paid_not_available")?;
+        let paid = self.parts.paid.as_ref().ok_or(self.no_paid)?;
         if claim.price_revision.as_deref() != Some(paid.prices.version()) {
             return Err("price_revision_changed");
         }

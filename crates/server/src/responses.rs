@@ -16,7 +16,7 @@ use axum::{
 use zipthink_accounting::Measurement;
 use zipthink_core::{
     ActionLog, ErrorCode, Fingerprint, NativeEnvelope, Protocol, Scope, StoreError, TraceId, Trust,
-    config::{Connection, OPENAI_PROVIDER},
+    config::{Connection, LOCAL_PROVIDER, OPENAI_PROVIDER},
     policy::Storage,
 };
 use zipthink_providers::{
@@ -148,6 +148,11 @@ impl Dialect for Responses {
         _: &HeaderMap,
         connection: Served<'_>,
     ) -> Result<Facts, Refused> {
+        // `openai` may name a local runtime, which is sent Chat Completions only.
+        if connection.provider == LOCAL_PROVIDER {
+            let code = ErrorCode::Unsupported;
+            return Err((code, "openai", "local_connection_does_not_serve_responses"));
+        }
         let priced = connection.provider == OPENAI_PROVIDER;
         let request = Request::read(native.bytes(), priced).map_err(|refusal| match refusal {
             Refusal::Unbounded(field, reason) => (ErrorCode::MalformedRequest, field, reason),

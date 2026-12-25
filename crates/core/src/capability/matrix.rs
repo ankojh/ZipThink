@@ -15,6 +15,9 @@ A combination without a row is unsupported. So is a request with any field or bl
 recognize. `supported` allows the listed edits, `native_only` carries the original bytes unchanged, and
 `unsupported` is rejected before dispatch.
 
+A local runtime has no rows here. Its tested builds and model digests, with mock and real evidence apart, are in
+[config/capabilities/local/](../config/capabilities/local/llama-server.yaml).
+
 Regenerate from the repository root with `cargo run --locked -p zipthink-core --example compatibility`.
 ";
 

@@ -26,7 +26,8 @@ takes effect at once; there is no fallback to another connection.
 Only `anthropic-version`, `anthropic-beta`, `content-type` and `accept` are
 copied from the client. Body bytes are unchanged. TLS is always verified against
 the system trust store (`SSL_CERT_FILE` is honoured). Plain HTTP works only for
-`provider: mock` on loopback; a mock may take a test key. There are no
+`provider: mock` and `provider: local` (a [local runtime](../06-integrations/connect-an-approved-local-inference-server.md))
+on loopback; a mock may take a test key. There are no
 redirects, retries, proxies, cookies or connection reuse.
 
 Use a key or token the provider permits for API use. A subscription does not by

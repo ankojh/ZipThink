@@ -8,6 +8,8 @@ selected: mock
 # (/v1/chat/completions) and Responses (/v1/responses). It is separate from
 # `selected`; unset, those routes refuse every request.
 # openai: gpt
+# A llama-server on this machine may serve /v1/chat/completions instead; see
+# docs/06-integrations/connect-an-approved-local-inference-server.md.
 server:
   listen: 127.0.0.1:8787
   # Native clients authenticate with the key in this server variable. While it
@@ -99,3 +101,5 @@ policy:
     source_retention: request
     storage: metadata
     allowed_connections: [mock]
+    # Refuses every destination but a local runtime or the loopback mock.
+    # local_only: true

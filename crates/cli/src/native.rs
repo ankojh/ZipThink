@@ -10,7 +10,7 @@ use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
     Clock, InstallationConfig, Limit, LimitScope, RunStore,
     capability::Registry,
-    config::{Connection, Endpoint, MOCK_PROVIDER, OPENAI_PROVIDER},
+    config::{Connection, Endpoint, LOCAL_PROVIDER, MOCK_PROVIDER, OPENAI_PROVIDER},
 };
 use zipthink_eval::{
     jobs::{Capture, JobQueue, Jobs, JobsParts, PaidDeps, SuiteSource, Variants},
@@ -181,9 +181,11 @@ pub async fn installation(
             .await
             .map_err(|error| format!("comparison jobs: {error}"))?,
     };
-    // A paid job needs a ledger that outlives the process.
+    // A paid job needs a ledger that outlives the process. A local connection
+    // has no prices, so a job cannot run it as if it had.
+    let local = connection.provider.as_str() == LOCAL_PROVIDER;
     let paid = match (&ledger, Transport::new(&connection, environment_lookup())) {
-        (Some(ledger), Ok(transport)) => Some(PaidDeps {
+        (Some(ledger), Ok(transport)) if !local => Some(PaidDeps {
             coordinator: Coordinator::new(clock.clone(), Some(ledger.clone())),
             ledger: ledger.clone(),
             runs: runs.clone(),
@@ -213,6 +215,9 @@ pub async fn installation(
         clock: clock.clone(),
     });
     let mut jobs = jobs.with_models(models);
+    if local {
+        jobs = jobs.without_paid("local_connection_not_priced");
+    }
     if let (true, Some(content)) = (capturing, &content) {
         jobs = jobs.with_capture(Capture {
             content: content.clone(),
@@ -339,7 +344,11 @@ pub async fn open(
                 clock: clock.clone(),
                 permits: parts.permits.clone(),
             };
-            let chat = Messages::chat_completions(openai_parts(), Some(controls.clone()));
+            let chat_parts = openai_parts();
+            if let Some(transport) = &chat_parts.transport {
+                transport.warm();
+            }
+            let chat = Messages::chat_completions(chat_parts, Some(controls.clone()));
             let responses = Messages::responses(
                 openai_parts(),
                 Some(controls.clone()),

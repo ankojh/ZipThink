@@ -81,6 +81,11 @@ export const WORDS: Record<Path, Words> = {
     label: "Allowed connections",
     help: "Where requests may be sent. An empty list allows none.",
   },
+  "privacy.local_only": {
+    group: "Privacy",
+    label: "Local only",
+    help: "Send only to a runtime or mock on this machine. Once on, no lower layer turns it off.",
+  },
   "privacy.capture_content": {
     group: "Privacy",
     label: "Capture content",

@@ -6,6 +6,7 @@
 
 pub mod anthropic;
 mod credentials;
+pub mod local;
 pub mod openai;
 mod sse;
 mod transport;

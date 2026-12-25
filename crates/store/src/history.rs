@@ -16,10 +16,10 @@ use zipthink_core::{
     PrincipalId, ProjectId, ReasonCode, RunId, SessionId, SourceRef, StoreError, TaskId,
     TaskOutcome, TraceId,
     changes::SentContext,
-    config::owned_by_current_user,
+    config::{LOCAL_RATE_PREFIX, owned_by_current_user},
     events::{
-        AttemptFacts, ChargeFacts, Costs, Fold, HoldFact, Outcome, OutcomeWrite, Route,
-        RouteChoice, TaskResult, Timing, TransportState, fold,
+        AttemptFacts, ChargeFacts, Costs, Fold, HoldFact, LocalAttempt, Outcome, OutcomeWrite,
+        Route, RouteChoice, TaskResult, Timing, TransportState, fold,
     },
     policy::Usd,
 };
@@ -775,7 +775,7 @@ async fn attempts(
     // Every scope of an attempt's reservation has the same amount and state.
     let rows = sqlx::query(
         "SELECT a.id, a.run_id, a.state, a.created_at, a.dispatched_at, \
-         v.amount, v.currency, v.state AS hold, \
+         v.amount, v.currency, v.rate_version, v.state AS hold, \
          (SELECT SUM(j.spent_delta) FROM ledger_journal j \
           WHERE j.project_id = a.project_id AND j.attempt_id = a.id) AS spent, \
          (SELECT j.evidence FROM ledger_journal j WHERE j.project_id = a.project_id \
@@ -859,6 +859,15 @@ fn attempt(row: &SqliteRow) -> Result<AttemptFacts, StoreError> {
         dispatched_at_unix_ms: dispatched,
         charge,
         conflicts: u32::try_from(number("conflicts")?.unwrap_or(0)).unwrap_or(u32::MAX),
+        local: maybe(row, "rate_version")?.and_then(|version| {
+            let (connection, model_digest) =
+                version.strip_prefix(LOCAL_RATE_PREFIX)?.rsplit_once('@')?;
+            Some(LocalAttempt {
+                connection: connection.into(),
+                model_digest: model_digest.into(),
+                elapsed_ms: None,
+            })
+        }),
     })
 }
 

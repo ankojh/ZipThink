@@ -20,6 +20,8 @@ const REASONS: Record<string, string> = {
   not_the_current_sheet: "The price sheet changed. Reload and check the new one.",
   model_not_priced: "The price sheet has no current price for a chosen model.",
   paid_not_available: "Paid jobs are not available on this installation.",
+  local_connection_not_priced:
+    "The selected connection is local and has no prices, so it runs no paid job.",
   paid_needs_durable_storage: "Paid jobs need stored history (privacy.storage).",
   paid_needs_run_permission: "You may not start paid jobs.",
   case_not_allowed_for_connection: "A case of this suite may not be sent to the connection.",

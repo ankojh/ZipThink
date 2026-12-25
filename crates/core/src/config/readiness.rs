@@ -4,7 +4,7 @@ use std::ffi::OsString;
 
 use serde::Serialize;
 
-use super::{AuthKind, Connection, InstallationConfig, MOCK_PROVIDER};
+use super::{AuthKind, Connection, InstallationConfig, LOCAL_PROVIDER, MOCK_PROVIDER, stays_local};
 use crate::{capability::Registry, policy::Usd};
 
 /// What is known about a connection's credential.
@@ -95,9 +95,14 @@ impl InstallationConfig {
         let endpoint_problem = connection.endpoint_problem();
 
         let policy = self.effective_policy().policy();
+        // Neither is priced, so neither needs a spend limit.
+        let free = mock || provider == LOCAL_PROVIDER;
+        let remote = !stays_local(provider, connection.base_url.as_ref());
         let policy_problem = if !policy.allowed_connections.contains(&connection.alias) {
             Some("not_allowed_by_policy")
-        } else if !mock && policy.max_spend == Usd::default() {
+        } else if policy.local_only && remote {
+            Some("local_only")
+        } else if !free && policy.max_spend == Usd::default() {
             Some("zero_spend_limit")
         } else {
             None

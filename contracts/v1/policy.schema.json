@@ -138,6 +138,9 @@
         "capture_content": {
           "type": "boolean"
         },
+        "local_only": {
+          "type": "boolean"
+        },
         "source_retention": {
           "enum": [
             "request",

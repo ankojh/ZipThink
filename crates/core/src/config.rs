@@ -39,6 +39,11 @@ pub const EXAMPLE_CONFIG: &str = include_str!("../../../config/example.yaml");
 pub const MOCK_PROVIDER: &str = "mock";
 /// The provider of the OpenAI protocols, the only ones it takes.
 pub const OPENAI_PROVIDER: &str = "openai";
+/// A `llama-server` that the operator runs on this machine.
+pub const LOCAL_PROVIDER: &str = "local";
+/// Starts the rate version of a call to a [`LOCAL_PROVIDER`] connection, which
+/// is never priced: `local:<connection>@<model digest>`.
+pub const LOCAL_RATE_PREFIX: &str = "local:";
 
 /// The data class of content nobody has classified, and the only one a
 /// connection accepts unless it lists others.
@@ -161,7 +166,12 @@ impl Endpoint {
     }
 
     pub fn is_loopback(&self) -> bool {
-        self.host == "localhost" || self.host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+        self.host == "localhost" || self.is_loopback_address()
+    }
+
+    /// A loopback IP literal. A name, even `localhost`, can resolve elsewhere.
+    pub fn is_loopback_address(&self) -> bool {
+        self.host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
     }
 }
 
@@ -206,6 +216,36 @@ pub struct Connection {
     /// The provider may keep responses of this connection, and they may be
     /// continued. Without it, only stateless requests are sent.
     pub allow_stored_responses: bool,
+    /// Set for [`LOCAL_PROVIDER`], and only for it.
+    pub local: Option<LocalProfile>,
+}
+
+/// The one runtime and model that a local connection is approved for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalProfile {
+    /// The `build_info` that the runtime reports.
+    pub runtime_build: String,
+    /// The absolute path that the runtime was started with.
+    pub model_file: String,
+    /// `sha256:` and the hex digest of that file.
+    pub model_digest: String,
+    /// The most tokens of one request and its answer.
+    pub context_limit: u64,
+    /// Streamed answers were checked with this runtime and model.
+    pub streaming: bool,
+    /// `response_format` was checked with this runtime and model.
+    pub structured_output: bool,
+}
+
+/// Whether data sent to this destination stays on this machine: a local
+/// runtime, or a mock that is in process or on loopback. Everything that sends
+/// data under `privacy.local_only` asks this.
+pub fn stays_local(provider: &str, origin: Option<&Endpoint>) -> bool {
+    match provider {
+        LOCAL_PROVIDER => origin.is_some_and(Endpoint::is_loopback_address),
+        MOCK_PROVIDER => origin.is_none_or(Endpoint::is_loopback),
+        _ => false,
+    }
 }
 
 impl Connection {
@@ -216,13 +256,21 @@ impl Connection {
             MOCK_PROVIDER => self.auth != AuthKind::Unsupported,
             "anthropic" => matches!(self.auth, AuthKind::ApiKey | AuthKind::Bearer),
             OPENAI_PROVIDER => self.auth == AuthKind::Bearer,
+            LOCAL_PROVIDER => matches!(self.auth, AuthKind::None | AuthKind::Bearer),
             _ => false,
         }
     }
 
     /// Why the origin may not be used, if it may not. Plain HTTP is for a
-    /// mock on loopback only.
+    /// mock or a local runtime on loopback only, and a local runtime is at a
+    /// loopback IP address.
     pub fn endpoint_problem(&self) -> Option<&'static str> {
+        if self.provider.as_str() == LOCAL_PROVIDER {
+            let url = self.base_url.as_ref();
+            return url
+                .filter(|url| !url.is_loopback_address())
+                .map(|_| "loopback_address_required");
+        }
         let local_mock =
             |url: &Endpoint| self.provider.as_str() == MOCK_PROVIDER && url.is_loopback();
         self.base_url
@@ -393,6 +441,13 @@ fn known_path(path: &[Step]) -> String {
         "connections.api_version",
         "connections.accounting",
         "connections.allow_stored_responses",
+        "connections.local",
+        "connections.local.runtime_build",
+        "connections.local.model_file",
+        "connections.local.model_digest",
+        "connections.local.context_limit",
+        "connections.local.streaming",
+        "connections.local.structured_output",
         "evaluation",
         "evaluation.main_model",
         "evaluation.cheap_model",
@@ -583,7 +638,10 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
     if let Some(named) = &openai {
         match connections.iter().find(|c| &c.alias == named) {
             None => return Err(error("openai", "unknown_connection")),
-            Some(c) if ![OPENAI_PROVIDER, MOCK_PROVIDER].contains(&c.provider.as_str()) => {
+            Some(c)
+                if ![OPENAI_PROVIDER, MOCK_PROVIDER, LOCAL_PROVIDER]
+                    .contains(&c.provider.as_str()) =>
+            {
                 return Err(error("openai", "not_an_openai_connection"));
             }
             Some(_) => {}
@@ -667,19 +725,14 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
 
 fn read_suite(path: &str, node: &Node) -> Result<ApprovedSuite, FieldError> {
     let suite = Section::new(path, node, &["path", "digest"])?;
-    let digest = suite.text("digest")?;
-    let hex = digest.strip_prefix("sha256:").unwrap_or("");
-    let lower = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
-    if hex.len() != 64 || !hex.bytes().all(lower) {
-        return Err(error(suite.field("digest"), "invalid_digest"));
-    }
+    let digest = digest(&suite, "digest")?;
     let directory = suite.text("path")?;
     if directory.is_empty() {
         return Err(error(suite.field("path"), "empty"));
     }
     Ok(ApprovedSuite {
         path: directory.into(),
-        digest: digest.into(),
+        digest,
     })
 }
 
@@ -710,11 +763,14 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         "api_version",
         "accounting",
         "allow_stored_responses",
+        "local",
     ];
     let section = Section::new(path, node, &keys)?;
     let provider = section.alias("provider")?;
+    let on_this_machine = provider.as_str() == LOCAL_PROVIDER;
 
     let accounting = match section.get("accounting") {
+        None if on_this_machine => AccountBasis::Local,
         None => AccountBasis::Metered,
         Some(_) => match section.text("accounting")? {
             "metered" => AccountBasis::Metered,
@@ -732,14 +788,41 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
     {
         return Err(error(section.field("accounting"), "provider_is_priced"));
     }
+    if on_this_machine && accounting != AccountBasis::Local {
+        return Err(error(section.field("accounting"), "provider_is_local"));
+    }
 
     let base_url = match section.get("base_url") {
         Some(_) => Some(
             Endpoint::parse(section.text("base_url")?)
                 .ok_or_else(|| error(section.field("base_url"), "invalid_origin"))?,
         ),
-        None if provider.as_str() == MOCK_PROVIDER || accounting != AccountBasis::Metered => None,
+        None if !on_this_machine
+            && (provider.as_str() == MOCK_PROVIDER || accounting != AccountBasis::Metered) =>
+        {
+            None
+        }
         None => return Err(error(section.field("base_url"), "required")),
+    };
+    if on_this_machine && let Some(url) = &base_url {
+        // The port is written out, so that none is assumed.
+        let text = section.text("base_url")?;
+        let text = text.strip_suffix('/').unwrap_or(text);
+        if !url.is_loopback_address() {
+            return Err(error(
+                section.field("base_url"),
+                "loopback_address_required",
+            ));
+        }
+        if !text.ends_with(&format!(":{}", url.port)) {
+            return Err(error(section.field("base_url"), "port_required"));
+        }
+    }
+    let local = match section.get("local") {
+        Some(node) if on_this_machine => Some(read_local(&section.field("local"), node)?),
+        Some(_) => return Err(error(section.field("local"), "not_allowed")),
+        None if on_this_machine => return Err(error(section.field("local"), "required")),
+        None => None,
     };
 
     let auth_path = section.field("auth");
@@ -812,7 +895,57 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         api_version,
         accounting,
         allow_stored_responses,
+        local,
     })
+}
+
+fn read_local(path: &str, node: &Node) -> Result<LocalProfile, FieldError> {
+    let keys = [
+        "runtime_build",
+        "model_file",
+        "model_digest",
+        "context_limit",
+        "streaming",
+        "structured_output",
+    ];
+    let section = Section::new(path, node, &keys)?;
+    let runtime_build = section.text("runtime_build")?;
+    if runtime_build.is_empty() {
+        return Err(error(section.field("runtime_build"), "empty"));
+    }
+    let model_file = section.text("model_file")?;
+    if !Path::new(model_file).is_absolute() {
+        return Err(error(section.field("model_file"), "not_absolute"));
+    }
+    let context_limit = match section.need("context_limit")? {
+        Node::Number(text) => text.parse().ok().filter(|&limit: &u64| limit > 0),
+        _ => None,
+    };
+    let flag = |key| match section.get(key) {
+        None => Ok(false),
+        Some(Node::Bool(on)) => Ok(*on),
+        Some(_) => Err(error(section.field(key), "not_a_boolean")),
+    };
+    Ok(LocalProfile {
+        runtime_build: runtime_build.into(),
+        model_file: model_file.into(),
+        model_digest: digest(&section, "model_digest")?,
+        context_limit: context_limit
+            .ok_or_else(|| error(section.field("context_limit"), "not_a_positive_integer"))?,
+        streaming: flag("streaming")?,
+        structured_output: flag("structured_output")?,
+    })
+}
+
+/// `sha256:` and 64 lower-case hex digits.
+fn digest(section: &Section, key: &str) -> Result<String, FieldError> {
+    let digest = section.text(key)?;
+    let hex = digest.strip_prefix("sha256:").unwrap_or("");
+    let lower = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    if hex.len() != 64 || !hex.bytes().all(lower) {
+        return Err(error(section.field(key), "invalid_digest"));
+    }
+    Ok(digest.into())
 }
 
 /// An optional list of names.

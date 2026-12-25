@@ -1,0 +1,27 @@
+# Tested local profiles. Mock evidence shows what ZipThink does; only the
+# installed-runtime check certifies a runtime with a model.
+version: 1
+runtime: llama-server (llama.cpp), started by the operator
+# The interface was written from this release's documentation and source. It
+# was not run.
+interface_read_from: {release: v1.2.0, commit: 7b923e60af99239b876f33c192b736623ab573cf}
+capabilities:
+  token_counting: the runtime's reported usage only; an unreported count stays absent
+  streaming: only with local.streaming
+  structured_responses: only with local.structured_output
+  model_limits: local.context_limit, checked against the runtime before each send
+  offline_readiness: model file and digest only; the runtime stays unverified
+profiles:
+  - name: loopback-double
+    runtime_build: b1-double
+    model_digest: sha256:f4a1176dd9892227eeca6e4ba005fde9443f89d253475bd76457b849537d87c0
+    context_limit: 4096
+    mock:
+      status: verified
+      evidence: [crates/server/tests/local.rs, crates/cli/tests/setup.rs]
+    real:
+      status: unverified
+      # Filled only from the output of the installed-runtime check: runtime
+      # build, model digest, settings, machine, elapsed time, whether usage was
+      # reported, and where the output is kept.
+      evidence: null
