@@ -1,6 +1,9 @@
 // Server codes in plain words. A missing value always says why it is missing.
 
 const WHY: Record<string, string> = {
+  mock_required: "repeated handoffs require the mock connection",
+  invalid_receipt: "the receiver returned an invalid receipt",
+  receiver_changed: "the receiver model or contract changed",
   measures_no_savings: "offline and mock runs measure no savings",
   not_metered: "these runs are not billed per request",
   job_incomplete: "the job did not finish",

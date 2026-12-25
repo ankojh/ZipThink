@@ -140,6 +140,47 @@ export function metadata(r: Report) {
     local: r.local.map(arm),
     groups: r.groups.map(group),
     trials: r.trials.map(trial),
+    transfers: r.transfers?.map(({ ordinal, depth, receiver_revision, hops }) => ({
+      ordinal,
+      depth,
+      receiver_revision,
+      hops: hops.map(
+        ({
+          hop,
+          facts,
+          evidence,
+          deployed,
+          unknown,
+          success,
+          elapsed_ms,
+          request_bytes,
+          cost,
+          tokens,
+        }) => ({
+          hop,
+          evidence,
+          deployed,
+          unknown,
+          success,
+          elapsed_ms,
+          request_bytes,
+          cost,
+          tokens: tokens && {
+            input: tokens.input,
+            output: tokens.output,
+            cache_read: tokens.cache_read,
+            cache_write: tokens.cache_write,
+          },
+          facts: facts.map(({ id, status, changed, first_loss, recovered }) => ({
+            id,
+            status,
+            changed,
+            first_loss,
+            recovered,
+          })),
+        }),
+      ),
+    })),
   };
 }
 

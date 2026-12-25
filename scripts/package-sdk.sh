@@ -30,7 +30,7 @@ cp Cargo.lock rust-toolchain.toml "$out/"
 
 # Files outside the crates that their sources include.
 for path in config/example.yaml config/capabilities migrations prompts \
-  contracts/v1 fixtures/provider/v1; do
+  contracts/v1 fixtures/provider/v1 fixtures/suites/agents/receiver-v1.json; do
   mkdir -p "$out/$(dirname "$path")"
   cp -R "$path" "$out/$path"
 done

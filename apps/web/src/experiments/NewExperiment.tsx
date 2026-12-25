@@ -7,12 +7,14 @@ import { useQuery } from "../app/query";
 import { navigate } from "../app/router";
 import { SuitePicker } from "./SuitePicker";
 import type { Catalog, Mode } from "./types";
-import { blocked, VariantTable } from "./VariantTable";
+import { blocked, isTransfer, VariantTable } from "./VariantTable";
 
 /** The form control of each field the server may reject. */
 const CONTROLS = ["suite_digest", "variants", "repeats", "mode", "cap", "price_revision"];
 
 const REASONS: Record<string, string> = {
+  transfer_case_unavailable: "Select an approved suite containing the frozen hop-01 case.",
+  mock_required: "Repeated handoffs require the mock connection.",
   required_for_paid: "A paid job needs this.",
   invalid_amount: "Write an amount in dollars, such as 1.50.",
   offline_jobs_spend_nothing: "An offline job takes no cap or price.",
@@ -104,7 +106,12 @@ function Form({
   const { api } = useSession();
   const { suites, variants, price_revision: revision } = catalog;
   const [digest, setDigest] = useState(suites[0]!.digest);
-  const [chosen, setChosen] = useState(["direct", "brevity"]);
+  const [regular, setRegular] = useState(["direct", "brevity"]);
+  const [transferArms, setTransferArms] = useState(() =>
+    variants.filter((v) => isTransfer(v.id)).map((v) => v.id),
+  );
+  const [handoffs, setHandoffs] = useState(false);
+  const chosen = handoffs ? transferArms : regular;
   const [repeats, setRepeats] = useState("1");
   const [mode, setMode] = useState<Mode>("offline");
   const [cap, setCap] = useState("");
@@ -130,7 +137,8 @@ function Form({
   const times = /^\d+$/.test(repeats) ? Number(repeats) : 0;
   const repeatable = times >= 1 && times <= catalog.max_repeats;
   // The only arithmetic here: the size of the grid.
-  const cells = suite.case_count * selected.length * (repeatable ? times : 0);
+  const cases = handoffs ? 1 : suite.case_count;
+  const cells = cases * selected.length * (repeatable ? times : 0);
   const paidPossible = !!revision && connected;
   const capped = /^\d+(\.\d{1,9})?$/.test(cap) && /[1-9]/.test(cap);
   const ready =
@@ -190,15 +198,34 @@ function Form({
       <SuitePicker
         suites={suites}
         value={suite.digest}
-        onChange={setDigest}
+        onChange={(next) => {
+          setDigest(next);
+          if (!suites.find((s) => s.digest === next)?.cases.includes("hop-01")) {
+            setHandoffs(false);
+          }
+          setAgreed(false);
+        }}
         problem={problem?.field === "suite_digest" ? problem.text : undefined}
       />
       {at("suite_digest")}
+      {variants.some((v) => isTransfer(v.id)) && suite.cases.includes("hop-01") && (
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={handoffs}
+            onChange={(event) => {
+              setHandoffs(event.target.checked);
+              setAgreed(false);
+            }}
+          />
+          Compare repeated handoffs on hop-01 (mock only)
+        </label>
+      )}
       <VariantTable
-        variants={variants}
+        variants={variants.filter((v) => isTransfer(v.id) === handoffs)}
         mode={mode}
         chosen={chosen}
-        onChange={setChosen}
+        onChange={handoffs ? setTransferArms : setRegular}
         problem={problem?.field === "variants" ? problem.text : undefined}
       />
       {at("variants")}
@@ -216,8 +243,8 @@ function Form({
       </label>
       {at("repeats")}
       <p role="status">
-        {suite.case_count} cases × {selected.length} variants × {repeatable ? times : 0} repeats ={" "}
-        <strong>{cells} cells</strong>
+        {cases} {cases === 1 ? "case" : "cases"} × {selected.length} variants ×{" "}
+        {repeatable ? times : 0} repeats = <strong>{cells} cells</strong>
         {cells > catalog.max_cells && `: more than the limit of ${catalog.max_cells}`}. Each cell is
         meant to run with a cold cache.
       </p>

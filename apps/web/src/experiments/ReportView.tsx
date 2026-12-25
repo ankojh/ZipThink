@@ -5,6 +5,7 @@ import { useSession } from "../app/SessionProvider";
 import { useQuery } from "../app/query";
 import { Facts } from "../traces/Facts";
 import { millis, money } from "../traces/format";
+import { HopTable } from "./handoffs/HopTable";
 import { download } from "./export";
 import { TraceLink } from "./TraceLink";
 import type { Arm, Cell, Group, Interval, Quotient, Report, Spend } from "./types";
@@ -79,8 +80,14 @@ function Body({ report, cells, job }: { report: Report; cells: Cell[]; job: stri
         ]}
       />
 
-      <h3>Comparisons with direct</h3>
-      {report.groups.length === 0 && <p>There is nothing to compare with direct.</p>}
+      {report.transfers?.length ? (
+        <HopTable report={report} cells={at} job={job} />
+      ) : (
+        <h3>Comparisons with direct</h3>
+      )}
+      {!report.transfers?.length && report.groups.length === 0 && (
+        <p>There is nothing to compare with direct.</p>
+      )}
       {report.groups.map((group) => (
         <Comparison
           key={`${group.workload} ${group.policy} ${group.model} ${group.cache_stratum}`}

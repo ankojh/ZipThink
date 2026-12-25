@@ -13,14 +13,20 @@ export function blocked(variant: VariantInfo, all: VariantInfo[], mode: Mode): s
   return undefined;
 }
 
+export const isTransfer = (id: string) => /^(compact|prose)_[135]$/.test(id);
+
 const kind = (variant: VariantInfo) =>
-  variant.id === "direct"
+  variant.id.startsWith("prose_") || variant.id === "direct"
     ? "Baseline"
     : variant.group === "model_change"
       ? "Model change"
       : "Compression";
 
 function cacheDifference(variant: VariantInfo): string {
+  if (isTransfer(variant.id)) {
+    const [method, depth] = variant.id.split("_");
+    return `${method === "prose" ? "Full prose" : "Compact JSON"} · depth ${depth} · same receiver`;
+  }
   if (variant.id === "direct") return "Baseline: the original request, unchanged";
   return variant.group === "model_change"
     ? "Another model cannot reuse the direct arm's prompt cache"

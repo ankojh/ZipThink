@@ -952,6 +952,7 @@ export interface components {
             at_unix_ms: number;
             cell?: number;
         };
+        /** @description Job metrics and optional transfer receipts keyed by trial ordinal. Hop costs are nanodollars. */
         Report: components["schemas"]["report.schema"];
         ReviewPart: {
             /** @enum {string} */
@@ -1490,6 +1491,37 @@ export interface components {
          * @description One comparison job's economics, latency and uncertainty. Money is integer nanodollars; a ratio without a value carries its reason.
          */
         "report.schema": {
+            transfers?: {
+                ordinal: number;
+                /** @enum {unknown} */
+                depth: 1 | 3 | 5;
+                receiver_revision: string;
+                hops: {
+                    hop: number;
+                    facts: {
+                        /** @enum {unknown} */
+                        id: "no_edit" | "timeout_ms" | "deploy";
+                        /** @enum {unknown} */
+                        status: "intact" | "missing" | "incorrect" | "unsupported";
+                        changed: boolean;
+                        first_loss: number | null;
+                        recovered: boolean;
+                    }[];
+                    evidence: boolean;
+                    deployed: boolean | null;
+                    unknown: boolean;
+                    success: boolean;
+                    elapsed_ms: number;
+                    request_bytes: number;
+                    cost: number | null;
+                    tokens: {
+                        input: number;
+                        cache_read: number;
+                        cache_write: number;
+                        output: number;
+                    } | null;
+                }[];
+            }[];
             /** @constant */
             version: "1";
             report_id: string;

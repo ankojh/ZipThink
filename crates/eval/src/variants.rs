@@ -331,6 +331,7 @@ pub struct Trial {
     /// What a compact arm asked for. `None` for every other arm, and if the
     /// request stayed native: the cell's reason says why.
     pub contract: Option<Binding>,
+    pub transfer: Option<handoff::Summary>,
     /// How a `template` or `expand` arm made its final text. `None` for every
     /// other arm, and if no decision validated.
     pub rendering: Option<expand::Rendering>,
@@ -351,7 +352,7 @@ pub enum Verdict {
     SnapshotDiffers,
     /// One ran cold and the other warm.
     CacheDiffers,
-    /// The job has no `direct` arm.
+    /// The job has no baseline for this arm.
     NoBaseline,
 }
 
@@ -369,7 +370,7 @@ impl Verdict {
     }
 }
 
-/// One cell set against the `direct` cell of its case, repeat and stratum.
+/// One cell set against the baseline of its case, repeat and stratum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pairing {
     pub ordinal: u32,
@@ -382,20 +383,23 @@ pub struct Pairing {
 /// a withdrawn pairing deletes nothing.
 pub fn pairings(cells: &[JobCell], trials: &[Trial]) -> Vec<Pairing> {
     let trial = |ordinal| trials.iter().find(|t| t.ordinal == ordinal);
-    let baselines = cells.iter().any(|c| c.variant_id == BASELINE);
     cells
         .iter()
-        .filter(|cell| cell.variant_id != BASELINE)
-        .map(|cell| {
+        .filter_map(|cell| {
+            let transfer = handoff::transfer(&cell.variant_id);
+            let baseline = transfer.map_or(BASELINE, handoff::Transfer::baseline);
+            if cell.variant_id == baseline {
+                return None;
+            }
             let direct = cells.iter().find(|d| {
-                d.variant_id == BASELINE
+                d.variant_id == baseline
                     && d.case_id == cell.case_id
                     && d.repeat == cell.repeat
                     && d.cache_stratum == cell.cache_stratum
             });
             let mut cache = CacheSeen::Unknown;
             let verdict = match direct {
-                _ if !baselines => Verdict::NoBaseline,
+                None if !cells.iter().any(|c| c.variant_id == baseline) => Verdict::NoBaseline,
                 Some(direct)
                     if (cell.state == CellState::Completed || compact::wrong_answer(cell))
                         && direct.state == CellState::Completed =>
@@ -411,6 +415,10 @@ pub fn pairings(cells: &[JobCell], trials: &[Trial]) -> Vec<Pairing> {
                             } else if a.group == Group::ModelChange {
                                 Verdict::ModelChange
                             } else if a.observed_model != b.observed_model
+                                || (transfer.is_some() && !matches!(
+                                    (&a.transfer, &b.transfer),
+                                    (Some(x), Some(y)) if x.receiver_revision == y.receiver_revision
+                                ))
                                 || (a.observed_model.is_none() && a.spec.price_revision.is_some())
                             {
                                 Verdict::SnapshotDiffers
@@ -425,11 +433,11 @@ pub fn pairings(cells: &[JobCell], trials: &[Trial]) -> Vec<Pairing> {
                 }
                 _ => Verdict::Partial,
             };
-            Pairing {
+            Some(Pairing {
                 ordinal: cell.ordinal,
                 verdict,
                 cache,
-            }
+            })
         })
         .collect()
 }
@@ -531,6 +539,9 @@ pub(crate) fn register(variants: &mut Variants) {
     variants.register(Arc::new(expand::Render { expand: false }));
     variants.register(Arc::new(expand::Render { expand: true }));
     variants.register(Arc::new(handoff::Handoff));
+    for arm in handoff::ARMS {
+        variants.register(Arc::new(arm));
+    }
     variants.register(Arc::new(Cheap));
     variants.register(Arc::new(cleanup::Cleanup));
     variants.register(Arc::new(extract::Extract));

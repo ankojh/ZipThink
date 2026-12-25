@@ -286,7 +286,7 @@ impl Reply {
 }
 
 /// The text of a message that holds nothing but text.
-fn text_of(body: &[u8]) -> Option<String> {
+pub(super) fn text_of(body: &[u8]) -> Option<String> {
     let body: serde_json::Value = serde_json::from_slice(body).ok()?;
     let blocks = body.get("content")?.as_array()?;
     blocks

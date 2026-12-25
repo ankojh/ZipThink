@@ -23,11 +23,11 @@ use crate::{
     schedule::{ORDER_VERSION, Slot},
     variants::{
         BREVITY_VERSION, CacheSeen, Controls, Effort, Group, HelperSpec, Trial, TrialSpec,
-        expand::Rendering, input::InputStages,
+        expand::Rendering, handoff, input::InputStages,
     },
 };
 
-const SCHEMA: [&str; 8] = [
+const SCHEMA: [&str; 9] = [
     // A job's record names the traces of its attempts, so their tables must
     // exist, though nothing fills them here.
     include_str!("../../../../migrations/0001_core.sql"),
@@ -38,6 +38,7 @@ const SCHEMA: [&str; 8] = [
     include_str!("../../../../migrations/0011_job_input_stages.sql"),
     include_str!("../../../../migrations/0012_job_trial_contract.sql"),
     include_str!("../../../../migrations/0013_job_renderings.sql"),
+    include_str!("../../../../migrations/0018_job_transfers.sql"),
 ];
 
 type Write<'c, T> = BoxFuture<'c, Result<T, StoreError>>;
@@ -87,6 +88,7 @@ pub struct Claim {
     pub job: JobId,
     pub ordinal: u32,
     pub generation: i64,
+    pub receiver_contract: Option<Vec<u8>>,
     pub principal: PrincipalId,
     pub suite_digest: String,
     pub mode: JobMode,
@@ -245,6 +247,35 @@ impl JobQueue {
     ) -> Result<(), StoreError> {
         self.write(move |c| Box::pin(record_rendering(c, claim, rendering)))
             .await
+    }
+
+    pub(super) async fn record_transfer(
+        &self,
+        claim: Claim,
+        summary: &crate::variants::handoff::Summary,
+    ) -> Result<(), StoreError> {
+        let data = serde_json::to_string(summary).map_err(|_| StoreError::Unavailable)?;
+        self.write(move |c| {
+            Box::pin(async move {
+                let update = sqlx::query(
+                    "UPDATE job_trials SET transfer = ?4 WHERE job_id = ?1 AND ordinal = ?2 \
+                     AND EXISTS (SELECT 1 FROM job_cells WHERE job_id = ?1 AND ordinal = ?2 \
+                     AND generation = ?3 AND state = 'sent')",
+                )
+                .bind(claim.job.as_str())
+                .bind(claim.ordinal)
+                .bind(claim.generation)
+                .bind(data)
+                .execute(c)
+                .await
+                .map_err(store_error)?;
+                if update.rows_affected() != 1 {
+                    return Err(StoreError::Conflict);
+                }
+                Ok(())
+            })
+        })
+        .await
     }
 
     /// Stores what the response of a claimed cell reported.
@@ -482,8 +513,8 @@ async fn insert(c: &mut SqliteConnection, job: NewJob, at: i64) -> Result<Insert
     let cap = job.cap.map(i64::try_from).transpose();
     sqlx::query(
         "INSERT INTO jobs (id, project_id, principal_id, submission_key, input_digest, \
-         suite_digest, mode, seed, repeats, cap, price_revision, state, created_at_unix_ms) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'queued', ?12)",
+         suite_digest, mode, seed, repeats, cap, price_revision, state, created_at_unix_ms, receiver_contract) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'queued', ?12, ?13)",
     )
     .bind(job.id.as_str())
     .bind(job.project.as_str())
@@ -498,6 +529,7 @@ async fn insert(c: &mut SqliteConnection, job: NewJob, at: i64) -> Result<Insert
     .bind(cap.map_err(|_| StoreError::Unavailable)?)
     .bind(&job.price_revision)
     .bind(at)
+    .bind(job.cells.iter().any(|s|handoff::transfer(&s.variant_id).is_some()).then(handoff::contract))
     .execute(&mut *c)
     .await
     .map_err(store_error)?;
@@ -739,7 +771,7 @@ async fn trials(
         "SELECT t.ordinal, t.variant_group, t.spec_digest, t.case_digest, t.model, t.tools, \
          t.differences, t.observed_model, t.observed_cache, t.stop, c.cache_stratum, \
          t.helper_model, t.helper_encoder, t.helper_snapshot, \
-         t.input_stages, t.request_bytes, t.answer_contract, t.rendering \
+         t.input_stages, t.request_bytes, t.answer_contract, t.rendering, t.transfer \
          FROM job_trials t JOIN job_cells c ON c.job_id = t.job_id AND c.ordinal = t.ordinal \
          WHERE t.job_id = ?1 ORDER BY t.ordinal",
     )
@@ -790,6 +822,10 @@ async fn trials(
                 .transpose()
                 .map_err(|_| StoreError::Unavailable)?,
             contract: get::<Option<String>>(&row, "answer_contract")?
+                .map(|text| serde_json::from_str(&text))
+                .transpose()
+                .map_err(|_| StoreError::Unavailable)?,
+            transfer: get::<Option<String>>(&row, "transfer")?
                 .map(|text| serde_json::from_str(&text))
                 .transpose()
                 .map_err(|_| StoreError::Unavailable)?,
@@ -854,7 +890,7 @@ async fn claim(
     }
     event(c, &job, "cell_started", Some(ordinal), at).await?;
     let of = sqlx::query(
-        "SELECT principal_id, suite_digest, mode, price_revision FROM jobs WHERE id = ?1",
+        "SELECT principal_id, suite_digest, mode, price_revision, receiver_contract FROM jobs WHERE id = ?1",
     )
     .bind(&job)
     .fetch_one(c)
@@ -864,6 +900,7 @@ async fn claim(
         job: JobId::new(job).map_err(|_| StoreError::Unavailable)?,
         ordinal,
         generation: get(&row, "generation")?,
+        receiver_contract: get(&of, "receiver_contract")?,
         principal: PrincipalId::new(get::<String>(&of, "principal_id")?)
             .map_err(|_| StoreError::Unavailable)?,
         suite_digest: get(&of, "suite_digest")?,

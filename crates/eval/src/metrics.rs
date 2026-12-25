@@ -51,7 +51,7 @@ pub enum Amount {
 
 /// The billed tokens of one attempt. Reasoning is part of `output` and is not
 /// recorded apart.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Tokens {
     pub input: u64,
     pub cache_read: u64,
@@ -463,6 +463,8 @@ pub struct ReportV1 {
     pub local: Vec<ArmTotals>,
     pub groups: Vec<ReportGroup>,
     pub trials: Vec<TrialRow>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub transfers: Vec<crate::variants::handoff::Summary>,
 }
 
 fn digest<T: Serialize>(items: &[T]) -> String {
@@ -598,7 +600,16 @@ pub fn report(input: &ReportInput) -> ReportV1 {
     };
     let evidence = match input.mode {
         JobMode::Offline => Evidence::Offline,
-        JobMode::Paid if settlements.values().any(|s| s.synthetic) => Evidence::Mock,
+        // Repeated transfers are mock-only, including failed runs with
+        // no usage from which to identify a synthetic price sheet.
+        JobMode::Paid
+            if settlements.values().any(|s| s.synthetic)
+                || trials
+                    .values()
+                    .any(|t| crate::variants::handoff::transfer(&t.policy).is_some()) =>
+        {
+            Evidence::Mock
+        }
         JobMode::Paid => Evidence::Metered,
     };
 
@@ -736,6 +747,7 @@ pub fn report(input: &ReportInput) -> ReportV1 {
         local: section(AccountBasis::Local),
         groups: groups(input.job_state, evidence, &rows),
         trials: trial_rows,
+        transfers: vec![],
     }
 }
 
@@ -760,7 +772,9 @@ fn groups(job_state: JobState, evidence: Evidence, rows: &[Row]) -> Vec<ReportGr
     // A pair left out of one stratum leaves the whole policy and workload
     // incomplete: its stratum is often unknown only because it failed.
     let mut broken: BTreeSet<(&str, TaskProfile)> = BTreeSet::new();
-    for row in rows.iter().filter(|r| r.input.policy != BASELINE) {
+    for row in rows.iter().filter(|r| {
+        r.input.policy != BASELINE && crate::variants::handoff::transfer(&r.input.policy).is_none()
+    }) {
         let base = direct.get(&slot(row)).copied();
         if !matched(row.input.verdict) || base.is_none() {
             broken.insert((&row.input.policy, row.input.workload));

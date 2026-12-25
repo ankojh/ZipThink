@@ -4091,6 +4091,7 @@
         }
       },
       "Report": {
+        "description": "Job metrics and optional transfer receipts keyed by trial ordinal. Hop costs are nanodollars.",
         "$ref": "../v1/report.schema.json"
       },
       "ReviewPart": {

@@ -30,6 +30,181 @@
     "trials"
   ],
   "properties": {
+    "transfers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ordinal",
+          "depth",
+          "receiver_revision",
+          "hops"
+        ],
+        "properties": {
+          "ordinal": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "depth": {
+            "enum": [
+              1,
+              3,
+              5
+            ]
+          },
+          "receiver_revision": {
+            "type": "string"
+          },
+          "hops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "hop",
+                "facts",
+                "evidence",
+                "deployed",
+                "unknown",
+                "success",
+                "elapsed_ms",
+                "request_bytes",
+                "cost",
+                "tokens"
+              ],
+              "properties": {
+                "hop": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "facts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "status",
+                      "changed",
+                      "first_loss",
+                      "recovered"
+                    ],
+                    "properties": {
+                      "id": {
+                        "enum": [
+                          "no_edit",
+                          "timeout_ms",
+                          "deploy"
+                        ]
+                      },
+                      "status": {
+                        "enum": [
+                          "intact",
+                          "missing",
+                          "incorrect",
+                          "unsupported"
+                        ]
+                      },
+                      "changed": {
+                        "type": "boolean"
+                      },
+                      "first_loss": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "recovered": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "evidence": {
+                  "type": "boolean"
+                },
+                "deployed": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "unknown": {
+                  "type": "boolean"
+                },
+                "success": {
+                  "type": "boolean"
+                },
+                "elapsed_ms": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "request_bytes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "cost": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "tokens": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "input",
+                        "cache_read",
+                        "cache_write",
+                        "output"
+                      ],
+                      "properties": {
+                        "input": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "cache_read": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "cache_write": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "output": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "version": {
       "const": "1"
     },
