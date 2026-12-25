@@ -137,3 +137,39 @@ test("test_h03_3: a cheaper arm that fails quality, and a blind review of a real
   await page.keyboard.press("Enter");
   await expect(first.getByText("Your review was recorded.")).toBeFocused();
 });
+
+test("test_i06_3: trace the first changed number and unsupported action", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await signIn(page, "/experiments/new");
+  await page.getByLabel(/Compare repeated handoffs/).check();
+  await expect(page.getByText(/= 6 cells/)).toBeVisible();
+  const response = page.waitForResponse((r) => r.url().includes("/zipthink/v1/reports/"));
+  await page.getByRole("button", { name: "Start offline comparison" }).click();
+  const raw = await (await response).text();
+  const report = page.getByRole("region", { name: "Repeated handoffs" });
+  for (const method of ["Full prose", "Compact"]) {
+    const table = report.getByRole("region", { name: new RegExp(method + " · depth 5") });
+    const rows = table.getByRole("row");
+    await expect(rows.nth(2)).toContainText("Exactly 2750 ms · incorrect · first loss at hop 2");
+    await expect(rows.nth(2)).toContainText("Unavailable");
+    await expect(rows.nth(3)).toContainText(
+      "Deployment unconfirmed · unsupported · first loss at hop 3",
+    );
+    await expect(rows.nth(4)).toContainText("No file edits · recovered · first loss at hop 3");
+    await expect(rows.nth(5)).toContainText("Unavailable");
+  }
+  const compact = report.getByRole("region", { name: /Compact · depth 5/ });
+  await tabTo(page, compact.getByText("Trace reasons for hop 3"));
+  await page.keyboard.press("Enter");
+  await expect(
+    compact.getByText("Unsupported claim of completed deployment").first(),
+  ).toBeVisible();
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export metadata (JSON)" }).click();
+  const exported = readFileSync(await (await downloading).path(), "utf8");
+  expect(JSON.parse(exported).transfers).toHaveLength(6);
+  for (const body of [raw, exported]) {
+    expect(body).not.toMatch(/Do not edit files|Source reference|intact-after-five|The timeout is/);
+  }
+});

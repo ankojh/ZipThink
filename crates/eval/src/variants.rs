@@ -331,6 +331,7 @@ pub struct Trial {
     /// What a compact arm asked for. `None` for every other arm, and if the
     /// request stayed native: the cell's reason says why.
     pub contract: Option<Binding>,
+    pub transfer: Option<handoff::Summary>,
     /// How a `template` or `expand` arm made its final text. `None` for every
     /// other arm, and if no decision validated.
     pub rendering: Option<expand::Rendering>,
@@ -531,6 +532,9 @@ pub(crate) fn register(variants: &mut Variants) {
     variants.register(Arc::new(expand::Render { expand: false }));
     variants.register(Arc::new(expand::Render { expand: true }));
     variants.register(Arc::new(handoff::Handoff));
+    for arm in handoff::ARMS {
+        variants.register(Arc::new(arm));
+    }
     variants.register(Arc::new(Cheap));
     variants.register(Arc::new(cleanup::Cleanup));
     variants.register(Arc::new(extract::Extract));

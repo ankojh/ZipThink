@@ -1,0 +1,10 @@
+{
+  "grants": ["agent-1", "agent-3", "agent-4", "agent-5"],
+  "revoked": ["agent-4"],
+  "expires_at": 5,
+  "faults": {
+    "2": {"timeout_ms": 2700},
+    "3": {"no_edit": null, "deployed": true, "unknown": false},
+    "4": {"no_edit": true}
+  }
+}

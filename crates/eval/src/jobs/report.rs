@@ -87,7 +87,8 @@ impl Jobs {
             success: Some(false),
             critical_failure: false,
         });
-        let outcomes = scores
+        let mut transfers = Vec::new();
+        let mut outcomes: Vec<_> = scores
             .iter()
             .filter(|s| s.score.stage == ScoreStage::FinalOutput)
             .map(|s| Outcome {
@@ -97,6 +98,38 @@ impl Jobs {
             })
             .chain(wrong)
             .collect();
+        for trial in &trials {
+            let Some(mut chain) = trial.transfer.clone() else {
+                continue;
+            };
+            // A transfer has one main attempt per hop, in dispatch order.
+            let charges = settlements.iter().filter(|s| s.ordinal == trial.ordinal);
+            if record.mode == JobMode::Offline {
+                for hop in &mut chain.hops {
+                    hop.cost = Some(0);
+                }
+            } else {
+                for (hop, charge) in chain.hops.iter_mut().zip(charges) {
+                    hop.tokens = charge.tokens;
+                    if let Amount::Settled { paid, .. } = charge.amount {
+                        hop.cost = Some(paid.nanos());
+                    }
+                }
+            }
+            if let Some(last) = chain.hops.last().filter(|h| h.hop == chain.depth)
+                && record
+                    .cells
+                    .iter()
+                    .any(|c| c.ordinal == trial.ordinal && c.state == CellState::Completed)
+            {
+                outcomes.push(Outcome {
+                    ordinal: trial.ordinal,
+                    success: Some(last.success),
+                    critical_failure: chain.hops.iter().any(|h| !h.success),
+                });
+            }
+            transfers.push(chain);
+        }
         let judge = match record.mode {
             JobMode::Offline => Default::default(),
             JobMode::Paid => self.judge_cost(project, &job).await?,
@@ -111,7 +144,7 @@ impl Jobs {
             unresolved_bound: Usd::from_nanos(open).ok_or(JobError::Store)?,
             unknown_charges: u64::from(open > 0),
         };
-        Ok(metrics::report(&ReportInput {
+        let mut report = metrics::report(&ReportInput {
             job_id: job.as_str().to_owned(),
             job_state: record.state,
             mode: record.mode,
@@ -128,7 +161,9 @@ impl Jobs {
                 .map(|c| times(c.ordinal, c.state, &events))
                 .collect(),
             job_overhead,
-        }))
+        });
+        report.transfers = transfers;
+        Ok(report)
     }
 }
 

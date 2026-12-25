@@ -55,6 +55,7 @@ use crate::{
         Controls, Effort, Group, HelperSpec, MAX_OUTPUT_TOKENS, Models, NO_MODEL, Trial, TrialSpec,
         differences,
         expand::{self, RenderState, Rendering},
+        handoff,
         input::InputStages,
         original_request, tool_names,
     },
@@ -389,10 +390,14 @@ impl Jobs {
         (variant.group(), model, priced)
     }
 
-    /// Why a paid submission with this arm would be refused for its helper or
-    /// renderer. Always `None` for an arm that calls neither, and without paid
-    /// jobs.
+    /// Why a paid submission would be refused for its helper, renderer or
+    /// transfer destination.
     pub fn unavailable(&self, variant: &dyn Variant) -> Option<&'static str> {
+        if handoff::transfer(variant.id()).is_some() {
+            let paid = self.parts.paid.as_ref()?;
+            return (!paid.transport.destination().is_mock() || paid.connection.as_str() != "mock")
+                .then_some("mock_required");
+        }
         let renders = variant.renders();
         if !renders {
             variant.encoder()?;
@@ -537,7 +542,25 @@ impl Jobs {
                 .and_then(|paid| renderer_model(paid).ok())
                 .map(str::to_owned),
         };
-        let cells = u32::try_from(suite.cases().len())
+        let transfers = variants
+            .iter()
+            .filter(|v| handoff::transfer(v.id()).is_some())
+            .count();
+        let cases = if transfers > 0 {
+            if transfers != count {
+                return invalid("variants", "separate_transfer_job");
+            }
+            let Some(case) = suite
+                .case(handoff::CASE)
+                .filter(|case| handoff::approved(case))
+            else {
+                return invalid("suite_digest", "transfer_case_unavailable");
+            };
+            std::slice::from_ref(case)
+        } else {
+            suite.cases()
+        };
+        let cells = u32::try_from(cases.len())
             .ok()
             .and_then(|n| n.checked_mul(u32::try_from(variants.len()).ok()?))
             .and_then(|n| n.checked_mul(request.repeats))
@@ -551,7 +574,7 @@ impl Jobs {
                     return invalid("cap", "offline_jobs_spend_nothing");
                 }
             }
-            JobMode::Paid => self.check_paid(&request, cap, &suite, &variants)?,
+            JobMode::Paid => self.check_paid(&request, cap, cases, &variants)?,
         }
 
         let job_id = JobId::generate().map_err(|_| JobError::Store)?;
@@ -563,7 +586,7 @@ impl Jobs {
                 .await
                 .map_err(|_| JobError::Store)?;
         }
-        let ids: Vec<&str> = suite.cases().iter().map(Case::case_id).collect();
+        let ids: Vec<&str> = cases.iter().map(Case::case_id).collect();
         let grid = schedule(
             request.seed,
             &ids,
@@ -621,7 +644,7 @@ impl Jobs {
         &self,
         request: &JobRequest,
         cap: Option<Usd>,
-        suite: &Suite,
+        cases: &[Case],
         variants: &[&Arc<dyn Variant>],
     ) -> Result<(), JobError> {
         if cap.is_none() {
@@ -661,11 +684,7 @@ impl Jobs {
         let mode = ReplayMode::PaidReadOnly {
             connection: paid.connection.clone(),
         };
-        if suite
-            .cases()
-            .iter()
-            .any(|c| admit(c.spec(), &mode).is_err())
-        {
+        if cases.iter().any(|c| admit(c.spec(), &mode).is_err()) {
             return invalid("suite_digest", "case_not_allowed_for_connection");
         }
         Ok(())
@@ -896,6 +915,11 @@ impl Jobs {
         let variant = variant
             .filter(|v| v.modes().contains(&claim.mode))
             .ok_or("variant_unavailable")?;
+        if handoff::transfer(&claim.variant_id).is_some()
+            && claim.receiver_contract != Some(handoff::contract())
+        {
+            return Err("receiver_changed");
+        }
         let trial = TrialKey {
             suite_digest: claim.suite_digest.clone(),
             case_id: claim.case_id.clone(),
@@ -998,6 +1022,53 @@ impl Jobs {
         Ok((native, note, checked))
     }
 
+    async fn transfer(
+        &self,
+        claim: &Claim,
+        mut chain: handoff::Chain,
+        base: &NativeEnvelope,
+        mut paid: Option<&mut PaidCell<'_>>,
+    ) -> Result<CellEnd, &'static str> {
+        let queue = &self.parts.queue;
+        while chain.next() <= chain.summary.depth {
+            let request = native(chain.request(base.bytes())?)?;
+            let start = std::time::Instant::now();
+            let reply = if let Some(cell) = paid.as_deref_mut() {
+                cell.call(Kind::Main, &request)
+                    .await
+                    .map_err(|e| reason(&e))?;
+                if !cell.budget.is_settled() {
+                    return Err("cost_unknown");
+                }
+                if cell.seen.model.as_ref() != Some(&chain.summary.receiver_revision) {
+                    return Err("receiver_changed");
+                }
+                if cell.seen.stop != Some("finished") {
+                    return Err("invalid_receipt");
+                }
+                cell.answer
+                    .take()
+                    .as_deref()
+                    .and_then(variant::text_of)
+                    .ok_or("invalid_receipt")?
+            } else {
+                queue
+                    .record_sent(claim.clone(), self.lease_ms(JobMode::Offline))
+                    .await
+                    .map_err(|_| "lease_lost")?;
+                chain.scripted(&request)?
+            };
+            let elapsed = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+            chain.receive(&reply, elapsed, request.bytes().len())?;
+            queue
+                .record_transfer(claim.clone(), &chain.summary)
+                .await
+                .map_err(|_| "store_unavailable")?;
+            self.changed();
+        }
+        Ok(CellEnd::Completed(None))
+    }
+
     async fn offline_trial(
         &self,
         claim: &Claim,
@@ -1009,6 +1080,17 @@ impl Jobs {
         let script = variant.script(case).ok_or("variant_unavailable")?;
         let mut replay = ReplayContext::new(case, ReplayMode::Offline(script), Arc::new(NoEvents))
             .map_err(|_| "case_denied")?;
+        if let Some(arm) = handoff::transfer(variant.id()) {
+            let mut chain = handoff::Chain::new(arm, case, claim.ordinal)?;
+            chain.summary.receiver_revision = format!(
+                "script-v1/{}",
+                request.view().model.as_deref().unwrap_or(NO_MODEL)
+            );
+            return self
+                .transfer(claim, chain, &request, None)
+                .await
+                .map(|end| (end, None));
+        }
         // The scripted helper stands in for one: no model, and nothing sent.
         let helped = variant.encoder().map(|_| scripted(variant, &request));
         let (request, note, differences, stages) = match helped {
@@ -1128,6 +1210,25 @@ impl Jobs {
             answer: None,
             helpers: 0,
         };
+        if let Some(arm) = handoff::transfer(variant.id()) {
+            if self.unavailable(variant).is_some() {
+                return Err("mock_required");
+            }
+            let mut chain = handoff::Chain::new(arm, case, claim.ordinal)?;
+            let request = cell.request.clone();
+            chain.summary.receiver_revision =
+                request.view().model.clone().ok_or("model_not_configured")?;
+            let end = self.transfer(claim, chain, &request, Some(&mut cell)).await;
+            self.parts
+                .queue
+                .observe(claim.clone(), cell.seen)
+                .await
+                .map_err(|_| "store_unavailable")?;
+            if !budget.unresolved().is_empty() {
+                return Ok((CellEnd::Unresolved("cost_unknown"), None));
+            }
+            return end.map(|end| (end, None));
+        }
         // Whatever stops the helper, the main call sends the original.
         let note = match variant.encoder() {
             Some(_) => self

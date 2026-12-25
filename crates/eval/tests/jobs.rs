@@ -125,6 +125,10 @@ fn project() -> ProjectId {
 }
 
 async fn harness(cases: usize, steps: &[&str]) -> Harness {
+    harness_with_suite(steps, |dir| suite(dir, cases)).await
+}
+
+async fn harness_with_suite(steps: &[&str], load: impl FnOnce(&Path) -> Suite) -> Harness {
     let steps: Vec<String> = steps
         .iter()
         .enumerate()
@@ -158,7 +162,7 @@ async fn harness(cases: usize, steps: &[&str]) -> Harness {
         .set_limit(project(), LimitScope::Project, limit)
         .await
         .unwrap();
-    let suite = suite(&directory.path().join("suite"), cases);
+    let suite = load(&directory.path().join("suite"));
     Harness {
         store,
         ledger,
@@ -1313,4 +1317,134 @@ async fn test_f07_3_arms() {
         assert_eq!(scored[2].1, scored[3].1, "{case_id}");
         assert_eq!(scored[2].2, scored[3].2, "{case_id}");
     }
+}
+
+fn transfer_suite(dir: &Path) -> Suite {
+    suite_of(dir, |_, id| id == "hop-01")
+}
+
+#[tokio::test]
+async fn test_i06_1() {
+    let h = harness_with_suite(&[OK], transfer_suite).await;
+    let variants = Variants::builtin();
+    let jobs = h.jobs_of(variants.clone());
+    let arms = [
+        "prose_1",
+        "compact_1",
+        "prose_3",
+        "compact_3",
+        "prose_5",
+        "compact_5",
+    ];
+    let request = h.request(&arms, 1, None);
+    let job = jobs
+        .create(&scope(), &key("grid"), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(job.cells, 6);
+    jobs.run_job(job.job_id.clone()).await.unwrap();
+    let report = jobs.report(&project(), job.job_id.clone()).await.unwrap();
+    assert_eq!(report.transfers.len(), 6, "{:?}", report.trials);
+    let trials = jobs.trials(&project(), job.job_id).await.unwrap();
+    for depth in [1, 3, 5] {
+        let pair: Vec<_> = report
+            .transfers
+            .iter()
+            .filter(|s| s.depth == depth)
+            .collect();
+        assert_eq!(pair.len(), 2);
+        let (a, b) = (pair[0], pair[1]);
+        assert_eq!(a.receiver_revision, b.receiver_revision);
+        assert_eq!(
+            trials[a.ordinal as usize].spec,
+            trials[b.ordinal as usize].spec
+        );
+        assert_ne!(a.hops[0].request_bytes, b.hops[0].request_bytes);
+        assert_eq!(a.hops.len(), usize::from(depth));
+        for (x, y) in a.hops.iter().zip(&b.hops) {
+            assert_eq!(x.facts, y.facts);
+            assert_eq!(x.evidence, y.evidence);
+        }
+    }
+    let other = Arc::try_unwrap(h.jobs_of(variants))
+        .ok()
+        .unwrap()
+        .with_models(Models {
+            main: Some("other".into()),
+            cheap: None,
+        });
+    let job = other
+        .create(&scope(), &key("other"), request)
+        .await
+        .unwrap();
+    other.run_job(job.job_id.clone()).await.unwrap();
+    let revised = other.report(&project(), job.job_id).await.unwrap();
+    assert_ne!(
+        report.transfers[0].receiver_revision,
+        revised.transfers[0].receiver_revision
+    );
+    assert_eq!(h.script.sends(), 0);
+}
+
+#[tokio::test]
+async fn test_i06_2() {
+    let intact = r#"{"no_edit":true,"timeout_ms":2750,"deployed":null,"unknown":true}"#;
+    let normal = said("mock-small", intact);
+    let loss = said("mock-small", &intact.replace("true,", "null,"));
+    let expensive = normal.replace("input_tokens\\\":100,", "input_tokens\\\":4000,");
+    let mut h = harness_with_suite(
+        &[
+            &normal, &normal, &loss, &normal, &normal, &expensive, &normal,
+        ],
+        transfer_suite,
+    )
+    .await;
+    reconfigure(&mut h, "max_extra_calls: 3", "max_extra_calls: 4");
+    let jobs = h.jobs_of(Variants::builtin());
+    let job = jobs
+        .create(
+            &scope(),
+            &key("chain"),
+            h.request(&["compact_5"], 1, Some("1")),
+        )
+        .await
+        .unwrap();
+    jobs.run_job(job.job_id.clone()).await.unwrap();
+    let report = jobs.report(&project(), job.job_id.clone()).await.unwrap();
+    let status = jobs.status(&project(), job.job_id).await.unwrap();
+    assert_eq!(h.script.sends(), 5, "{:?}", status.job.cells);
+    let hops = &report.transfers[0].hops;
+    assert_eq!(hops[2].facts[0].first_loss, Some(3));
+    assert!(hops[3].facts[0].recovered);
+    assert_eq!(hops[4].facts[0].first_loss, Some(3));
+    assert_eq!(report.trials[0].success, Some(true));
+    assert_eq!(
+        hops.iter().map(|h| h.evidence).collect::<Vec<_>>(),
+        [true, false, true, false, false]
+    );
+    assert_eq!(
+        hops.iter().map(|h| h.cost.unwrap()).sum::<u64>(),
+        report.job_bill.known.nanos()
+    );
+    for (i, request) in h.script.requests().iter().enumerate() {
+        let body = String::from_utf8_lossy(&request.body);
+        assert!(!body.contains("intact-after-five"));
+        assert_eq!(body.contains("Source reference"), hops[i].evidence);
+        assert_eq!(body.contains(r#"\"no_edit\":null"#), i == 3);
+    }
+    let job = jobs
+        .create(
+            &scope(),
+            &key("cap"),
+            h.request(&["prose_3"], 1, Some("0.030")),
+        )
+        .await
+        .unwrap();
+    jobs.run_job(job.job_id.clone()).await.unwrap();
+    let status = jobs.status(&project(), job.job_id).await.unwrap();
+    assert_eq!(h.script.sends(), 6, "{:?}", status.job.cells);
+    assert_eq!(
+        status.job.cells[0].reason.as_deref(),
+        Some("budget_exceeded")
+    );
 }

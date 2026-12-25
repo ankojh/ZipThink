@@ -7,12 +7,14 @@ import { useQuery } from "../app/query";
 import { navigate } from "../app/router";
 import { SuitePicker } from "./SuitePicker";
 import type { Catalog, Mode } from "./types";
-import { blocked, VariantTable } from "./VariantTable";
+import { blocked, isTransfer, VariantTable } from "./VariantTable";
 
 /** The form control of each field the server may reject. */
 const CONTROLS = ["suite_digest", "variants", "repeats", "mode", "cap", "price_revision"];
 
 const REASONS: Record<string, string> = {
+  transfer_case_unavailable: "Select an approved suite containing the frozen hop-01 case.",
+  mock_required: "Repeated handoffs require the mock connection.",
   required_for_paid: "A paid job needs this.",
   invalid_amount: "Write an amount in dollars, such as 1.50.",
   offline_jobs_spend_nothing: "An offline job takes no cap or price.",
@@ -130,7 +132,10 @@ function Form({
   const times = /^\d+$/.test(repeats) ? Number(repeats) : 0;
   const repeatable = times >= 1 && times <= catalog.max_repeats;
   // The only arithmetic here: the size of the grid.
-  const cells = suite.case_count * selected.length * (repeatable ? times : 0);
+  const transfers = variants.filter((v) => isTransfer(v.id));
+  const handoffs = chosen.some(isTransfer);
+  const cases = handoffs ? 1 : suite.case_count;
+  const cells = cases * selected.length * (repeatable ? times : 0);
   const paidPossible = !!revision && connected;
   const capped = /^\d+(\.\d{1,9})?$/.test(cap) && /[1-9]/.test(cap);
   const ready =
@@ -194,8 +199,20 @@ function Form({
         problem={problem?.field === "suite_digest" ? problem.text : undefined}
       />
       {at("suite_digest")}
+      {transfers.length > 0 && (handoffs || suite.cases.includes("hop-01")) && (
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={handoffs}
+            onChange={(event) =>
+              setChosen(event.target.checked ? transfers.map((v) => v.id) : ["direct", "brevity"])
+            }
+          />
+          Compare repeated handoffs on hop-01 (mock only)
+        </label>
+      )}
       <VariantTable
-        variants={variants}
+        variants={variants.filter((v) => isTransfer(v.id) === handoffs)}
         mode={mode}
         chosen={chosen}
         onChange={setChosen}
@@ -216,8 +233,8 @@ function Form({
       </label>
       {at("repeats")}
       <p role="status">
-        {suite.case_count} cases × {selected.length} variants × {repeatable ? times : 0} repeats ={" "}
-        <strong>{cells} cells</strong>
+        {cases} {cases === 1 ? "case" : "cases"} × {selected.length} variants ×{" "}
+        {repeatable ? times : 0} repeats = <strong>{cells} cells</strong>
         {cells > catalog.max_cells && `: more than the limit of ${catalog.max_cells}`}. Each cell is
         meant to run with a cold cache.
       </p>

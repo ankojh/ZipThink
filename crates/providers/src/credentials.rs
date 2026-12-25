@@ -194,6 +194,10 @@ impl Destination {
         })
     }
 
+    pub fn is_mock(&self) -> bool {
+        self.provider.as_str() == MOCK_PROVIDER
+    }
+
     pub fn id(&self) -> &ConnectionId {
         &self.id
     }
