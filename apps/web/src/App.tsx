@@ -1,3 +1,4 @@
+import { Access } from "./projects/Access";
 import type { ReactNode } from "react";
 
 import { AppShell } from "./app/AppShell";
@@ -44,7 +45,7 @@ function Root() {
           <ReviewPage />
         ) : (
           <AppShell project={state.project}>
-            <Routes />
+            {path === "/access" && state.role === "admin" ? <Access /> : <Routes />}
           </AppShell>
         )}
       </SignedIn>

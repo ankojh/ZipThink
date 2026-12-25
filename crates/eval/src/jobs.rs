@@ -488,7 +488,11 @@ impl Jobs {
         request.cap = cap.map(|cap| cap.to_string());
         let input = serde_json::to_vec(&request).map_err(|_| JobError::Store)?;
         let digest = *Fingerprint::of(&[b"zipthink.job.1", &input]).as_bytes();
-        let key = *key.as_bytes();
+        let key = if scope.principal.as_str().starts_with("remote_") {
+            *Fingerprint::of(&[scope.principal.as_str().as_bytes(), key.as_bytes()]).as_bytes()
+        } else {
+            *key.as_bytes()
+        };
         let queue = &self.parts.queue;
         if let Some((job_id, stored)) = queue.submission(scope.project.clone(), key).await? {
             if stored != digest {
@@ -908,6 +912,9 @@ impl Jobs {
         claim: &Claim,
         token: &CancellationToken,
     ) -> Result<(CellEnd, Option<Judging>), &'static str> {
+        if !self.parts.queue.authorized(claim).await {
+            return Err("access_revoked");
+        }
         let suite = self.suite(&claim.suite_digest).await;
         let suite = suite.ok_or("suite_unavailable")?;
         let case = suite.case(&claim.case_id).ok_or("case_unavailable")?;

@@ -268,9 +268,7 @@ pub async fn open(
         prices,
         mock,
     } = installation(path, config, env, clock.clone()).await?;
-    jobs.start()
-        .await
-        .map_err(|error| format!("comparison jobs: {error}"))?;
+
     let planner = Planner::new(
         config,
         registry.clone(),
@@ -514,6 +512,9 @@ fn capture_settings(
 }
 
 impl Native {
+    pub fn storage(&self) -> Option<Arc<SqliteStore>> {
+        self.store.clone()
+    }
     /// Routes for the gateway's local router: preview and the bypass switch.
     pub fn local_routes(&self) -> Router {
         control_api(self.controls.clone())

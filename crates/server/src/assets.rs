@@ -19,9 +19,10 @@ use zipthink_core::{ErrorCode, TraceId};
 use crate::error::LocalError;
 
 /// First path segments of the app's own routes. Each answers with the shell.
-const SHELL_SEGMENTS: [&str; 9] = [
+const SHELL_SEGMENTS: [&str; 10] = [
     "",
     "setup",
+    "access",
     "sessions",
     "traces",
     "experiments",

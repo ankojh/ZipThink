@@ -23,7 +23,8 @@ const PROTOCOLS: Record<string, string> = {
 };
 
 export function ConnectionSetup() {
-  const { api } = useSession();
+  const { api, state } = useSession();
+  const remote = state.phase === "signed_in" && state.role !== undefined;
   const connections = useQuery("connections", (signal) =>
     api.listConnections({ signal }),
   );
@@ -40,9 +41,8 @@ export function ConnectionSetup() {
   }
   const items = connections.data.items;
   const routes = capabilities.data.protocols;
-  // The address actually served: `localhost` and other names are refused.
   const origin = window.location.origin;
-  const keyName =
+  const keyName = remote ? "ZIPTHINK_SERVICE_TOKEN" :
     routes.find((route) => route.protocol === "anthropic_messages")?.env_name ??
     "ZIPTHINK_API_KEY";
   const selected = items.find((item) => item.alias === chosen && item.status === "ready");
@@ -51,6 +51,9 @@ export function ConnectionSetup() {
     <>
       <section aria-labelledby="clients">
         <h2 id="clients">Client base URL</h2>
+        {remote && (
+          <p>Use a project service token from an administrator. Set <code>{keyName}</code> in your client shell.</p>
+        )}
         <ul className="plain">
           {routes.map((route) => (
             <li key={route.protocol}>
@@ -152,7 +155,7 @@ export function ConnectionSetup() {
         )}
         <p>
           With a <code>mock</code> connection selected (as <code>zipthink init</code> writes it),
-          this request needs <code>{keyName}</code> set for both the server and this shell, and both{" "}
+          this request needs <code>{keyName}</code> set {remote ? "in your shell" : "for both the server and this shell"}, and both{" "}
           <code>spending.project_limit_usd</code> and <code>policy.limits.max_spend_usd</code> above
           zero, for example <code>"1.00"</code>. Mock prices are synthetic and no money moves. The
           limits also apply to a paid connection, so review them before you select one.

@@ -2095,6 +2095,159 @@
           }
         }
       }
+    },
+    "/zipthink/v1/access": {
+      "get": {
+        "operationId": "listAccess",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request refused."
+          },
+          "401": {
+            "description": "Request refused."
+          },
+          "403": {
+            "description": "Request refused."
+          },
+          "429": {
+            "description": "Request refused."
+          },
+          "503": {
+            "description": "Request refused."
+          }
+        }
+      },
+      "post": {
+        "operationId": "changeAccess",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request refused."
+          },
+          "401": {
+            "description": "Request refused."
+          },
+          "403": {
+            "description": "Request refused."
+          },
+          "429": {
+            "description": "Request refused."
+          },
+          "503": {
+            "description": "Request refused."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessChange"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/zipthink/v1/oidc/login": {
+      "get": {
+        "operationId": "startLogin",
+        "security": [],
+        "responses": {
+          "303": {
+            "description": "Continue via browser redirect."
+          },
+          "400": {
+            "description": "Request refused."
+          },
+          "401": {
+            "description": "Request refused."
+          },
+          "403": {
+            "description": "Request refused."
+          },
+          "429": {
+            "description": "Request refused."
+          },
+          "503": {
+            "description": "Request refused."
+          }
+        }
+      }
+    },
+    "/zipthink/v1/oidc/callback": {
+      "get": {
+        "operationId": "finishLogin",
+        "security": [],
+        "responses": {
+          "303": {
+            "description": "Continue via browser redirect."
+          },
+          "400": {
+            "description": "Request refused."
+          },
+          "401": {
+            "description": "Request refused."
+          },
+          "403": {
+            "description": "Request refused."
+          },
+          "429": {
+            "description": "Request refused."
+          },
+          "503": {
+            "description": "Request refused."
+          }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2103,7 +2256,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "zipthink_session",
-        "description": "HttpOnly cookie set by signIn; its name ends in _<port> of the gateway. Same origin only."
+        "description": "Same-origin HttpOnly cookie. Local sign-in appends _<port> to the name. Remote sign-in uses __Host-zt-session over HTTPS."
       },
       "browserCsrf": {
         "type": "apiKey",
@@ -2115,7 +2268,7 @@
         "type": "apiKey",
         "in": "header",
         "name": "x-api-key",
-        "description": "The project key; Authorization: Bearer is also read."
+        "description": "Local project key or scoped remote service token. Authorization Bearer is also accepted."
       }
     },
     "headers": {
@@ -2204,6 +2357,15 @@
           "expires_in_seconds": {
             "type": "integer",
             "minimum": 0
+          },
+          "remote_role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "reviewer",
+              "operator",
+              "admin"
+            ]
           }
         }
       },
@@ -6081,6 +6243,106 @@
             "$ref": "#/components/schemas/SafeError"
           },
           "earlier_trace_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AccessChange": {
+        "type": "object",
+        "required": [
+          "subject",
+          "service",
+          "role",
+          "content",
+          "expires"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "service": {
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "reviewer",
+              "operator",
+              "admin"
+            ]
+          },
+          "content": {
+            "type": "boolean"
+          },
+          "expires": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "AccessEntry": {
+        "type": "object",
+        "required": [
+          "subject",
+          "service",
+          "role",
+          "content",
+          "expires",
+          "revision"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "service": {
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "reviewer",
+              "operator",
+              "admin"
+            ]
+          },
+          "content": {
+            "type": "boolean"
+          },
+          "expires": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "revision": {
+            "type": "integer"
+          }
+        }
+      },
+      "AccessList": {
+        "type": "object",
+        "required": [
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessEntry"
+            }
+          }
+        }
+      },
+      "AccessResult": {
+        "type": "object",
+        "required": [
+          "secret"
+        ],
+        "properties": {
+          "secret": {
             "type": [
               "string",
               "null"

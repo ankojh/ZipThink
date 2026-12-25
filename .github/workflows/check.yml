@@ -23,6 +23,11 @@ jobs:
             ~/.cargo/git
             target
           key: rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      # The loopback OIDC fixture runs with Node and the runner’s OpenSSL.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: apps/web/.nvmrc
+          package-manager-cache: false
       # Installs the version and components named in rust-toolchain.toml.
       - run: rustup toolchain install
       - run: cargo fmt --all --check

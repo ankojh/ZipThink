@@ -55,6 +55,7 @@ struct Kept {
 async fn settings(
     State(kept): State<Arc<Kept>>,
     Extension(request): Extension<TraceId>,
+    grant: Option<Extension<crate::access::Grant>>,
     identity: Identity,
 ) -> Result<Response, LocalError> {
     if identity.project != kept.project {
@@ -69,6 +70,7 @@ async fn settings(
             .map_err(|_| LocalError::new(ErrorCode::StoreUnavailable, &request))?,
     };
     let can_delete = kept.content.is_some()
+        && grant.is_none_or(|Extension(g)| g.allows("DELETE", "/traces/{id}/content"))
         && scope(identity)
             .operations
             .contains(&Operation::DeleteContent);

@@ -829,7 +829,9 @@ impl ContentStore {
         }
         let row: SqliteRow = sqlx::query(
             "SELECT c.revision, c.owner_principal_id, c.redaction_rule, c.key_ref, \
-             c.expires_at, c.nonce, c.sealed, g.expires_at AS granted_until \
+             c.expires_at, c.nonce, c.sealed, CASE WHEN ?4 GLOB 'remote_*' THEN \
+             (SELECT a.expires * 1000 FROM workspace_access a WHERE a.project=c.project_id \
+             AND a.principal=?4 AND a.content=1 AND a.service=0) ELSE g.expires_at END AS granted_until \
              FROM content c LEFT JOIN content_grants g ON g.project_id = c.project_id \
              AND g.run_id = c.run_id AND g.stage = c.stage AND g.revision = c.revision \
              AND g.principal_id = ?4 \

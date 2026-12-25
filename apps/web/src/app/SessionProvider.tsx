@@ -24,7 +24,7 @@ export type SessionState =
   | { phase: "denied" }
   | { phase: "failed" }
   | { phase: "signed_out"; notice?: "expired" | "signed_out" }
-  | { phase: "signed_in"; project: string; expiresIn: number };
+  | { phase: "signed_in"; project: string; expiresIn: number; role?: Schemas["Session"]["remote_role"]; epoch?: number };
 
 export interface Session {
   state: SessionState;
@@ -49,11 +49,13 @@ export function useSession(): Session {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<SessionState>({ phase: "loading" });
   // Grows on every change of who is signed in, so that a late answer is ignored.
+  const current = useRef<string | null>(null);
   const generation = useRef(0);
 
   const end = useCallback(
     (notice?: "expired" | "signed_out") => {
       generation.current += 1;
+      current.current = null;
       api.reset();
       setState({ phase: "signed_out", notice });
     },
@@ -62,10 +64,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const open = useCallback(
     (answer: Schemas["Session"]) => {
+      if (current.current !== answer.csrf_token) {
+        generation.current += 1;
+        api.reset();
+        current.current = answer.csrf_token;
+      }
       api.setCsrf(answer.csrf_token);
       setState({
         phase: "signed_in",
         project: answer.project_id,
+        role: answer.remote_role,
+        epoch: generation.current,
         expiresIn: answer.expires_in_seconds,
       });
     },
@@ -81,6 +90,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (asked !== generation.current || !(error instanceof ZipThinkError)) return;
       const kind = error.kind;
       if (kind === "unauthenticated") {
+        current.current = null;
+        generation.current += 1;
         api.reset();
         setState((old) => {
           if (old.phase === "signed_in") return { phase: "signed_out", notice: "expired" };
@@ -95,6 +106,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [api, open]);
 
   useEffect(() => {
+    const poll = location.protocol === "https:" ? setInterval(() => void refresh(), 3000) : undefined;
     api.onUnauthorized = () => end("expired");
     void refresh();
     // Another tab may have signed out, or the page may return from the
@@ -105,6 +117,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     document.addEventListener("visibilitychange", check);
     window.addEventListener("pageshow", check);
     return () => {
+      clearInterval(poll);
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", check);
     };
@@ -145,7 +158,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const project = state.phase === "signed_in" ? state.project : null;
   return (
     <SessionContext value={session}>
-      {project === null ? children : <ProjectScope key={project}>{children}</ProjectScope>}
+      {project === null ? children : <ProjectScope key={JSON.stringify([project, state.phase === "signed_in" && state.epoch])}>{children}</ProjectScope>}
     </SessionContext>
   );
 }
