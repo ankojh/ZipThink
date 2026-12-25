@@ -1,0 +1,11 @@
+{
+  "original_bytes": 100,
+  "prefix_bytes": 80,
+  "cache": "warm",
+  "routes": [
+    {"id": "direct", "strategy": "direct", "stages": ["main mock main 100"]},
+    {"id": "input", "strategy": "input", "changes_prefix": true, "stages": ["main mock main 90"]}
+  ],
+  "expect": {"selected": "direct", "primary": "cached_prompt_cheaper",
+    "rejected": {"input": ["cached_prefix_changed", "savings_below_minimum"]}}
+}

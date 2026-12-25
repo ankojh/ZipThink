@@ -1,0 +1,10 @@
+{
+  "original_bytes": 200,
+  "routes": [
+    {"id": "direct", "strategy": "direct", "stages": ["main mock main 200"]},
+    {"id": "input", "strategy": "input", "stages": ["compressor mock unpriced 200", "main mock main 40"]}
+  ],
+  "policy": {"models": {"compressor": "unpriced", "allowed": ["main", "unpriced", "small"]}},
+  "expect": {"selected": "direct", "primary": "no_eligible_optimization",
+    "rejected": {"input": ["price_missing", "unknown_exposure", "estimate_unreliable"]}}
+}

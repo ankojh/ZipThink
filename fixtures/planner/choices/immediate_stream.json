@@ -1,0 +1,11 @@
+{
+  "original_bytes": 200,
+  "request": {"stream": true, "delivery": "immediate"},
+  "routes": [
+    {"id": "direct", "strategy": "direct", "stages": ["main mock main 200 100"]},
+    {"id": "input", "strategy": "input", "stages": ["main mock main 60 100"]},
+    {"id": "output", "strategy": "output", "stages": ["main mock main 200 10", "renderer mock small 20 10"]}
+  ],
+  "expect": {"selected": "input", "primary": "lower_cost", "fallbacks": ["direct"],
+    "rejected": {"direct": ["ranked_lower"], "output": ["immediate_delivery"]}}
+}

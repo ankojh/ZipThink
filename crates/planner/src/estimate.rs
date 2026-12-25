@@ -68,8 +68,11 @@ impl Probability {
 /// Where one call would go. `model` is a pinned snapshot.
 #[derive(Debug, Clone, Copy)]
 pub struct Target<'a> {
-    /// The rate sheet's billing route.
+    /// The configured connection's alias, as policies name it.
     pub connection: &'a str,
+    /// The connection's name in the rate sheet, such as `anthropic-api`. Only
+    /// prices are looked up by it.
+    pub billing: &'a str,
     pub model: &'a str,
     /// The revision of the model's tokenizer.
     pub tokenizer: &'a str,
@@ -289,6 +292,8 @@ pub enum Confidence {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StageEstimate {
     pub role: StageRole,
+    /// The configured connection's alias.
+    pub connection: String,
     pub model: String,
     pub tokenizer: String,
     pub probability: Option<Probability>,
@@ -330,7 +335,10 @@ pub struct Estimate {
     pub stages: Vec<StageEstimate>,
 }
 
-fn strategy_name<S: serde::Serializer>(strategy: &Strategy, to: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn strategy_name<S: serde::Serializer>(
+    strategy: &Strategy,
+    to: S,
+) -> Result<S::Ok, S::Error> {
     to.serialize_str(strategy.as_str())
 }
 
@@ -405,7 +413,7 @@ fn price(input: &EstimateInput, target: &Target, forms: [Counters; 2]) -> Option
 
 fn query<'a>(target: &Target<'a>, location: &'a str) -> Query<'a> {
     Query {
-        connection: target.connection,
+        connection: target.billing,
         model: target.model,
         currency: "USD",
         tier: target.tier,
@@ -549,6 +557,7 @@ fn stage_estimate(
     }
     StageEstimate {
         role: stage.role,
+        connection: stage.target.connection.into(),
         model: stage.target.model.into(),
         tokenizer: stage.target.tokenizer.into(),
         probability: history.probability,

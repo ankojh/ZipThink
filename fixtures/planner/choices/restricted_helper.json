@@ -1,0 +1,10 @@
+{
+  "original_bytes": 200,
+  "routes": [
+    {"id": "direct", "strategy": "direct", "stages": ["main mock main 200"]},
+    {"id": "input-remote", "strategy": "input", "stages": ["compressor other small 200", "main mock main 40"]},
+    {"id": "input-local", "strategy": "input", "stages": ["main mock main 60"]}
+  ],
+  "expect": {"selected": "input-local", "primary": "lower_cost", "fallbacks": ["direct"],
+    "rejected": {"direct": ["ranked_lower"], "input-remote": ["destination_not_allowed", "savings_below_minimum"]}}
+}

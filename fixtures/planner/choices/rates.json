@@ -1,0 +1,12 @@
+{
+  "version": "choices-fixture-1",
+  "synthetic": true,
+  "rows": [
+    {"connection": "mock-billing", "model": "main", "currency": "USD", "tier": "standard", "location": "global", "effective_from": "2026-01-01", "per_mtok": {"input": "0.001", "cache_read": "0.00025", "cache_write": "0.0015", "output": "0.001"}},
+    {"connection": "other-billing", "model": "main", "currency": "USD", "tier": "standard", "location": "global", "effective_from": "2026-01-01", "per_mtok": {"input": "0.001", "cache_read": "0.00025", "cache_write": "0.0015", "output": "0.001"}},
+    {"connection": "mock-billing", "model": "small", "currency": "USD", "tier": "standard", "location": "global", "effective_from": "2026-01-01", "per_mtok": {"input": "0.001", "cache_read": "0.001", "cache_write": "0.001", "output": "0.001"}},
+    {"connection": "other-billing", "model": "small", "currency": "USD", "tier": "standard", "location": "global", "effective_from": "2026-01-01", "per_mtok": {"input": "0.001", "cache_read": "0.001", "cache_write": "0.001", "output": "0.001"}},
+    {"connection": "mock-billing", "model": "big", "currency": "USD", "tier": "standard", "location": "global", "effective_from": "2026-01-01", "per_mtok": {"input": "0.001", "cache_read": "0.001", "cache_write": "0.001", "output": "0.001"}},
+    {"connection": "mock-billing", "model": "free", "currency": "USD", "tier": "standard", "location": "global", "effective_from": "2026-01-01", "per_mtok": {"input": "0", "cache_read": "0", "cache_write": "0", "output": "0"}}
+  ]
+}

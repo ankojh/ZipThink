@@ -10,6 +10,7 @@ const AT: u64 = 1_800_000_000_000;
 fn target(model: &str) -> Target<'_> {
     Target {
         connection: "mock",
+        billing: "mock",
         model,
         tokenizer: "tok-1",
         tier: "standard",
