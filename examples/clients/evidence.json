@@ -23,8 +23,8 @@
         "mode": "native_only",
         "client_version": "LoopbackClient / hyper 1.13.1",
         "client_revision": "5873dfa4077272e1720bf9f48bd241fb3d2dabcbd894da14f3f66bae9eae977f",
-        "adapter_revision": "3fa2ca96d538d487e187e585d15d3112e6105d19ce7ae0c54cb9e3a59d3d2677",
-        "dependencies": "2b29f36dd8943159d9aad3bfdddffd7ad5e9fe1ce635da7887cf60b80d7f3d9e",
+        "adapter_revision": "35ae0a4d6fec5d6f21eac2c234da59d40d9af63327c35bda811407e5ae92eca0",
+        "dependencies": "0b9520e5933bd7233efd1fe4e3ca5363953bdf1734b67eb449ae399c58c697e6",
         "test_path": "crates/server/tests/compat.rs",
         "test_revision": "981e53b64e26bc01268f917454bb6f4d84c819e265cc0e09ab22580a663555ce"
       },
@@ -55,8 +55,8 @@
         "mode": "native_only",
         "client_version": "LoopbackClient / hyper 1.13.1",
         "client_revision": "5873dfa4077272e1720bf9f48bd241fb3d2dabcbd894da14f3f66bae9eae977f",
-        "adapter_revision": "3fa2ca96d538d487e187e585d15d3112e6105d19ce7ae0c54cb9e3a59d3d2677",
-        "dependencies": "2b29f36dd8943159d9aad3bfdddffd7ad5e9fe1ce635da7887cf60b80d7f3d9e",
+        "adapter_revision": "35ae0a4d6fec5d6f21eac2c234da59d40d9af63327c35bda811407e5ae92eca0",
+        "dependencies": "0b9520e5933bd7233efd1fe4e3ca5363953bdf1734b67eb449ae399c58c697e6",
         "test_path": "crates/server/tests/compat.rs",
         "test_revision": "981e53b64e26bc01268f917454bb6f4d84c819e265cc0e09ab22580a663555ce"
       },
@@ -84,8 +84,8 @@
         "mode": "native_only",
         "client_version": "LoopbackClient / hyper 1.13.1",
         "client_revision": "5873dfa4077272e1720bf9f48bd241fb3d2dabcbd894da14f3f66bae9eae977f",
-        "adapter_revision": "4761b82cc8b036abf24b8151fad25ddf4cd5fc474a04c1c9ae97bad58e920ab6",
-        "dependencies": "2b29f36dd8943159d9aad3bfdddffd7ad5e9fe1ce635da7887cf60b80d7f3d9e",
+        "adapter_revision": "c9b182baad17f21be0cc3c9a69b5ffcc76482ceada13f983acee2c7ecc228225",
+        "dependencies": "0b9520e5933bd7233efd1fe4e3ca5363953bdf1734b67eb449ae399c58c697e6",
         "test_path": "crates/server/tests/compat.rs",
         "test_revision": "981e53b64e26bc01268f917454bb6f4d84c819e265cc0e09ab22580a663555ce"
       },
@@ -113,8 +113,8 @@
         "mode": "native_only",
         "client_version": "LoopbackClient / hyper 1.13.1",
         "client_revision": "5873dfa4077272e1720bf9f48bd241fb3d2dabcbd894da14f3f66bae9eae977f",
-        "adapter_revision": "f45512d1c4c2d5d141053cab5f287ebc7f77c84f02cf02dfa939edabbb438b24",
-        "dependencies": "2b29f36dd8943159d9aad3bfdddffd7ad5e9fe1ce635da7887cf60b80d7f3d9e",
+        "adapter_revision": "4ded96c8994af356f607ce85c5026f8b72863b60f49c51fd75e88b50d5210f19",
+        "dependencies": "0b9520e5933bd7233efd1fe4e3ca5363953bdf1734b67eb449ae399c58c697e6",
         "test_path": "crates/server/tests/compat.rs",
         "test_revision": "981e53b64e26bc01268f917454bb6f4d84c819e265cc0e09ab22580a663555ce"
       },

@@ -12,6 +12,7 @@ export const PLANTED_KEY = "sk-ant-planted-fake-provider-key-e2e-91c4";
 
 export interface Gateway {
   origin: string;
+  directory: string;
   /** Everything the server wrote to its terminal. */
   output(): string;
   /** An unused sign-in code. */
@@ -87,6 +88,7 @@ export async function startGateway(
     const origin = await waitFor(() => /serving (http:\/\/127\.0\.0\.1:\d+)/.exec(output)?.[1]);
     return {
       origin,
+      directory,
       output: () => output,
       async code() {
         // The first code was printed at start; Enter prints each further one.

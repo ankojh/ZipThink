@@ -5,6 +5,9 @@
 //! Every request passes these checks before a handler runs: trace ID, exact
 //! `Host` and `Origin`, one identity, and the body size limit.
 
+mod access;
+mod identity;
+pub use identity::Remote;
 mod allowances;
 mod assets;
 mod auth;

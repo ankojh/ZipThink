@@ -18,7 +18,7 @@ const SECTIONS = [
 
 /** The frame of every signed-in view. */
 export function AppShell({ project, children }: { project: string; children: ReactNode }) {
-  const { signOut } = useSession();
+  const { state, signOut } = useSession();
   const path = usePath();
   const [failed, setFailed] = useState(false);
   const leave = () => {
@@ -42,6 +42,7 @@ export function AppShell({ project, children }: { project: string; children: Rea
               </Link>
             );
           })}
+        {state.phase === "signed_in" && state.role === "admin" && <Link href="/access">Access</Link>}
         </nav>
         <ProjectPicker projects={[project]} />
         <button type="button" onClick={leave}>

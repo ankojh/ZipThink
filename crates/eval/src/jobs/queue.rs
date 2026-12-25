@@ -306,6 +306,23 @@ impl JobQueue {
             .await
     }
 
+    pub(super) async fn authorized(&self, claim: &Claim) -> bool {
+        if !claim.principal.as_str().starts_with("remote_") {
+            return true;
+        }
+        let claim = claim.clone();
+        self.read(move |c| Box::pin(async move { authorize_job(c, &claim).await }))
+            .await
+            .is_ok()
+    }
+
+    pub(super) fn judge_gate(&self, claim: Claim) -> DispatchGate {
+        gate(move |c, _| {
+            let claim = claim.clone();
+            Box::pin(async move { authorize_job(c, &claim).await })
+        })
+    }
+
     /// Records the dispatch intent of a call that the ledger does not see.
     /// `Conflict` if the lease is no longer this one: then send nothing.
     pub(super) async fn record_sent(&self, claim: Claim, lease_ms: u64) -> Result<(), StoreError> {
@@ -914,6 +931,25 @@ async fn claim(
     Ok((Some(claim), true))
 }
 
+// Remote principals are never reused. Compare under the same write lock
+// as the lease and ledger mark, including retries and helper dispatches.
+async fn authorize_job(c: &mut SqliteConnection, claim: &Claim) -> Result<(), StoreError> {
+    if claim.principal.as_str().starts_with("remote_") {
+        sqlx::query(
+            "SELECT 1 FROM jobs j JOIN workspace_access a ON a.project=j.project_id AND \
+             a.principal=j.principal_id WHERE j.id=? AND a.principal=? AND \
+             a.expires>unixepoch() AND a.role IN ('operator','admin')",
+        )
+        .bind(claim.job.as_str())
+        .bind(claim.principal.as_str())
+        .fetch_optional(c)
+        .await
+        .map_err(store_error)?
+        .ok_or(StoreError::Conflict)?;
+    }
+    Ok(())
+}
+
 /// The lease check and the dispatch intent. It refuses a cancelled cell, one
 /// claimed again since, and any further send of a job being cancelled.
 async fn mark_sent(
@@ -923,6 +959,7 @@ async fn mark_sent(
     at: i64,
     lease_ms: u64,
 ) -> Result<(), StoreError> {
+    authorize_job(c, claim).await?;
     let held = sqlx::query(
         "UPDATE job_cells SET state = 'sent', lease_expires_unix_ms = ?4 \
          WHERE job_id = ?1 AND ordinal = ?2 AND generation = ?3 AND state IN ('leased', 'sent') \

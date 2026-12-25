@@ -80,14 +80,21 @@ pub fn run(
     }
 
     let clock = Arc::new(SystemClock::default());
+    let remote = match env("ZIPTHINK_REMOTE").as_deref() {
+        None => false,
+        Some(v) if v == "1" => true,
+        _ => return refuse("ZIPTHINK_REMOTE must be 1 or unset"),
+    };
     let mut auth = Authenticator::new(config.project.clone(), clock.clone());
-    match project_key(&config, env) {
-        Ok(Some(key)) => match auth.with_project_key(&key) {
-            Ok(with_key) => auth = with_key,
-            Err(error) => return refuse(&error.to_string()),
-        },
-        Ok(None) => {}
-        Err(message) => return refuse(message),
+    if !remote {
+        match project_key(&config, env) {
+            Ok(Some(key)) => match auth.with_project_key(&key) {
+                Ok(with_key) => auth = with_key,
+                Err(error) => return refuse(&error.to_string()),
+            },
+            Ok(None) => {}
+            Err(message) => return refuse(message),
+        }
     }
     let Ok(registry) = builtin_registry() else {
         return refuse("the built-in capability registry is invalid");
@@ -96,7 +103,12 @@ pub fn run(
         .readiness(&registry, env)
         .iter()
         .any(|c| c.alias == config.selected.as_str() && c.usable());
-    let connections = connection_routes(&config, &registry, env, auth.accepts_native_clients());
+    let connections = connection_routes(
+        &config,
+        &registry,
+        env,
+        remote || auth.accepts_native_clients(),
+    );
     let web = web.unwrap_or_else(|| WEB_BUILD.into());
 
     let Ok(runtime) = tokio::runtime::Builder::new_multi_thread()
@@ -114,22 +126,32 @@ pub fn run(
                     eprintln!("serve failed: the operating system cannot supply randomness");
                     return ExitCode::from(1);
                 };
-                let routes = control.merge(connections);
-                serve(address, Arc::new(auth), ready, native, routes, &web).await
+                let mut gateway = Gateway::new(Arc::new(auth))
+                    .ready(ready)
+                    .control_routes(control.merge(connections));
+                if remote {
+                    let Some(store) = native.storage() else {
+                        return refuse("remote requires persistent storage");
+                    };
+                    let Some(settings) =
+                        zipthink_server::Remote::open(config.project.clone(), store, env).await
+                    else {
+                        return refuse("invalid remote settings or identity provider unavailable");
+                    };
+                    gateway = gateway.remote(Some(settings));
+                }
+                if native.jobs().start().await.is_err() {
+                    return refuse("comparison jobs unavailable");
+                }
+
+                serve(address, gateway, native, &web).await
             }
             Err(message) => refuse(&message),
         }
     })
 }
 
-async fn serve(
-    address: SocketAddr,
-    auth: Arc<Authenticator>,
-    ready: bool,
-    native: Native,
-    control: axum::Router,
-    web: &Path,
-) -> ExitCode {
+async fn serve(address: SocketAddr, gateway: Gateway, native: Native, web: &Path) -> ExitCode {
     // Registered before listening, so that no signal is missed.
     let (Ok(mut interrupt), Ok(mut terminate)) = (
         signal(SignalKind::interrupt()),
@@ -152,12 +174,14 @@ async fn serve(
     } else {
         println!("web app not built: run npm --prefix apps/web run build, then restart");
     }
-    if !auth.accepts_native_clients() {
-        println!(
-            "native API routes are closed: set the variable named by server.api_key_env to open them"
-        );
+    if let Some(auth) = gateway.local_auth() {
+        if !auth.accepts_native_clients() {
+            println!(
+                "native API routes are closed: set the variable named by server.api_key_env to open them"
+            );
+        }
+        offer_codes(auth);
     }
-    offer_codes(auth.clone());
 
     let shutdown = Shutdown::new();
     let stop = shutdown.clone();
@@ -171,11 +195,9 @@ async fn serve(
         // Ends the event streams, which would otherwise hold the drain open.
         jobs.halt();
     });
-    Gateway::new(auth)
-        .ready(ready)
+    gateway
         .access_log(log)
         .native_routes(native.native_routes())
-        .control_routes(control)
         .local_routes(native.local_routes())
         .web_app(asset_routes(web))
         .route_body_limit(MESSAGES_PATH, MESSAGES_BODY_LIMIT)

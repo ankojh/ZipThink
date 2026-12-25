@@ -45,6 +45,7 @@ type AccessLog = Box<dyn Fn(&Access<'_>) + Send + Sync>;
 
 /// What the request checks need once the address is known.
 pub(crate) struct Site {
+    pub remote: Option<Arc<crate::Remote>>,
     pub auth: Arc<Authenticator>,
     /// Cookies are not separated by port, so the name carries it.
     pub cookie: String,
@@ -57,6 +58,7 @@ pub(crate) struct Site {
 
 /// The gateway before it has an address.
 pub struct Gateway {
+    remote: Option<Arc<crate::Remote>>,
     auth: Arc<Authenticator>,
     control: Router,
     local: Router,
@@ -72,6 +74,7 @@ pub struct Gateway {
 impl Gateway {
     pub fn new(auth: Arc<Authenticator>) -> Self {
         Self {
+            remote: None,
             auth,
             control: Router::new(),
             local: Router::new(),
@@ -83,6 +86,15 @@ impl Gateway {
             drain_timeout: DRAIN_TIMEOUT,
             access_log: None,
         }
+    }
+
+    pub fn local_auth(&self) -> Option<Arc<Authenticator>> {
+        self.remote.is_none().then(|| self.auth.clone())
+    }
+
+    pub fn remote(mut self, remote: Option<crate::Remote>) -> Self {
+        self.remote = remote.map(Arc::new);
+        self
     }
 
     /// Adds browser routes, with paths relative to `/zipthink/v1`. Each needs a
@@ -157,7 +169,8 @@ impl Gateway {
         let authority = address.to_string();
         // A browser leaves out the default port.
         let short = authority.strip_suffix(":80").unwrap_or(&authority);
-        let site = Arc::new(Site {
+        let mut site = Site {
+            remote: self.remote,
             auth: self.auth,
             cookie: format!("zipthink_session_{}", address.port()),
             origin: format!("http://{short}"),
@@ -165,7 +178,13 @@ impl Gateway {
             max_request_bytes: self.max_request_bytes,
             route_limits: self.route_limits,
             access_log: self.access_log,
-        });
+        };
+        if let Some(remote) = &site.remote {
+            site.hosts = vec![remote.origin[8..].to_owned()];
+            site.origin = remote.origin.clone();
+            site.cookie = crate::identity::SESSION.into();
+        }
+        let site = Arc::new(site);
         Router::new()
             .merge(health_router(self.ready))
             .nest(
@@ -201,17 +220,24 @@ fn health_router(ready: bool) -> Router {
 
 fn control_router(site: &Arc<Site>, routes: Router, local: Router) -> Router {
     let guard = middleware::from_fn_with_state(site.clone(), auth::require_browser);
-    let protected = Router::new()
-        .route("/session", get(auth::read_session).delete(auth::sign_out))
-        .with_state(site.clone())
-        .merge(routes)
-        .route_layer(guard);
+    let protected = if let Some(remote) = &site.remote {
+        remote.routes(site, routes)
+    } else {
+        Router::new()
+            .route("/session", get(auth::read_session).delete(auth::sign_out))
+            .with_state(site.clone())
+            .merge(routes)
+            .route_layer(guard)
+    };
     let local = if local.has_routes() {
         let guard = middleware::from_fn_with_state(site.clone(), auth::require_local);
         local.route_layer(guard)
     } else {
         local
     };
+    if site.remote.is_some() {
+        return protected.merge(local);
+    }
     Router::new()
         .route("/session", post(auth::sign_in))
         .with_state(site.clone())
@@ -239,6 +265,13 @@ async fn trace(State(site): State<Arc<Site>>, mut request: Request, next: Next) 
     let route = request.extensions().get::<MatchedPath>().cloned();
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
+    if site.remote.is_some() {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        headers.insert(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        );
+    }
     if let Ok(value) = HeaderValue::from_str(trace.as_str()) {
         headers.insert(TRACE_HEADER, value);
     }
@@ -262,7 +295,7 @@ async fn trace(State(site): State<Arc<Site>>, mut request: Request, next: Next) 
 async fn check_source(
     State(site): State<Arc<Site>>,
     Extension(trace): Extension<TraceId>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     let refused = |code, field, reason| {
@@ -270,6 +303,13 @@ async fn check_source(
             .with_field(field, reason)
             .into_response()
     };
+    if site
+        .remote
+        .as_ref()
+        .is_some_and(|r| !r.trusted(request.headers_mut()))
+    {
+        return refused(ErrorCode::Denied, "host", "not_allowed");
+    }
     let headers = request.headers();
     if !host_matches(&site, headers, request.uri()) {
         return refused(ErrorCode::Denied, "host", "not_allowed");

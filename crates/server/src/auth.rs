@@ -38,11 +38,11 @@ const MIN_KEY_LEN: usize = 16;
 
 type Digest32 = [u8; 32];
 
-fn digest(secret: &str) -> Digest32 {
+pub(crate) fn digest(secret: &str) -> Digest32 {
     Sha256::digest(secret.as_bytes()).into()
 }
 
-fn matches(stored: &Digest32, secret: &str) -> bool {
+pub(crate) fn matches(stored: &Digest32, secret: &str) -> bool {
     stored.ct_eq(&digest(secret)).into()
 }
 
@@ -51,7 +51,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// `bytes` random bytes from the operating system, in hex.
-fn random_hex<const BYTES: usize>() -> Option<String> {
+pub(crate) fn random_hex<const BYTES: usize>() -> Option<String> {
     let mut bytes = [0u8; BYTES];
     getrandom::fill(&mut bytes).ok()?;
     Some(hex(&bytes))
@@ -60,7 +60,7 @@ fn random_hex<const BYTES: usize>() -> Option<String> {
 /// The CSRF token of the session that `token` opens. It is derived, so that the
 /// holder of the cookie can read it again after a page reload while no token is
 /// kept here. One way: it does not reveal the cookie.
-fn csrf_token(token: &str) -> String {
+pub(crate) fn csrf_token(token: &str) -> String {
     hex(&digest(&format!("zipthink-csrf-v1:{token}")))
 }
 
@@ -286,7 +286,7 @@ impl Authenticator {
 }
 
 /// Every value of the named cookie.
-fn cookies<'a>(headers: &'a HeaderMap, name: &'a str) -> impl Iterator<Item = &'a str> {
+pub(crate) fn cookies<'a>(headers: &'a HeaderMap, name: &'a str) -> impl Iterator<Item = &'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -305,7 +305,7 @@ pub(crate) fn mixed_identity(headers: &HeaderMap, cookie_name: &str) -> bool {
 
 /// The one key a native client sent, as `x-api-key`, a bearer token or both
 /// with the same value.
-fn presented_key(headers: &HeaderMap) -> Option<&str> {
+pub(crate) fn presented_key(headers: &HeaderMap) -> Option<&str> {
     let mut keys = Vec::new();
     for value in headers.get_all(API_KEY_HEADER) {
         keys.push(value.to_str().ok()?);
@@ -329,6 +329,9 @@ pub(crate) async fn require_browser(
     mut request: Request,
     next: Next,
 ) -> Response {
+    if let Some(remote) = &site.remote {
+        return remote.guard(request, next, false).await;
+    }
     let headers = request.headers();
     let session = cookies(headers, &site.cookie).find_map(|token| site.auth.session(token));
     let Some((number, csrf, _)) = session else {
@@ -365,6 +368,9 @@ pub(crate) async fn require_key(
     mut request: Request,
     next: Next,
 ) -> Response {
+    if let Some(remote) = &site.remote {
+        return remote.guard(request, next, true).await;
+    }
     if !has_project_key(&site.auth, request.headers()) {
         return LocalError::new(ErrorCode::Unauthenticated, &trace).into_response();
     }
@@ -381,7 +387,9 @@ pub(crate) async fn require_local(
     request: Request,
     next: Next,
 ) -> Response {
-    if has_project_key(&site.auth, request.headers()) {
+    if has_project_key(&site.auth, request.headers())
+        || (site.remote.is_some() && presented_key(request.headers()).is_some())
+    {
         require_key(site, trace, request, next).await
     } else {
         require_browser(site, trace, request, next).await

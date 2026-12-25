@@ -693,6 +693,7 @@ impl Jobs {
         ) else {
             return;
         };
+        budget.gate_dispatch(self.parts.queue.judge_gate(claim.clone()));
         let mut cell = PaidCell {
             deps: paid,
             clock: self.parts.clock.as_ref(),

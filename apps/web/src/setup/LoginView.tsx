@@ -31,6 +31,13 @@ export function LoginView({ notice }: { notice?: keyof typeof NOTICES }) {
     if (failures > 0) input.current?.focus();
   }, [failures]);
 
+  if (location.protocol === "https:") {
+    return <main><Page title="Sign in to ZipThink">
+      {notice && <p role="status">{notice === "expired" ? "Your session ended." : NOTICES[notice]}</p>}
+      <a href="/zipthink/v1/oidc/login">Sign in with your organization</a>
+    </Page></main>;
+  }
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const entered = code.trim();
