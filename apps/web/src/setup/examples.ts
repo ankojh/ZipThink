@@ -14,6 +14,8 @@ const REASONS: Record<string, string> = {
   unknown_mock_model: "The mock does not know a listed model",
   storage_none: "Spending cannot be tracked with privacy.storage set to none",
   not_selected: "It is configured but is not the selected connection",
+  no_openai_connection: "No connection is named by the openai setting",
+  not_the_openai_connection: "The openai setting does not name it",
 };
 
 export function reasonText(reason: string | undefined): string {
@@ -32,5 +34,14 @@ export function curlExample(origin: string, keyName: string, model: string): str
     `  -H 'anthropic-version: 2023-06-01' \\`,
     `  -H 'content-type: application/json' \\`,
     `  -d '{"model":"${model}","max_tokens":64,"messages":[{"role":"user","content":"Hi"}]}'`,
+  ].join("\n");
+}
+
+export function chatExample(origin: string, keyName: string, model: string): string {
+  return [
+    `curl ${origin}/v1/chat/completions \\`,
+    `  -H "authorization: Bearer $${keyName}" \\`,
+    `  -H 'content-type: application/json' \\`,
+    `  -d '{"model":"${model}","max_completion_tokens":64,"service_tier":"default","messages":[{"role":"user","content":"Hi"}]}'`,
   ].join("\n");
 }

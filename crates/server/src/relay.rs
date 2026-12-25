@@ -15,8 +15,9 @@ use axum::body::{Body, Bytes};
 use hyper::body::Frame;
 use tokio::sync::mpsc;
 use zipthink_core::{Clock, ErrorCode};
-use zipthink_providers::anthropic::stream::{Event, Observer};
 use zipthink_runtime::{Attempt, RunBudget};
+
+use crate::dialect::Observe;
 
 /// Chunks read from the provider that the client has not taken yet. When it is
 /// full, nothing more is read.
@@ -88,10 +89,6 @@ pub(crate) enum Ended {
 /// What a relayed stream showed.
 pub(crate) struct Relayed {
     pub ended: Ended,
-    /// The partial `usage` of `message_start`.
-    pub start: Option<Vec<u8>>,
-    /// The latest cumulative `usage` of a `message_delta`.
-    pub delta: Option<Vec<u8>>,
     /// When the first content arrived, in UTC milliseconds.
     pub first_useful: Option<u64>,
     /// The chunk with the terminal event was handed to the client's body.
@@ -103,14 +100,12 @@ pub(crate) struct Relayed {
 pub(crate) async fn pump(
     attempt: &mut Attempt,
     budget: &RunBudget,
-    observer: &mut Observer,
+    observer: &mut dyn Observe,
     sender: &mut Sender,
     clock: &dyn Clock,
 ) -> Relayed {
     let mut relayed = Relayed {
         ended: Ended::Eof,
-        start: None,
-        delta: None,
         first_useful: None,
         answered: false,
     };
@@ -130,15 +125,8 @@ pub(crate) async fn pump(
             }
             Err(error) => break Ended::Failed(error.safe().code),
         };
-        for event in observer.observe_chunk(&chunk) {
-            if event.is_useful() && relayed.first_useful.is_none() {
-                relayed.first_useful = clock.now().ok().map(|now| now.unix_ms);
-            }
-            match event {
-                Event::MessageStart { usage } => relayed.start = usage,
-                Event::MessageDelta { usage: Some(usage) } => relayed.delta = Some(usage),
-                _ => {}
-            }
+        if observer.read(&chunk) && relayed.first_useful.is_none() {
+            relayed.first_useful = clock.now().ok().map(|now| now.unix_ms);
         }
         // A client that stops reading is still bound by the deadline.
         match budget.wait(sender.chunks.send(chunk)).await {

@@ -37,8 +37,9 @@ use zipthink_runtime::{Input, InputOptions, plan_input};
 use crate::{
     auth::Identity,
     controls::{Controls, Overrides, POLICY},
+    dialect::locations,
     error::LocalError,
-    messages::{MESSAGES_PATH, locations},
+    messages::MESSAGES_PATH,
 };
 
 /// The largest request that is planned. A larger one gets a reason code, so

@@ -6,6 +6,8 @@
 
 pub mod anthropic;
 mod credentials;
+pub mod openai;
+mod sse;
 mod transport;
 
 pub use credentials::{Ask, ConnectionId, Destination, Refusal, SecretLookup, environment_lookup};

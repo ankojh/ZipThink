@@ -6,17 +6,15 @@ use serde_json::{Map, Value};
 use zipthink_core::NativeActionId;
 
 use super::messages::Stop;
+use crate::sse::Frames;
 
-/// Longest line, and most data in one event, that are read.
-const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
-const MAX_EVENT_BYTES: usize = 8 * 1024 * 1024;
 /// Most tool calls of one answer that are followed.
 const MAX_CALLS: usize = 1024;
 
 /// A tool call seen in a stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamCall {
-    index: u64,
+    pub(crate) index: u64,
     /// `None` if the ID cannot be kept as metadata.
     pub id: Option<NativeActionId>,
     /// Its block ended. Until then the call is provisional.
@@ -67,12 +65,7 @@ impl Event {
 /// Reads a stream a chunk at a time. After a framing limit or a malformed
 /// event it reports nothing more and the stream is never complete.
 pub struct Observer {
-    line: Vec<u8>,
-    /// The last line ended in CR, so a LF right after it belongs to it.
-    skip_lf: bool,
-    name: Vec<u8>,
-    data: Vec<u8>,
-    has_data: bool,
+    frames: Frames,
     stopped: bool,
     errored: bool,
     failed: bool,
@@ -86,11 +79,7 @@ impl Observer {
     /// of at most that many bytes.
     pub fn new(assemble: Option<usize>) -> Self {
         Self {
-            line: Vec::new(),
-            skip_lf: false,
-            name: Vec::new(),
-            data: Vec::new(),
-            has_data: false,
+            frames: Frames::default(),
             stopped: false,
             errored: false,
             failed: false,
@@ -103,23 +92,20 @@ impl Observer {
     /// The events that `bytes` complete. It may split anything, anywhere.
     pub fn observe_chunk(&mut self, bytes: &[u8]) -> Vec<Event> {
         let mut events = Vec::new();
-        let mut rest = bytes;
-        while !rest.is_empty() && !(self.stopped || self.errored || self.failed) {
-            if std::mem::take(&mut self.skip_lf) && rest[0] == b'\n' {
-                rest = &rest[1..];
-                continue;
+        if self.stopped || self.errored || self.failed {
+            return events;
+        }
+        let mut frames = std::mem::take(&mut self.frames);
+        let within = frames.read(bytes, |name, data| {
+            match self.dispatch(name, data) {
+                Some(event) => events.push(event),
+                None => self.fail(),
             }
-            let end = rest.iter().position(|&b| b == b'\n' || b == b'\r');
-            let part = &rest[..end.unwrap_or(rest.len())];
-            if self.line.len() + part.len() > MAX_LINE_BYTES {
-                self.fail();
-                break;
-            }
-            self.line.extend_from_slice(part);
-            let Some(end) = end else { break };
-            self.skip_lf = rest[end] == b'\r';
-            rest = &rest[end + 1..];
-            self.end_line(&mut events);
+            !(self.stopped || self.errored || self.failed)
+        });
+        self.frames = frames;
+        if !within {
+            self.fail();
         }
         events
     }
@@ -156,47 +142,11 @@ impl Observer {
 
     fn fail(&mut self) {
         self.failed = true;
-        (self.line, self.data, self.assembly) = (Vec::new(), Vec::new(), None);
-    }
-
-    fn end_line(&mut self, events: &mut Vec<Event>) {
-        let line = std::mem::take(&mut self.line);
-        if line.is_empty() {
-            if std::mem::take(&mut self.has_data) {
-                match self.dispatch() {
-                    Some(event) => events.push(event),
-                    None => self.fail(),
-                }
-            }
-            self.name.clear();
-            self.data.clear();
-            return;
-        }
-        let colon = line.iter().position(|&b| b == b':');
-        let (field, value) = match colon {
-            Some(at) => (&line[..at], &line[at + 1..]),
-            None => (&line[..], &[][..]),
-        };
-        let value = value.strip_prefix(b" ").unwrap_or(value);
-        match field {
-            b"event" => self.name = value.to_vec(),
-            b"data" => {
-                if self.data.len() + value.len() >= MAX_EVENT_BYTES {
-                    return self.fail();
-                }
-                if self.has_data {
-                    self.data.push(b'\n');
-                }
-                self.has_data = true;
-                self.data.extend_from_slice(value);
-            }
-            // A comment, or a field that changes nothing here.
-            _ => {}
-        }
+        self.assembly = None;
     }
 
     /// `None` if a known event cannot be read.
-    fn dispatch(&mut self) -> Option<Event> {
+    fn dispatch(&mut self, name: &[u8], bytes: &[u8]) -> Option<Event> {
         const KNOWN: [&[u8]; 8] = [
             b"message_start",
             b"content_block_start",
@@ -208,11 +158,11 @@ impl Observer {
             b"error",
         ];
         // An unknown event is opaque: its data need not be anything.
-        if !self.name.is_empty() && !KNOWN.contains(&self.name.as_slice()) {
+        if !name.is_empty() && !KNOWN.contains(&name) {
             return Some(Event::Unknown);
         }
-        let parsed = serde_json::from_slice::<Map<String, Value>>(&self.data);
-        let kind = match (self.name.as_slice(), &parsed) {
+        let parsed = serde_json::from_slice::<Map<String, Value>>(bytes);
+        let kind = match (name, &parsed) {
             (b"", Ok(data)) => data
                 .get("type")
                 .and_then(Value::as_str)?
@@ -244,7 +194,7 @@ impl Observer {
                 let message = data.get("message")?.as_object()?;
                 let usage = usage(message);
                 if let Some(assembly) = &mut self.assembly {
-                    assembly.start(message.clone(), self.data.len());
+                    assembly.start(message.clone(), bytes.len());
                 }
                 Event::MessageStart { usage }
             }
@@ -269,7 +219,7 @@ impl Observer {
                     });
                 }
                 if let Some(assembly) = &mut self.assembly {
-                    assembly.block(index, block, self.data.len());
+                    assembly.block(index, block, bytes.len());
                 }
                 Event::BlockStart { index, useful }
             }

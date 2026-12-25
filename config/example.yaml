@@ -4,6 +4,10 @@ version: 1
 project: mock-project
 # The connection profile that must be usable.
 selected: mock
+# The listed connection that serves OpenAI Chat Completions
+# (/v1/chat/completions). It is separate from `selected`; unset, that route
+# refuses every request.
+# openai: gpt
 server:
   listen: 127.0.0.1:8787
   # Native clients authenticate with the key in this server variable. While it
@@ -30,6 +34,14 @@ connections:
     base_url: https://api.anthropic.com
     auth: {kind: api_key, env: ANTHROPIC_API_KEY}
     models: []
+  # Example live OpenAI connection. To use it, export OPENAI_API_KEY, set
+  # `openai` above to `gpt`, add `gpt` to policy.privacy.allowed_connections,
+  # and set both spending limits above zero.
+  # - alias: gpt
+  #   provider: openai
+  #   base_url: https://api.openai.com
+  #   auth: {kind: bearer, env: OPENAI_API_KEY}
+  #   models: [gpt-6-luna]
   # Example subscription, only for recording observed allowance windows. Nothing
   # is sent to it and no login is stored. `accounting` is metered when omitted;
   # it may be `subscription` or `local` for a provider that ZipThink never prices.

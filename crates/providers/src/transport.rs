@@ -10,7 +10,7 @@ use reqwest::{
 };
 use tokio_util::sync::CancellationToken;
 use zipthink_core::{
-    DeliveryState, ErrorCode, NativeEnvelope, RetryClass, RunError, Stage, TraceId,
+    DeliveryState, ErrorCode, NativeEnvelope, Protocol, RetryClass, RunError, Stage, TraceId,
     UpstreamRequestId, config::Connection, policy::PolicyV1,
 };
 
@@ -18,7 +18,8 @@ use crate::credentials::{Ask, Destination, Refusal, SecretLookup};
 
 const ANTHROPIC_VERSION: &str = "anthropic-version";
 
-/// The only caller headers that are copied. Everything else is dropped,
+/// The only caller headers that are copied, and those named for Anthropic only
+/// with its protocol. Everything else is dropped,
 /// including credentials, cookies, ZipThink controls and hop-by-hop headers.
 const REQUEST_HEADERS: [&str; 4] = [
     ANTHROPIC_VERSION,
@@ -158,7 +159,10 @@ impl Transport {
         let outgoing = self
             .client
             .post(url)
-            .headers(self.headers(request.headers).map_err(refuse)?)
+            .headers(
+                self.headers(request.headers, request.native.protocol())
+                    .map_err(refuse)?,
+            )
             .body(request.native.bytes().to_vec())
             .build()
             .map_err(|_| {
@@ -205,9 +209,13 @@ impl Transport {
     }
 
     /// A fresh header set, with the credential added last.
-    fn headers(&self, incoming: &HeaderMap) -> Result<HeaderMap, Refusal> {
+    fn headers(&self, incoming: &HeaderMap, protocol: Protocol) -> Result<HeaderMap, Refusal> {
+        let anthropic = protocol == Protocol::AnthropicMessages;
         let mut headers = HeaderMap::new();
         for name in REQUEST_HEADERS {
+            if !anthropic && name.starts_with("anthropic-") {
+                continue;
+            }
             for value in incoming.get_all(name) {
                 headers.append(name, value.clone());
             }
@@ -215,7 +223,8 @@ impl Transport {
         if !headers.contains_key(CONTENT_TYPE) {
             headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         }
-        if !headers.contains_key(ANTHROPIC_VERSION)
+        if anthropic
+            && !headers.contains_key(ANTHROPIC_VERSION)
             && let Some(version) = self.destination.api_version()
             && let Ok(version) = HeaderValue::from_str(version)
         {

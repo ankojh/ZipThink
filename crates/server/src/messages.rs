@@ -2,6 +2,9 @@
 //! and the provider's status, allowed headers and body come back unchanged,
 //! streamed as they arrive if the client asked for that. Every send is
 //! reserved, recorded and settled.
+//!
+//! This is the send path of every native protocol; a [`Dialect`] says what
+//! differs.
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -16,28 +19,21 @@ use axum::{
 use tokio::sync::Semaphore;
 use tokio_util::task::TaskTracker;
 use zipthink_accounting::{
-    Basis, Evidence, Limits, Measurement, Query, RateSheet, Receipt, Reservation, Tool, Unbounded,
+    Evidence, Limits, Measurement, Query, RateSheet, Receipt, Reservation, Tool, Unbounded,
 };
 use zipthink_context::{Context, Grant};
 use zipthink_core::{
     ActionLog, Admission, Admitted, AttemptId, BoxFuture, Clock, DeliveryState, EndpointId,
     ErrorCode, Event, EventKind, EventSink, FieldError, Fingerprint, IdempotencyKey,
     NativeEnvelope, Operation, PolicyV1, PrincipalId, Protocol, ReasonCode, RunError, RunHeader,
-    RunRequest, RunStore, Scope, SessionId, Stage, StoreError, TaskId, TraceId, Trust,
+    RunRequest, RunStore, Scope, SessionId, Stage, StoreError, TaskId, TraceId,
     capability::{NativeFeatures, Registry},
     changes::Answer as SentAnswer,
     config::DEFAULT_DATA_CLASS,
     events::Route,
     policy::{EffectivePolicy, PartialPolicy, Storage, Usd},
 };
-use zipthink_providers::{
-    CancellationToken, SendRequest, Transport,
-    anthropic::{
-        blocks,
-        messages::{Request, Response as Answer, Stop, unbilled_error},
-        stream::Observer,
-    },
-};
+use zipthink_providers::{CancellationToken, SendRequest, Transport, anthropic::messages::Stop};
 use zipthink_runtime::{
     Attempt, Call, Coordinator, Input, InputOptions, InputRecord, Kind, Permit, RunBudget, RunSpec,
     plan_input,
@@ -47,7 +43,9 @@ use zipthink_store::{ContentStage, ContentStore, MAX_ITEM_BYTES};
 use crate::{
     auth::{BROWSER_PRINCIPAL, Identity},
     changes,
+    chat::ChatCompletions,
     controls::{Controls, Overrides, POLICY},
+    dialect::{self, Dialect, Facts, Served, Whole},
     error::LocalError,
     relay::{self, Ended, Relayed, Sender},
 };
@@ -66,7 +64,7 @@ const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 /// Provider calls open at once. More wait, within their run's deadline.
 pub const MAX_CONCURRENT_CALLS: usize = 64;
 
-/// What the route sends with. It serves one connection, the selected one.
+/// What a route sends with. It serves one connection.
 pub struct MessagesParts {
     pub coordinator: Coordinator,
     pub store: Arc<dyn RunStore>,
@@ -88,9 +86,10 @@ pub struct MessagesParts {
     pub permits: Arc<Semaphore>,
 }
 
-/// The native Messages route and the work it has in flight.
+/// One native route, on one connection, and the work it has in flight.
 pub struct Messages {
     parts: MessagesParts,
+    dialect: &'static dyn Dialect,
     policy: Arc<PolicyV1>,
     tasks: TaskTracker,
     /// The local input strategy. Only [`Messages::with_local_input`] sets it.
@@ -103,7 +102,7 @@ pub struct Messages {
 pub(crate) struct Accepted {
     pub(crate) native: NativeEnvelope,
     pub(crate) model: String,
-    facts: Request,
+    facts: Facts,
     handles: Handles,
     /// The policy of this request, with one upstream call at most.
     pub(crate) policy: Arc<PolicyV1>,
@@ -163,7 +162,19 @@ struct Handles {
 
 impl Messages {
     pub fn new(parts: MessagesParts) -> Arc<Self> {
-        Self::build(parts, false, None)
+        Self::build(parts, &dialect::Messages, false, None)
+    }
+
+    /// The same send path for `/v1/chat/completions`, on the OpenAI connection.
+    /// Nothing is planned or edited, with or without `controls`.
+    pub fn chat_completions(
+        mut parts: MessagesParts,
+        controls: Option<Arc<Controls>>,
+    ) -> Arc<Self> {
+        if let Some(controls) = &controls {
+            parts.coordinator = parts.coordinator.with_switch(controls.switch());
+        }
+        Self::build(parts, &ChatCompletions, false, controls)
     }
 
     /// The route as `serve` runs it: `X-ZipThink-*` headers are checked and
@@ -171,7 +182,7 @@ impl Messages {
     /// holds for every send. The body still goes as it came.
     pub fn controlled(mut parts: MessagesParts, controls: Arc<Controls>) -> Arc<Self> {
         parts.coordinator = parts.coordinator.with_switch(controls.switch());
-        Self::build(parts, false, Some(controls))
+        Self::build(parts, &dialect::Messages, false, Some(controls))
     }
 
     /// Sends what [`InputOptions::local`] makes of each request: one main call
@@ -179,11 +190,12 @@ impl Messages {
     /// it comes. Live use is not approved, so nothing in ZipThink calls this:
     /// no setting and nothing a client sends can turn it on.
     pub fn with_local_input(parts: MessagesParts) -> Arc<Self> {
-        Self::build(parts, true, None)
+        Self::build(parts, &dialect::Messages, true, None)
     }
 
     fn build(
         parts: MessagesParts,
+        dialect: &'static dyn Dialect,
         local_input: bool,
         controls: Option<Arc<Controls>>,
     ) -> Arc<Self> {
@@ -192,6 +204,7 @@ impl Messages {
         policy.max_extra_calls = 0;
         Arc::new(Self {
             parts,
+            dialect,
             policy: Arc::new(policy),
             tasks: TaskTracker::new(),
             local_input,
@@ -269,7 +282,7 @@ impl Messages {
                 effective.revision().to_owned(),
             ),
         };
-        let native = NativeEnvelope::parse(Protocol::AnthropicMessages, &*body)
+        let native = NativeEnvelope::parse(self.dialect.protocol(), &*body)
             .map_err(|_| malformed("not_a_json_object_with_unique_keys"))?;
         if NativeFeatures::of(&native).is_unparsed() {
             return Err(malformed("not_a_json_object_with_unique_keys"));
@@ -278,28 +291,14 @@ impl Messages {
         let model = view.model.clone().filter(|m| !m.is_empty());
         let model =
             model.ok_or_else(|| refuse(ErrorCode::MalformedRequest, "model", "required"))?;
-        let facts = Request::read(native.bytes()).ok_or_else(|| malformed("not_an_object"))?;
-        if facts.max_tokens.is_none() {
-            let code = ErrorCode::MalformedRequest;
-            return Err(refuse(code, "max_tokens", "required"));
-        }
-        if facts.hosted_tools {
-            let code = ErrorCode::Unsupported;
-            return Err(refuse(code, "tools", "hosted_tool_not_approved"));
-        }
-        for value in headers.get_all("anthropic-beta") {
-            let approved = value.to_str().is_ok_and(|list| {
-                list.split(',').all(|name| {
-                    self.parts
-                        .registry
-                        .approves_beta(&self.parts.provider, name.trim())
-                })
-            });
-            if !approved {
-                let code = ErrorCode::Unsupported;
-                return Err(refuse(code, "anthropic-beta", "beta_not_approved"));
-            }
-        }
+        let connection = Served {
+            provider: &self.parts.provider,
+            registry: &self.parts.registry,
+        };
+        let facts = self
+            .dialect
+            .request(&native, headers, connection)
+            .map_err(|(code, field, reason)| refuse(code, field, reason))?;
         let transport = self.parts.transport.as_ref().ok_or_else(|| {
             let code = ErrorCode::Unsupported;
             refuse(code, "connections.base_url", "required_to_send")
@@ -346,7 +345,7 @@ impl Messages {
         }
     }
 
-    fn query<'a>(&'a self, model: &'a str, facts: &'a Request, location: &'a str) -> Query<'a> {
+    fn query<'a>(&'a self, model: &'a str, facts: &'a Facts, location: &'a str) -> Query<'a> {
         Query {
             connection: &self.parts.price_connection,
             model,
@@ -361,13 +360,12 @@ impl Messages {
         let facts = &accepted.facts;
         let limits = Limits {
             max_input_tokens: facts.max_input_tokens.ok_or(Unbounded::Tool(Tool::Other))?,
-            max_output_tokens: facts.max_tokens.ok_or(Unbounded::Overflow)?,
+            max_output_tokens: facts.max_output_tokens,
             tools: &[],
         };
         let at = self.parts.clock.now().map_err(|_| Unbounded::Overflow)?;
-        let locations = locations(facts.inference_geo.as_deref());
         let mut dearest = Err(Unbounded::NoRow);
-        for location in locations {
+        for location in facts.bound_at {
             let query = self.query(&accepted.model, facts, location);
             match self.parts.prices.upper_bound(&query, &limits, at.unix_ms) {
                 Ok(bound)
@@ -395,13 +393,12 @@ impl Messages {
         let Some(sink) = &self.parts.sink else {
             return;
         };
-        let Ok(index) = blocks::index(native, run.trace_id()) else {
-            return;
-        };
         let session = run.session_id().cloned();
         let mut log = ActionLog::new(run.project_id().clone(), session);
-        index.transcript(&mut log, Trust::Untrusted);
-        add(&mut log, index.messages);
+        let Some(turn) = self.dialect.transcript(native, run.trace_id(), &mut log) else {
+            return;
+        };
+        add(&mut log, turn);
         // A sink that refuses changes nothing about the answer.
         let _ = sink.actions(log.report(run.run_id().clone(), run.trace_id().clone()));
     }
@@ -523,7 +520,7 @@ impl Messages {
             ..RunHeader::default()
         };
         let run = RunRequest::new(trace.clone(), scope, header, accepted.native.clone())?;
-        let endpoint = EndpointId::new("v1.messages").map_err(|_| {
+        let endpoint = EndpointId::new(self.dialect.endpoint()).map_err(|_| {
             RunError::new(ErrorCode::Internal, trace.clone()).with_delivery(DeliveryState::NotSent)
         })?;
         let fingerprint = keyed.map_or_else(
@@ -571,7 +568,8 @@ impl Messages {
         )
         .await;
         // Observe: the plan is noted and changes nothing about the send.
-        let planned = match (&self.controls, &accepted.effective) {
+        let controls = self.controls.as_ref().filter(|_| self.dialect.plans());
+        let planned = match (controls, &accepted.effective) {
             (Some(controls), Some(effective)) => {
                 let version = headers.get("anthropic-version");
                 let version = version.and_then(|v| v.to_str().ok()).map(str::to_owned);
@@ -705,14 +703,13 @@ impl Messages {
             }
         };
 
-        let answer = Answer::read(&body);
-        let measured = answer.usage.as_deref().map(Measurement::anthropic_messages);
-        let evidence = self.evidence(&attempt, &accepted, &answer, measured.as_ref());
+        let answer = self.dialect.answer(&body);
+        let evidence = self.evidence(&attempt, &accepted, &answer);
         // A failed write keeps the hold; the provider's answer still stands.
         let _ = attempt.finish(evidence).await;
 
         let (kind, outcome) = match status {
-            200..=299 if answer.is_message => (EventKind::Delivered, outcome(answer.stop)),
+            200..=299 if answer.is_answer => (EventKind::Delivered, outcome(answer.stop)),
             200..=299 => (EventKind::Delivered, "unknown_outcome"),
             _ => (EventKind::Failed, "upstream_error"),
         };
@@ -721,25 +718,20 @@ impl Messages {
                 e.attempt_id = kept;
                 e.reason_code = reason(outcome);
                 e.delivery = Some(DeliveryState::Completed);
-                e.usage = measured.as_ref().map(Measurement::usage);
+                e.usage = answer.usage.as_ref().map(Measurement::usage);
             })
             .await;
         self.report_actions(&run, &accepted.native, |log, turn| {
-            if !(200..=299).contains(&status) || !answer.is_message {
+            if !(200..=299).contains(&status) || !answer.is_answer {
                 return;
             }
-            let body = NativeEnvelope::parse(Protocol::AnthropicMessages, &*body);
-            if let Ok(found) = body.map(|body| blocks::index(&body, run.trace_id()))
-                && let Ok(found) = found
-            {
-                found.answer(log, turn);
-                if answer.stop != Stop::Finished {
-                    log.interrupt(turn);
-                }
+            self.dialect.answer_calls(&body, run.trace_id(), log, turn);
+            if answer.stop != Stop::Finished {
+                log.interrupt(turn);
             }
         });
         if parts.capture.is_some() {
-            let response = NativeEnvelope::opaque(Protocol::AnthropicMessages, &*body);
+            let response = NativeEnvelope::opaque(self.dialect.protocol(), &*body);
             self.capture(&run, &accepted.policy, ContentStage::Response, &response)
                 .await;
         }
@@ -758,46 +750,27 @@ impl Messages {
             kept,
         } = stream;
         let capture = self.parts.capture.is_some() && accepted.policy.capture_content;
-        let mut observer = Observer::new(capture.then_some(MAX_ITEM_BYTES));
+        let mut observer = self.dialect.observer(capture.then_some(MAX_ITEM_BYTES));
         let Relayed {
             ended,
-            start,
-            delta,
             first_useful,
             answered,
         } = relay::pump(
             &mut attempt,
             &budget,
-            &mut observer,
+            &mut *observer,
             &mut sender,
             &*self.parts.clock,
         )
         .await;
 
-        // Counts are final only once the terminal event has arrived after a
-        // cumulative output count. Unreadable streams have unknown counts.
         let complete = observer.is_complete();
-        let readable = !observer.has_failed() && (start.is_some() || delta.is_some());
-        let delta = delta.map(|usage| Measurement::anthropic_messages(&usage));
-        let billable = complete && delta.as_ref().is_some_and(|d| d.counters.output.is_some());
-        let measured = readable.then(|| {
-            let mut measured = start.map_or_else(
-                || Measurement::missing(Basis::Separate),
-                |usage| Measurement::anthropic_messages(&usage).interim(),
-            );
-            if let Some(later) = delta {
-                measured.update(later);
-            }
-            if billable {
-                measured
-            } else {
-                measured.interim()
-            }
-        });
+        let measured = observer.usage();
         let evidence = measured
             .as_ref()
-            .filter(|_| billable)
-            .and_then(|measured| self.usage_evidence(&attempt, &accepted, measured));
+            .filter(|(_, billable)| *billable)
+            .and_then(|(measured, _)| self.usage_evidence(&attempt, &accepted, measured));
+        let measured = measured.map(|(measured, _)| measured);
         // Closes the connection and frees the permit. Anything but final
         // usage keeps the hold.
         let _ = attempt.finish(evidence).await;
@@ -846,7 +819,7 @@ impl Messages {
                 && complete
                 && observer.stop() == Stop::Finished;
             let calls = observer.tool_calls();
-            for call in calls {
+            for call in &calls {
                 match &call.id {
                     Some(id) => {
                         log.request(turn, id.clone());
@@ -859,7 +832,7 @@ impl Messages {
             }
         });
         if let Some(message) = observer.into_message() {
-            let response = NativeEnvelope::opaque(Protocol::AnthropicMessages, message);
+            let response = NativeEnvelope::opaque(self.dialect.protocol(), message);
             self.capture(&run, &accepted.policy, ContentStage::Response, &response)
                 .await;
         }
@@ -868,18 +841,12 @@ impl Messages {
     }
 
     /// What the response proves about its cost. `None` keeps the whole hold.
-    fn evidence(
-        &self,
-        attempt: &Attempt,
-        accepted: &Accepted,
-        answer: &Answer,
-        measured: Option<&Measurement>,
-    ) -> Option<Evidence> {
-        if let Some(measured) = measured {
+    fn evidence(&self, attempt: &Attempt, accepted: &Accepted, answer: &Whole) -> Option<Evidence> {
+        if let Some(measured) = &answer.usage {
             return self.usage_evidence(attempt, accepted, measured);
         }
         let source_id = attempt.id().as_str().to_owned();
-        (answer.is_error && unbilled_error(attempt.status())).then(|| {
+        (answer.is_error && self.dialect.unbilled(attempt.status())).then(|| {
             Evidence::Receipt(Receipt {
                 source_id,
                 currency: "USD".into(),
@@ -895,21 +862,11 @@ impl Messages {
         measured: &Measurement,
     ) -> Option<Evidence> {
         let source_id = attempt.id().as_str().to_owned();
-        let location = accepted.facts.inference_geo.as_deref().unwrap_or("global");
+        let location = &accepted.facts.priced_at;
         let query = self.query(&accepted.model, &accepted.facts, location);
         let at = self.parts.clock.now().ok()?;
         let charge = Box::new(self.parts.prices.price(&query, measured, at.unix_ms));
         Some(Evidence::Usage { source_id, charge })
-    }
-}
-
-/// Where a call may run. Without a named location the workspace default
-/// applies, which may be the dearer US one.
-pub(crate) fn locations(named: Option<&str>) -> &'static [&'static str] {
-    match named {
-        Some("global") => &["global"],
-        Some("us") => &["us"],
-        _ => &["global", "us"],
     }
 }
 
@@ -975,6 +932,17 @@ fn explain(error: RunError, bound: &Result<Reservation, Unbounded>) -> RunError 
 async fn post_messages(
     State(route): State<Arc<Messages>>,
     Extension(trace): Extension<TraceId>,
+    identity: Identity,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    respond_to(route, trace, identity, headers, body).await
+}
+
+/// Accepts and sends one native request.
+pub(crate) async fn respond_to(
+    route: Arc<Messages>,
+    trace: TraceId,
     identity: Identity,
     headers: HeaderMap,
     body: Bytes,

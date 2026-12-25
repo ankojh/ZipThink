@@ -10,7 +10,7 @@ use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
     Clock, InstallationConfig, Limit, LimitScope, RunStore,
     capability::Registry,
-    config::{Connection, Endpoint, MOCK_PROVIDER},
+    config::{Connection, Endpoint, MOCK_PROVIDER, OPENAI_PROVIDER},
 };
 use zipthink_eval::{
     jobs::{Capture, JobQueue, Jobs, JobsParts, PaidDeps, SuiteSource, Variants},
@@ -22,9 +22,9 @@ use zipthink_providers::{Transport, environment_lookup};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
     Controls, ControlsParts, MAX_CONCURRENT_CALLS, Messages, MessagesParts, Planner, Playground,
-    PlaygroundParts, Policies, SelectedTarget, allowance_routes, compare_routes, content_routes,
-    control_api, messages_routes, playground_routes, privacy_routes, reports_routes,
-    reviews_routes, trace_routes,
+    PlaygroundParts, Policies, SelectedTarget, allowance_routes, chat_routes, compare_routes,
+    content_routes, control_api, messages_routes, playground_routes, privacy_routes,
+    reports_routes, reviews_routes, trace_routes,
 };
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 
@@ -33,6 +33,7 @@ pub const DATA_DIRECTORY: &str = "data";
 const CLEANUP_INTERVAL: Duration = Duration::from_secs(60);
 /// The newest reviewed sheets. A landed sheet is never edited.
 const ANTHROPIC_PRICES: &str = include_str!("../../../config/prices/anthropic-2026-12-24.json");
+const OPENAI_PRICES: &str = include_str!("../../../config/prices/openai-2026-12-25.json");
 const SYNTHETIC_PRICES: &str = include_str!("../../../config/prices/synthetic.json");
 /// What the built-in mock answers to every message, without streaming.
 const MOCK_SCENARIO: &str = r#"{"version":1,"name":"built-in-mock","repeat":true,"steps":[{
@@ -40,8 +41,17 @@ const MOCK_SCENARIO: &str = r#"{"version":1,"name":"built-in-mock","repeat":true
     "headers":{"content-type":"application/json"},
     "chunks":[{"text":"{\"id\":\"msg_mock\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"mock-small\",\"content\":[{\"type\":\"text\",\"text\":\"This is the built-in ZipThink mock. No model was called.\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":10,\"output_tokens\":12}}"}]}}]}"#;
 
+/// What the built-in mock answers to every chat completion, without streaming.
+const MOCK_CHAT_SCENARIO: &str = r#"{"version":1,"name":"built-in-mock-chat","repeat":true,"steps":[{
+    "id":"reply","method":"POST","path":"/v1/chat/completions","response":{
+    "headers":{"content-type":"application/json"},
+    "chunks":[{"text":"{\"id\":\"chatcmpl-mock\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"mock-small\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"This is the built-in ZipThink mock. No model was called.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":12,\"total_tokens\":22}}"}]}}]}"#;
+
 pub struct Native {
     messages: Arc<Messages>,
+    /// The Chat Completions route, if `openai` names a connection.
+    chat: Option<Arc<Messages>>,
+    chat_mock: Option<MockServer>,
     jobs: Arc<Jobs>,
     content: Option<Arc<ContentStore>>,
     store: Option<Arc<SqliteStore>>,
@@ -154,16 +164,9 @@ pub async fn installation(
         }
     };
 
-    // Such a mock runs in this process, on a loopback port of its own.
     let mut connection = connection.clone();
-    let mock = if connection.provider.as_str() == MOCK_PROVIDER && connection.base_url.is_none() {
-        let server = built_in_mock(MOCK_SCENARIO, clock.clone()).await?;
-        connection.base_url = Endpoint::parse(&format!("http://{}", server.addr()));
-        Some(server)
-    } else {
-        None
-    };
-    let (price_connection, sheet) = prices(&connection);
+    let mock = built_in_address(&mut connection, MOCK_SCENARIO, clock.clone()).await?;
+    let (price_connection, sheet) = price_sheet(&connection);
     let prices = RateSheet::parse(sheet).map_err(|_| "a built-in price sheet is invalid")?;
     // Comparison jobs have workers and a coordinator of their own, so that
     // they take no permit from live requests.
@@ -305,6 +308,32 @@ pub async fn open(
         clock: clock.clone(),
         permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
     };
+    // Its own connection, transport and prices; everything else is shared.
+    let openai = config.openai.as_ref();
+    let (chat, chat_mock) = match openai.and_then(|alias| config.connection(alias.as_str())) {
+        None => (None, None),
+        Some(named) => {
+            let mut named = named.clone();
+            let mock = built_in_address(&mut named, MOCK_CHAT_SCENARIO, clock.clone()).await?;
+            let (price_connection, sheet) = price_sheet(&named);
+            let parts = MessagesParts {
+                coordinator: Coordinator::new(clock.clone(), ledger.clone()),
+                store: parts.store.clone(),
+                capture: parts.capture.clone(),
+                transport: Transport::new(&named, environment_lookup()).ok(),
+                provider: named.provider.as_str().into(),
+                prices: RateSheet::parse(sheet).map_err(|_| "a built-in price sheet is invalid")?,
+                price_connection: price_connection.into(),
+                policy: parts.policy.clone(),
+                registry: parts.registry.clone(),
+                sink: None,
+                clock: clock.clone(),
+                permits: parts.permits.clone(),
+            };
+            let chat = Messages::chat_completions(parts, Some(controls.clone()));
+            (Some(chat), mock)
+        }
+    };
     let messages = Messages::controlled(parts, controls.clone());
     // The built-in mock is the example already.
     let selected = mock.is_none().then(|| SelectedTarget {
@@ -330,6 +359,8 @@ pub async fn open(
         .map(|content| tokio::spawn(async move { content.run_cleanup(CLEANUP_INTERVAL).await }));
     Ok(Native {
         messages,
+        chat,
+        chat_mock,
         jobs,
         content,
         store,
@@ -402,11 +433,34 @@ async fn built_in_mock(scenario: &str, clock: Arc<dyn Clock>) -> Result<MockServ
         .map_err(|_| failed())
 }
 
+/// Gives a mock connection that names no address one in this process, on a
+/// loopback port of its own.
+async fn built_in_address(
+    connection: &mut Connection,
+    scenario: &str,
+    clock: Arc<dyn Clock>,
+) -> Result<Option<MockServer>, String> {
+    if connection.provider.as_str() != MOCK_PROVIDER || connection.base_url.is_some() {
+        return Ok(None);
+    }
+    let server = built_in_mock(scenario, clock).await?;
+    connection.base_url = Endpoint::parse(&format!("http://{}", server.addr()));
+    Ok(Some(server))
+}
+
 /// The billing route and price rows of a connection. Another provider has none.
-fn prices(connection: &Connection) -> (&'static str, &'static str) {
+fn price_sheet(connection: &Connection) -> (&'static str, &'static str) {
     match connection.provider.as_str() {
         MOCK_PROVIDER => ("mock", SYNTHETIC_PRICES),
         "anthropic" => ("anthropic-api", ANTHROPIC_PRICES),
+        // The listed rates are for this host; regional hosts charge more.
+        OPENAI_PROVIDER
+            if connection.base_url.as_ref().is_some_and(|url| {
+                url.https && url.host == "api.openai.com" && url.port == 443
+            }) =>
+        {
+            ("openai-api", OPENAI_PRICES)
+        }
         _ => ("unpriced", SYNTHETIC_PRICES),
     }
 }
@@ -442,7 +496,7 @@ impl Native {
 
     /// Routes for the gateway's native router.
     pub fn native_routes(&self) -> Router {
-        messages_routes(self.messages.clone())
+        messages_routes(self.messages.clone()).merge(chat_routes(self.chat.clone()))
     }
 
     /// Routes for the gateway's control router.
@@ -473,6 +527,8 @@ impl Native {
     pub async fn close(self) {
         let Self {
             messages,
+            chat,
+            chat_mock,
             jobs,
             content,
             store,
@@ -486,13 +542,17 @@ impl Native {
         // Workers first: their ledger and job writes need the store.
         jobs.stop().await;
         messages.drain().await;
+        if let Some(chat) = &chat {
+            chat.drain().await;
+        }
+        drop(chat_mock);
         playground.drain().await;
         drop((mock, examples));
         if let Some(cleanup) = cleanup {
             cleanup.abort();
             let _ = cleanup.await;
         }
-        drop((messages, playground, jobs, content));
+        drop((messages, chat, playground, jobs, content));
         if let Some(store) = store.and_then(Arc::into_inner) {
             store.close().await;
         }

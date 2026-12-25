@@ -199,6 +199,13 @@ impl Measurement {
         m.counters.input = m.count(&mut object, input);
         m.counters.output = m.count(&mut object, output);
         m.counters.total = m.count(&mut object, "total_tokens");
+        // Writes by lifetime repeat `cache_write_tokens`. Only the 30-minute
+        // lifetime has the rate that is applied to them.
+        if let Some(Value::Object(details)) = object.get_mut(details[0])
+            && let Some(Value::Object(lifetimes)) = details.get_mut("cache_write_tokens_details")
+        {
+            lifetimes.remove("ttl_30m_tokens");
+        }
         // Audio tokens are priced apart, so a nonzero count stays unrecognized.
         m.nested(
             &mut object,

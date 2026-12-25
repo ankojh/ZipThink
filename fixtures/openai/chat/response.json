@@ -1,0 +1,4 @@
+{"id":"chatcmpl-two","object":"chat.completion","created":1,"model":"mock-small",
+ "choices":[{"index":0,"message":{"role":"assistant","content":"{\"city\":\"Oslo\"}","refusal":null},"finish_reason":"stop"},
+            {"index":1,"message":{"role":"assistant","content":"{\"city\":\"Rome\"}","refusal":null},"finish_reason":"stop"}],
+ "usage":{"prompt_tokens":20,"completion_tokens":10,"total_tokens":30},"x_future_field":true}

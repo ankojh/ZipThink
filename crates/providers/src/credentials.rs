@@ -148,7 +148,10 @@ pub struct Destination {
 
 impl Destination {
     pub fn new(connection: &Connection) -> Result<Self, Refusal> {
-        if !matches!(connection.provider.as_str(), MOCK_PROVIDER | "anthropic") {
+        if !matches!(
+            connection.provider.as_str(),
+            MOCK_PROVIDER | "anthropic" | "openai"
+        ) {
             return Err(Refusal::UnsupportedProvider);
         }
         if !connection.supports_auth() {
@@ -190,11 +193,12 @@ impl Destination {
     /// Checks everything that needs no secret and returns the request path.
     /// The path comes from the protocol, never from the caller.
     pub fn permit(&self, ask: Ask<'_>, policy: &PolicyV1) -> Result<&'static str, Refusal> {
-        let mock = self.provider.as_str() == MOCK_PROVIDER;
+        // Each provider takes only its own protocols; the mock takes all.
+        let takes = |provider| [MOCK_PROVIDER, provider].contains(&self.provider.as_str());
         let path = match ask.protocol {
-            Protocol::AnthropicMessages => "/v1/messages",
-            Protocol::OpenaiChatCompletions if mock => "/v1/chat/completions",
-            Protocol::OpenaiResponses if mock => "/v1/responses",
+            Protocol::AnthropicMessages if takes("anthropic") => "/v1/messages",
+            Protocol::OpenaiChatCompletions if takes("openai") => "/v1/chat/completions",
+            Protocol::OpenaiResponses if takes("openai") => "/v1/responses",
             _ => return Err(Refusal::UnsupportedProtocol),
         };
         if ask

@@ -9,9 +9,11 @@ mod allowances;
 mod assets;
 mod auth;
 mod changes;
+mod chat;
 mod compare;
 mod connections;
 mod controls;
+mod dialect;
 mod error;
 mod listener;
 mod messages;
@@ -30,6 +32,7 @@ pub use assets::asset_routes;
 pub use auth::{
     Authenticator, CSRF_HEADER, Client, Identity, LoginCode, ProjectKeyError, SESSION_TTL,
 };
+pub use chat::{CHAT_PATH, chat_routes};
 pub use compare::compare_routes;
 pub use connections::connection_routes;
 pub use controls::{Bypass, Controls, ControlsParts, control_api};

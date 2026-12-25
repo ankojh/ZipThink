@@ -18,7 +18,7 @@ use serde::Serialize;
 use zipthink_core::{
     InstallationConfig,
     capability::{Feature, Registry, Transform},
-    config::{ConnectionReadiness, CredentialStatus, MOCK_PROVIDER},
+    config::{ConnectionReadiness, CredentialStatus, MOCK_PROVIDER, OPENAI_PROVIDER},
     envelope::Protocol,
     policy::{Storage, Usd},
 };
@@ -37,6 +37,9 @@ struct Connection {
     auth_kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     env_name: Option<String>,
+    /// Set if the connection serves Chat Completions and not Messages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    protocol: Option<Protocol>,
     status: Status,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<&'static str>,
@@ -147,7 +150,17 @@ fn connection(config: &InstallationConfig, found: ConnectionReadiness) -> Connec
     let provider = found.provider.as_str();
     let mock = provider == MOCK_PROVIDER;
     let storage = config.effective_policy().policy().storage;
-    let (status, reason) = if !mock && provider != "anthropic" {
+    let openai = provider == OPENAI_PROVIDER;
+    let chat_one = config.openai.as_ref().map(|alias| alias.as_str());
+    let named = chat_one == Some(found.alias.as_str());
+    // `openai` names the connection of its own protocols, apart from `selected`.
+    let unused = if openai {
+        (!named).then_some("not_the_openai_connection")
+    } else {
+        let selected = found.alias == config.selected.as_str();
+        (!selected && !(mock && named)).then_some("not_selected")
+    };
+    let (status, reason) = if !mock && !["anthropic", OPENAI_PROVIDER].contains(&provider) {
         (Status::Disabled, Some("provider_not_supported"))
     } else if found.status == CredentialStatus::Unsupported {
         (Status::Disabled, Some("unsupported_auth"))
@@ -164,7 +177,7 @@ fn connection(config: &InstallationConfig, found: ConnectionReadiness) -> Connec
                 .then_some("zero_spend_limit"))
             .or(found.model_problem)
             .or((storage == Storage::None).then_some("storage_none"))
-            .or((found.alias != config.selected.as_str()).then_some("not_selected"));
+            .or(unused);
         match problem {
             Some(problem) => (Status::Disabled, Some(problem)),
             None => (Status::Ready, None),
@@ -174,6 +187,7 @@ fn connection(config: &InstallationConfig, found: ConnectionReadiness) -> Connec
         alias: found.alias,
         auth_kind: found.auth_kind.as_str(),
         env_name: found.env_name,
+        protocol: openai.then_some(Protocol::OpenaiChatCompletions),
         status,
         reason,
     }
@@ -187,19 +201,27 @@ fn protocols(config: &InstallationConfig, native_open: bool) -> Vec<Route> {
         env_name: None,
         reason: Some("no_route_yet"),
     };
-    vec![
-        Route {
-            protocol: "anthropic_messages",
-            path: "/v1/messages",
-            status: if native_open {
-                Status::Ready
-            } else {
-                Status::MissingCredential
-            },
-            env_name: config.api_key_env.clone(),
-            reason: (!native_open).then_some("project_key_unset"),
+    let served = |protocol, path| Route {
+        protocol,
+        path,
+        status: if native_open {
+            Status::Ready
+        } else {
+            Status::MissingCredential
         },
-        no_route("openai_chat_completions", "/v1/chat/completions"),
+        env_name: config.api_key_env.clone(),
+        reason: (!native_open).then_some("project_key_unset"),
+    };
+    let chat = match config.openai {
+        Some(_) => served("openai_chat_completions", "/v1/chat/completions"),
+        None => Route {
+            reason: Some("no_openai_connection"),
+            ..no_route("openai_chat_completions", "/v1/chat/completions")
+        },
+    };
+    vec![
+        served("anthropic_messages", "/v1/messages"),
+        chat,
         no_route("openai_responses", "/v1/responses"),
     ]
 }

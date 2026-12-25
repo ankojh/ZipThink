@@ -37,6 +37,8 @@ pub const EXAMPLE_CONFIG: &str = include_str!("../../../config/example.yaml");
 
 /// The provider name of the scripted mock.
 pub const MOCK_PROVIDER: &str = "mock";
+/// The provider of the OpenAI protocols, the only ones it takes.
+pub const OPENAI_PROVIDER: &str = "openai";
 
 /// The data class of content nobody has classified, and the only one a
 /// connection accepts unless it lists others.
@@ -62,6 +64,7 @@ pub const CAPABILITY_DOCUMENTS: &[Document<'static>] = embedded![
     "config/capabilities/fixtures/mock-signed-text.json",
     "config/capabilities/fixtures/mock-tool-loop.json",
     "config/capabilities/fixtures/mock-signed-tool-loop.json",
+    "config/capabilities/fixtures/mock-chat-text.json",
 ];
 
 /// The registry compiled into the binary.
@@ -208,6 +211,7 @@ impl Connection {
         match self.provider.as_str() {
             MOCK_PROVIDER => self.auth != AuthKind::Unsupported,
             "anthropic" => matches!(self.auth, AuthKind::ApiKey | AuthKind::Bearer),
+            OPENAI_PROVIDER => self.auth == AuthKind::Bearer,
             _ => false,
         }
     }
@@ -251,6 +255,8 @@ pub struct InstallationConfig {
     pub project: ProjectId,
     /// The alias of the connection that must be usable.
     pub selected: Alias,
+    /// The connection that serves the OpenAI protocols, if one does.
+    pub openai: Option<Alias>,
     /// Always a loopback address.
     pub listen: SocketAddr,
     /// The server environment variable that holds the project API key for
@@ -363,6 +369,7 @@ fn known_path(path: &[Step]) -> String {
         "version",
         "project",
         "selected",
+        "openai",
         "server",
         "server.listen",
         "server.api_key_env",
@@ -499,6 +506,7 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
         "version",
         "project",
         "selected",
+        "openai",
         "server",
         "spending",
         "connections",
@@ -563,6 +571,19 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
     if !connections.iter().any(|c| c.alias == selected) {
         return Err(error("selected", "unknown_connection"));
     }
+    let openai = match top.get("openai") {
+        Some(_) => Some(top.alias("openai")?),
+        None => None,
+    };
+    if let Some(named) = &openai {
+        match connections.iter().find(|c| &c.alias == named) {
+            None => return Err(error("openai", "unknown_connection")),
+            Some(c) if ![OPENAI_PROVIDER, MOCK_PROVIDER].contains(&c.provider.as_str()) => {
+                return Err(error("openai", "not_an_openai_connection"));
+            }
+            Some(_) => {}
+        }
+    }
 
     let mut approved_suites = Vec::new();
     let (mut main_model, mut cheap_model) = (None, None);
@@ -624,6 +645,7 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
     Ok(InstallationConfig {
         project,
         selected,
+        openai,
         listen,
         api_key_env,
         capture_key_env,
@@ -697,7 +719,10 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
     };
     // The calls to these providers are priced, so they are metered.
     if accounting != AccountBasis::Metered
-        && matches!(provider.as_str(), MOCK_PROVIDER | "anthropic")
+        && matches!(
+            provider.as_str(),
+            MOCK_PROVIDER | "anthropic" | OPENAI_PROVIDER
+        )
     {
         return Err(error(section.field("accounting"), "provider_is_priced"));
     }

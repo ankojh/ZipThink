@@ -4,7 +4,7 @@ import { useQuery } from "../app/query";
 import { QueryStatus } from "../app/QueryStatus";
 import { Link } from "../app/router";
 import { useSession } from "../app/SessionProvider";
-import { curlExample, reasonText, restartSteps } from "./examples";
+import { chatExample, curlExample, reasonText, restartSteps } from "./examples";
 
 export interface Connection {
   alias: string;
@@ -12,6 +12,7 @@ export interface Connection {
   env_name?: string;
   status: "ready" | "missing_credential" | "disabled";
   reason?: string;
+  protocol?: string;
 }
 
 export interface Route {
@@ -115,8 +116,9 @@ export function ConnectionSetup() {
           </div>
         ))}
         <p className="hint">
-          This choice only shows setup help. The gateway sends every request to the connection named
-          by <code>selected</code> in its configuration.
+          This choice only shows setup help. The gateway sends Messages requests to the connection
+          named by <code>selected</code> in its configuration, and Chat Completions requests to the
+          one named by <code>openai</code>.
         </p>
       </fieldset>
 
@@ -125,7 +127,11 @@ export function ConnectionSetup() {
           <h2 id="live">Request through {selected.alias}</h2>
           <p>Replace the model with one listed on this connection. This request can cost money.</p>
           <pre tabIndex={0}>
-            <code>{curlExample(origin, keyName, "YOUR_MODEL_ID")}</code>
+            <code>
+              {selected.protocol === "openai_chat_completions"
+                ? chatExample(origin, keyName, "YOUR_MODEL_ID")
+                : curlExample(origin, keyName, "YOUR_MODEL_ID")}
+            </code>
           </pre>
         </section>
       )}
