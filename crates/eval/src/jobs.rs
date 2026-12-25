@@ -38,7 +38,7 @@ pub use review::{
     RubricCheck, TrialScore,
 };
 pub(crate) use variant::variant_error;
-pub use variant::{Accept, HelperPlan, HelperRoute, PaidCell, Variant, Variants};
+pub use variant::{Accept, Accepted, HelperPlan, HelperRoute, PaidCell, Variant, Variants};
 
 use queue::{CellEnd, Inserted, NewJob};
 use review::{Judging, SeenAnswers};
@@ -51,7 +51,7 @@ use crate::{
     score::{Answer, JudgeSettings},
     variants::{
         Controls, Effort, Group, HelperSpec, MAX_OUTPUT_TOKENS, Models, NO_MODEL, Trial, TrialSpec,
-        differences, original_request, tool_names,
+        differences, input::InputStages, original_request, tool_names,
     },
 };
 
@@ -936,8 +936,9 @@ impl Jobs {
         };
         let group = variant.group();
         let allowed = group.allows(&differences);
+        let stages = variant.stages(&original);
         queue
-            .record_trial(claim.clone(), group, spec, differences)
+            .record_trial(claim.clone(), group, spec, differences, stages)
             .await
             .map_err(|_| "store_unavailable")?;
         if !allowed {
@@ -966,10 +967,15 @@ impl Jobs {
             .map_err(|_| "case_denied")?;
         // The scripted helper stands in for one: no model, and nothing sent.
         let helped = variant.encoder().map(|_| scripted(variant, &request));
-        let (request, note, differences) = match helped {
-            Some(Ok((helped, note, differences))) => (helped, note, Some(differences)),
-            Some(Err(reason)) => (request, Some(reason), None),
-            None => (request, None, None),
+        let (request, note, differences, stages) = match helped {
+            Some(Ok(helped)) => (
+                helped.request,
+                helped.note,
+                Some(helped.differences),
+                helped.stages,
+            ),
+            Some(Err(reason)) => (request, Some(reason), None, None),
+            None => (request, None, None, None),
         };
         replay.set_request(request);
         let lease = self.lease_ms(JobMode::Offline);
@@ -981,7 +987,7 @@ impl Jobs {
         }
         if differences.is_some() {
             let queue = &self.parts.queue;
-            let recorded = queue.record_helped(claim.clone(), differences, None);
+            let recorded = queue.record_helped(claim.clone(), differences, None, stages);
             recorded.await.map_err(|_| "store_unavailable")?;
         }
         self.changed();
@@ -1100,7 +1106,16 @@ impl Jobs {
                 .collect(),
         };
         let original = cell.request.bytes().to_vec();
-        let plan = variant.helper(&original, &route)?;
+        let plan = match variant.helper(&original, &route) {
+            Ok(plan) => plan,
+            Err(reason) => {
+                if let Some(accepted) = variant.unasked(&original, &route) {
+                    self.apply(claim, variant, cell, &original, accepted)
+                        .await?;
+                }
+                return Err(reason);
+            }
+        };
         let body = serde_json::json!({
             "model": model,
             "max_tokens": plan.max_tokens,
@@ -1122,16 +1137,29 @@ impl Jobs {
 
         let (reply, snapshot) = cell.ask(&native).await?;
         let queue = &self.parts.queue;
-        let stored = queue.record_helped(claim.clone(), None, snapshot);
+        let stored = queue.record_helped(claim.clone(), None, snapshot, None);
         stored.await.map_err(|_| "store_unavailable")?;
-        let (verified, note) = (plan.accept)(&reply)?;
+        let accepted = (plan.accept)(&reply)?;
+        self.apply(claim, variant, cell, &original, accepted).await
+    }
+
+    /// Makes a verified body the cell's request and records what it changed.
+    async fn apply(
+        &self,
+        claim: &Claim,
+        variant: &dyn Variant,
+        cell: &mut PaidCell<'_>,
+        original: &[u8],
+        (verified, note, stages): Accepted,
+    ) -> Result<Option<&'static str>, &'static str> {
         let sent = verified.body().to_vec();
-        let differences = differences(&original, &sent);
+        let differences = differences(original, &sent);
         if !variant.group().allows(&differences) {
             return Err("invariant_failed");
         }
         let sent = self::native(sent)?;
-        let stored = queue.record_helped(claim.clone(), Some(differences), None);
+        let queue = &self.parts.queue;
+        let stored = queue.record_helped(claim.clone(), Some(differences), None, stages);
         stored.await.map_err(|_| "store_unavailable")?;
         cell.request = sent;
         Ok(note)
@@ -1203,23 +1231,37 @@ fn native(body: Vec<u8>) -> Result<NativeEnvelope, &'static str> {
 }
 
 /// An offline arm's request and what it changed.
-fn scripted(
-    variant: &dyn Variant,
-    request: &NativeEnvelope,
-) -> Result<(NativeEnvelope, Option<&'static str>, Vec<String>), &'static str> {
+struct Scripted {
+    request: NativeEnvelope,
+    note: Option<&'static str>,
+    differences: Vec<String>,
+    stages: Option<InputStages>,
+}
+
+fn scripted(variant: &dyn Variant, request: &NativeEnvelope) -> Result<Scripted, &'static str> {
     let connection = Alias::new("scripted").ok_or("unsupported_request")?;
     let route = HelperRoute {
         connection: &connection,
         destinations: [connection.clone()].into(),
     };
-    let plan = variant.helper(request.bytes(), &route)?;
-    let (verified, note) = (plan.accept)(&plan.scripted)?;
+    let (verified, note, stages) = match variant.helper(request.bytes(), &route) {
+        Ok(plan) => (plan.accept)(&plan.scripted)?,
+        Err(reason) => {
+            let (verified, _, stages) = variant.unasked(request.bytes(), &route).ok_or(reason)?;
+            (verified, Some(reason), stages)
+        }
+    };
     let sent = verified.body().to_vec();
     let differences = differences(request.bytes(), &sent);
     if !variant.group().allows(&differences) {
         return Err("invariant_failed");
     }
-    Ok((native(sent)?, note, differences))
+    Ok(Scripted {
+        request: native(sent)?,
+        note,
+        differences,
+        stages,
+    })
 }
 
 /// Whether the sheet prices `model` at this time.

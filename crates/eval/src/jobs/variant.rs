@@ -27,7 +27,7 @@ use super::{JobMode, PaidDeps, TrialKey};
 use crate::{
     cases::Case,
     replay::{ReplayContext, SendError, admit_request},
-    variants::{CacheSeen, Controls, Group},
+    variants::{CacheSeen, Controls, Group, input::InputStages},
 };
 
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
@@ -44,7 +44,7 @@ pub struct HelperRoute<'a> {
 /// main call and why parts of it were restored, or says why the original stays.
 pub type Accept = Box<dyn FnOnce(&str) -> Result<Accepted, &'static str> + Send>;
 
-pub type Accepted = (VerifiedEnvelope, Option<&'static str>);
+pub type Accepted = (VerifiedEnvelope, Option<&'static str>, Option<InputStages>);
 
 /// One helper call an arm asks for. The job makes it: one user message, a
 /// system prompt and a bounded reply, with no tools and no headers.
@@ -102,6 +102,17 @@ pub trait Variant: Send + Sync {
         _route: &HelperRoute<'_>,
     ) -> Result<HelperPlan, &'static str> {
         Err("unsupported_request")
+    }
+
+    /// What to send when [`Variant::helper`] refuses the call, if not the
+    /// original: an arm that also changes the request by itself.
+    fn unasked(&self, _original: &[u8], _route: &HelperRoute<'_>) -> Option<Accepted> {
+        None
+    }
+
+    /// The stage record of what [`Variant::arm`] did, for an input strategy.
+    fn stages(&self, _original: &[u8]) -> Option<InputStages> {
+        None
     }
 
     /// The scripted responses of an offline trial.
@@ -168,7 +179,7 @@ pub struct Variants(BTreeMap<String, Arc<dyn Variant>>);
 
 impl Variants {
     /// The built-in arms: `direct`, `brevity`, `cheap`, `cleanup`, `extract`,
-    /// `assisted` and `keywords`.
+    /// `assisted`, `keywords`, `input_local` and `input_assisted`.
     pub fn builtin() -> Self {
         let mut variants = Self::default();
         crate::variants::register(&mut variants);

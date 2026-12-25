@@ -8,8 +8,12 @@
 
 mod attempt;
 mod cancel;
+mod input;
 mod recovery;
 
 pub use attempt::{Admit, Attempt, Call, Coordinator, Kind, Permit};
 pub use cancel::{RunBudget, RunSpec};
+pub use input::{
+    HelperAsk, Input, InputChange, InputDraft, InputOptions, InputRecord, Second, draft, plan_input,
+};
 pub use recovery::{Outcome, Queue, Recovery, RecoveryError, RecoveryLimits, SecondCall, Step};

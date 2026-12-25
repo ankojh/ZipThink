@@ -107,6 +107,15 @@ async fn harness() -> Harness {
 
 /// `upstream_clock` times the mock's delays, so that a test can hold a chunk.
 async fn harness_with(scenario: Scenario, upstream_clock: Arc<dyn Clock>) -> Harness {
+    harness_on(scenario, upstream_clock, Messages::new).await
+}
+
+/// `route` builds the Messages route: the closed default or the input seam.
+async fn harness_on(
+    scenario: Scenario,
+    upstream_clock: Arc<dyn Clock>,
+    route: fn(MessagesParts) -> Arc<Messages>,
+) -> Harness {
     // Price rows are dated, so the route needs the real date.
     let clock = Arc::new(SystemClock::default());
     let script = Script::new(scenario.clone()).unwrap();
@@ -155,7 +164,7 @@ policy:
     let transport = Transport::new(config.connection("mock").unwrap(), Arc::new(|_| None));
     let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS));
     let reports = Arc::new(Recorder::default());
-    let messages = Messages::new(MessagesParts {
+    let messages = route(MessagesParts {
         coordinator: Coordinator::new(clock.clone(), Some(ledger.clone())),
         store: store.clone(),
         capture: None,
@@ -765,4 +774,94 @@ async fn caller_handles_group_turns_and_stay_local() {
                 .all(|(n, _)| !n.starts_with("x-zipthink"))
         );
     }
+}
+
+/// The verified shorter input goes out like any native request, and only
+/// through the seam that nothing a client sends can open.
+#[tokio::test]
+async fn test_e08_2() {
+    let log = "WARN retrying source map lookup\n".repeat(200);
+    let asked = json!({"model": "mock-small", "max_tokens": 64, "stream": true,
+        "temperature": 0.5, "messages": [{"role": "user", "content": [
+            {"type": "document",
+                "source": {"type": "text", "media_type": "text/plain", "data": &log}},
+            {"type": "text", "text": "Why did CI fail?"}]}]})
+    .to_string();
+    // The second answer reads like a request for more of the input.
+    let wanting = concat!(
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,",
+        "\"delta\":{\"type\":\"text_delta\",\"text\":",
+        "\"I need more context: please send lines 2-200 of s1.\"}}\n\n",
+    );
+    let cut = STREAM.find("event: message_stop").unwrap();
+    let (head, last) = STREAM.split_at(cut);
+    let headers = [
+        ("x-api-key", KEY),
+        ("content-type", "application/json"),
+        ("anthropic-version", "2023-06-01"),
+        // Nothing a client says turns the strategy on.
+        ("x-zipthink-input", "local"),
+        ("x-zipthink-mode", "compare"),
+    ];
+    let mut received = Vec::new();
+    let open: fn(MessagesParts) -> Arc<Messages> = Messages::with_local_input;
+    for (route, reduced) in [(open, true), (Messages::new, false)] {
+        let clock = FakeClock::new();
+        let scenario = streams(&[&[(0, head), (1_000, last)], &[(0, wanting)]]);
+        let harness = harness_on(scenario, Arc::new(clock.clone()), route).await;
+        let send = LoopbackClient::send_with(
+            &harness.addr,
+            "POST",
+            MESSAGES_PATH,
+            &headers,
+            asked.as_bytes(),
+        );
+        let mut client = within(send).await.unwrap();
+        let mut body = Vec::new();
+        // The text is here while the provider still holds the last event.
+        read(&mut client, &mut body, head.len()).await;
+        assert_eq!(body, head.as_bytes());
+        clock.wait_for_pending(1).await;
+        clock.advance_to(1_000);
+        within(async {
+            while let Some(chunk) = client.chunk().await.unwrap() {
+                body.extend(chunk);
+            }
+        })
+        .await;
+        received.push(body);
+        harness.ended(1).await;
+
+        let again = harness.post(&[], &asked).await;
+        assert_eq!(again.body, wanting.as_bytes());
+        harness.ended(2).await;
+        // One send for each request: that answer started nothing.
+        assert_eq!(harness.script.sends(), 2);
+
+        let sent = &harness.script.requests()[0];
+        assert!(sent.headers.iter().any(|(n, _)| n == "anthropic-version"));
+        assert!(
+            sent.headers
+                .iter()
+                .all(|(n, _)| !n.starts_with("x-zipthink"))
+        );
+        if !reduced {
+            assert_eq!(sent.body, asked.as_bytes());
+            continue;
+        }
+        assert!(sent.body.len() < asked.len() / 2);
+        let mut out: Value = serde_json::from_slice(&sent.body).unwrap();
+        let mut full: Value = serde_json::from_str(&asked).unwrap();
+        // Only the log differs.
+        let data = "/messages/0/content/0/source/data";
+        for body in [&mut out, &mut full] {
+            *body.pointer_mut(data).unwrap() = Value::Null;
+        }
+        assert_eq!(out, full);
+        let events = harness.events().await;
+        let shown = format!("{events:?}");
+        assert!(shown.contains("input_reduced") && !shown.contains("source map"));
+    }
+    assert_eq!(received[0], STREAM.as_bytes());
+    assert_eq!(received[0], received[1]);
 }

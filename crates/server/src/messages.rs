@@ -18,6 +18,7 @@ use tokio_util::task::TaskTracker;
 use zipthink_accounting::{
     Basis, Evidence, Limits, Measurement, Query, RateSheet, Receipt, Reservation, Tool, Unbounded,
 };
+use zipthink_context::{Context, Grant};
 use zipthink_core::{
     ActionLog, Admission, AttemptId, BoxFuture, Clock, DeliveryState, EndpointId, ErrorCode, Event,
     EventKind, EventSink, Fingerprint, NativeEnvelope, Operation, PolicyV1, Protocol, ReasonCode,
@@ -36,7 +37,9 @@ use zipthink_providers::{
         stream::Observer,
     },
 };
-use zipthink_runtime::{Attempt, Call, Coordinator, Kind, Permit, RunBudget, RunSpec};
+use zipthink_runtime::{
+    Attempt, Call, Coordinator, Input, InputOptions, Kind, Permit, RunBudget, RunSpec, plan_input,
+};
 use zipthink_store::{ContentStage, ContentStore, MAX_ITEM_BYTES};
 
 use crate::{
@@ -86,6 +89,8 @@ pub struct Messages {
     parts: MessagesParts,
     policy: Arc<PolicyV1>,
     tasks: TaskTracker,
+    /// The local input strategy. Only [`Messages::with_local_input`] sets it.
+    local_input: bool,
 }
 
 /// A request that may be sent.
@@ -104,6 +109,18 @@ struct Handles {
 
 impl Messages {
     pub fn new(parts: MessagesParts) -> Arc<Self> {
+        Self::build(parts, false)
+    }
+
+    /// Sends what [`InputOptions::local`] makes of each request: one main call
+    /// with the client's model, output options and headers, and the answer as
+    /// it comes. Live use is not approved, so nothing in ZipThink calls this:
+    /// no setting and nothing a client sends can turn it on.
+    pub fn with_local_input(parts: MessagesParts) -> Arc<Self> {
+        Self::build(parts, true)
+    }
+
+    fn build(parts: MessagesParts, local_input: bool) -> Arc<Self> {
         let mut policy = parts.policy.clone();
         // One client request is one upstream call: no retry and no helper.
         policy.max_extra_calls = 0;
@@ -111,6 +128,7 @@ impl Messages {
             parts,
             policy: Arc::new(policy),
             tasks: TaskTracker::new(),
+            local_input,
         })
     }
 
@@ -207,6 +225,24 @@ impl Messages {
             facts,
             handles,
         })
+    }
+
+    /// The body to send instead of the client's, if any, and the reason code
+    /// to record.
+    fn reduce(&self, run: &RunRequest, native: &NativeEnvelope) -> (Option<NativeEnvelope>, &str) {
+        let indexed = Context::index(native, run.run_id(), run.trace_id(), &Grant::default());
+        let Ok(context) = indexed else {
+            return (None, "unsupported_request");
+        };
+        match plan_input(&context, &InputOptions::local()) {
+            Input::Original(reason) => (None, reason),
+            Input::Verified(envelope, _) => {
+                match NativeEnvelope::parse(Protocol::AnthropicMessages, envelope.body()) {
+                    Ok(body) => (Some(body), "input_reduced"),
+                    Err(_) => (None, "invariant_failed"),
+                }
+            }
+        }
     }
 
     fn query<'a>(&'a self, model: &'a str, facts: &'a Request, location: &'a str) -> Query<'a> {
@@ -386,9 +422,19 @@ impl Messages {
             .coordinator
             .budget(spec, self.policy.clone(), &cancel)?;
         let bound = self.bound(&accepted);
-        self.record(&run, Stage::Dispatch, EventKind::DispatchIntent, |_| {})
-            .await
-            .map_err(|error| error.with_delivery(DeliveryState::NotSent))?;
+        // The client's request stays what is recorded, captured and reported.
+        let (reduced, input) = match self.local_input {
+            true => {
+                let (body, code) = self.reduce(&run, &accepted.native);
+                (body, reason(code))
+            }
+            false => (None, None),
+        };
+        self.record(&run, Stage::Dispatch, EventKind::DispatchIntent, |e| {
+            e.reason_code = input;
+        })
+        .await
+        .map_err(|error| error.with_delivery(DeliveryState::NotSent))?;
         let admit = || -> BoxFuture<'_, Result<Permit, RunError>> {
             Box::pin(async {
                 let permit = parts.permits.clone().acquire_owned().await;
@@ -406,7 +452,7 @@ impl Messages {
                 RunError::new(ErrorCode::Internal, trace.clone())
                     .with_delivery(DeliveryState::NotSent)
             })?,
-            native: &accepted.native,
+            native: reduced.as_ref().unwrap_or(&accepted.native),
             headers: &headers,
             data_class: DEFAULT_DATA_CLASS,
             origin: None,

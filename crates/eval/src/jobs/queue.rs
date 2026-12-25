@@ -20,14 +20,18 @@ use super::{
 };
 use crate::{
     schedule::{ORDER_VERSION, Slot},
-    variants::{BREVITY_VERSION, CacheSeen, Controls, Effort, Group, HelperSpec, Trial, TrialSpec},
+    variants::{
+        BREVITY_VERSION, CacheSeen, Controls, Effort, Group, HelperSpec, Trial, TrialSpec,
+        input::InputStages,
+    },
 };
 
-const SCHEMA: [&str; 4] = [
+const SCHEMA: [&str; 5] = [
     include_str!("../../../../migrations/0006_jobs.sql"),
     include_str!("../../../../migrations/0007_job_trials.sql"),
     include_str!("../../../../migrations/0008_scores.sql"),
     include_str!("../../../../migrations/0010_job_helpers.sql"),
+    include_str!("../../../../migrations/0011_job_input_stages.sql"),
 ];
 
 type Write<'c, T> = BoxFuture<'c, Result<T, StoreError>>;
@@ -198,8 +202,9 @@ impl JobQueue {
         group: Group,
         spec: TrialSpec,
         differences: Vec<String>,
+        input: Option<InputStages>,
     ) -> Result<(), StoreError> {
-        self.write(move |c| Box::pin(record_trial(c, claim, group, spec, differences)))
+        self.write(move |c| Box::pin(record_trial(c, claim, group, spec, differences, input)))
             .await
     }
 
@@ -208,8 +213,9 @@ impl JobQueue {
         claim: Claim,
         differences: Option<Vec<String>>,
         snapshot: Option<String>,
+        input: Option<InputStages>,
     ) -> Result<(), StoreError> {
-        self.write(move |c| Box::pin(record_helped(c, claim, differences, snapshot)))
+        self.write(move |c| Box::pin(record_helped(c, claim, differences, snapshot, input)))
             .await
     }
 
@@ -549,12 +555,13 @@ async fn record_trial(
     group: Group,
     spec: TrialSpec,
     differences: Vec<String>,
+    input: Option<InputStages>,
 ) -> Result<(), StoreError> {
     let json = |list: &[String]| serde_json::to_string(list).map_err(|_| StoreError::Unavailable);
     sqlx::query(
         "INSERT OR REPLACE INTO job_trials (job_id, ordinal, variant_group, spec_digest, \
-         case_digest, model, tools, differences, helper_model, helper_encoder) \
-         SELECT job_id, ordinal, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 FROM job_cells \
+         case_digest, model, tools, differences, helper_model, helper_encoder, input_stages) \
+         SELECT job_id, ordinal, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 FROM job_cells \
          WHERE job_id = ?1 AND ordinal = ?2 AND generation = ?3 AND state = 'leased'",
     )
     .bind(claim.job.as_str())
@@ -568,10 +575,18 @@ async fn record_trial(
     .bind(json(&differences)?)
     .bind(spec.helper.as_ref().and_then(|h| h.model.as_deref()))
     .bind(spec.helper.as_ref().map(|h| h.encoder.as_str()))
+    .bind(stages_json(input)?)
     .execute(c)
     .await
     .map_err(store_error)?;
     Ok(())
+}
+
+fn stages_json(input: Option<InputStages>) -> Result<Option<String>, StoreError> {
+    input
+        .map(|stages| serde_json::to_string(&stages))
+        .transpose()
+        .map_err(|_| StoreError::Unavailable)
 }
 
 /// What an arm's helper changed, recorded before the main call. `snapshot` is
@@ -581,6 +596,7 @@ async fn record_helped(
     claim: Claim,
     differences: Option<Vec<String>>,
     snapshot: Option<String>,
+    input: Option<InputStages>,
 ) -> Result<(), StoreError> {
     let differences = differences
         .map(|list| serde_json::to_string(&list))
@@ -588,7 +604,8 @@ async fn record_helped(
         .map_err(|_| StoreError::Unavailable)?;
     sqlx::query(
         "UPDATE job_trials SET differences = COALESCE(?4, differences), \
-         helper_snapshot = COALESCE(?5, helper_snapshot) \
+         helper_snapshot = COALESCE(?5, helper_snapshot), \
+         input_stages = COALESCE(?6, input_stages) \
          WHERE job_id = ?1 AND ordinal = ?2 AND EXISTS (SELECT 1 FROM job_cells \
          WHERE job_id = ?1 AND ordinal = ?2 AND generation = ?3)",
     )
@@ -597,6 +614,7 @@ async fn record_helped(
     .bind(claim.generation)
     .bind(differences)
     .bind(snapshot)
+    .bind(stages_json(input)?)
     .execute(c)
     .await
     .map_err(store_error)?;
@@ -636,7 +654,8 @@ async fn trials(
     let rows = sqlx::query(
         "SELECT t.ordinal, t.variant_group, t.spec_digest, t.case_digest, t.model, t.tools, \
          t.differences, t.observed_model, t.observed_cache, t.stop, c.cache_stratum, \
-         t.helper_model, t.helper_encoder, t.helper_snapshot \
+         t.helper_model, t.helper_encoder, t.helper_snapshot, \
+         t.input_stages \
          FROM job_trials t JOIN job_cells c ON c.job_id = t.job_id AND c.ordinal = t.ordinal \
          WHERE t.job_id = ?1 ORDER BY t.ordinal",
     )
@@ -668,6 +687,10 @@ async fn trials(
                 price_revision: revision.clone(),
                 helper: helper(&row, "helper_encoder")?,
             },
+            input: get::<Option<String>>(&row, "input_stages")?
+                .map(|text| serde_json::from_str(&text))
+                .transpose()
+                .map_err(|_| StoreError::Unavailable)?,
             helper_snapshot: get(&row, "helper_snapshot")?,
             differences: list(&row, "differences")?,
             observed_model: get(&row, "observed_model")?,

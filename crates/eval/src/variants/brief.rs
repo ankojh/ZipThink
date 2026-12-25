@@ -10,9 +10,9 @@ use crate::{
 };
 
 /// The longest reply asked for. The checks take far less than it can hold.
-const MAX_HELPER_TOKENS: u64 = 2048;
+pub(super) const MAX_HELPER_TOKENS: u64 = 2048;
 
-fn to_route(connection: &Alias) -> Route<'_> {
+pub(super) fn to_route(connection: &Alias) -> Route<'_> {
     Route {
         connection,
         external: true,
@@ -63,7 +63,7 @@ impl Variant for Brief {
                 let (envelope, note) = verified(&context, &candidate.proposals());
                 match (envelope.changed(), note) {
                     (false, Some(reason)) => Err(reason),
-                    _ => Ok((envelope, note)),
+                    _ => Ok((envelope, note, None)),
                 }
             }),
         })

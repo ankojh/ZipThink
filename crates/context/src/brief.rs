@@ -88,6 +88,8 @@ impl fmt::Debug for Plan<'_> {
     }
 }
 
+const TOO_SHORT: &str = "request_too_short";
+
 /// Chooses what a helper would see, or says why it is not to be called.
 pub fn plan<'a>(context: &'a Context, route: &Route<'_>) -> Result<Plan<'a>, &'static str> {
     if route.local_only && route.external {
@@ -119,7 +121,7 @@ pub fn plan<'a>(context: &'a Context, route: &Route<'_>) -> Result<Plan<'a>, &'s
         }
     }
     if eligible < MIN_ELIGIBLE {
-        return Err("request_too_short");
+        return Err(TOO_SHORT);
     }
     if offered.len() > MAX_SOURCES {
         return Err("too_many_sources");
@@ -291,6 +293,28 @@ impl Plan<'_> {
     fn text(&self, source: &Offered) -> &str {
         let text = self.context.blocks()[source.block].text.as_ref();
         &text.expect("offered from text").content()[source.span.range()]
+    }
+
+    /// Leaves out every span that holds text another transform of the same
+    /// request replaces or depends on, so that each stretch has one owner.
+    pub fn without(mut self, claimed: &[SourceMapping]) -> Result<Self, &'static str> {
+        let blocks = self.context.blocks();
+        self.offered.retain(|offered| {
+            let (id, span) = (blocks[offered.block].id.as_str(), offered.span);
+            !claimed.iter().filter(|c| c.source == id).any(|c| {
+                c.ranges
+                    .iter()
+                    .any(|r| r.start <= span.end as u64 && span.start as u64 <= r.end)
+            })
+        });
+        for (number, offered) in self.offered.iter_mut().enumerate() {
+            offered.id = format!("s{}", number + 1);
+        }
+        let eligible: usize = self.offered.iter().map(|s| self.text(s).len()).sum();
+        match eligible < MIN_ELIGIBLE {
+            true => Err(TOO_SHORT),
+            false => Ok(self),
+        }
     }
 
     /// The user message of the helper call: the sources as delimited data, and

@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 zipthink-accounting = { path = "../accounting" }
+zipthink-context = { path = "../context" }
 zipthink-core = { path = "../core" }
 zipthink-eval = { path = "../eval" }
 zipthink-providers = { path = "../providers" }

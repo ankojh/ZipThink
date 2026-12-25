@@ -8,6 +8,7 @@
 pub mod brief;
 pub mod cleanup;
 pub mod extract;
+pub mod input;
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -310,6 +311,9 @@ pub struct Trial {
     pub differences: Vec<String>,
     /// The model the response named.
     pub observed_model: Option<String>,
+    /// What an input strategy did, by stage. `None` for every other arm, and
+    /// if its helper call gave nothing to use: the cell's reason says why.
+    pub input: Option<input::InputStages>,
     /// The model the helper's reply named, apart from the main call's.
     pub helper_snapshot: Option<String>,
     pub observed_cache: CacheSeen,
@@ -513,4 +517,6 @@ pub(crate) fn register(variants: &mut Variants) {
     variants.register(Arc::new(extract::Extract));
     variants.register(Arc::new(brief::Brief(Profile::Labeled)));
     variants.register(Arc::new(brief::Brief(Profile::Keywords)));
+    variants.register(Arc::new(input::Local));
+    variants.register(Arc::new(input::Assisted));
 }

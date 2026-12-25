@@ -26,7 +26,7 @@ use zipthink_eval::{
 };
 use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, header::HeaderMap};
-use zipthink_runtime::{Coordinator, Kind};
+use zipthink_runtime::{Coordinator, Input, InputOptions, Kind, plan_input};
 use zipthink_store::SqliteStore;
 use zipthink_test_support::{FakeClock, within};
 
@@ -551,11 +551,16 @@ fn two_sources() -> String {
 
 /// One case whose attachment is long enough for a helper.
 async fn long_harness(steps: &[&str]) -> Harness {
+    noted_harness(&two_sources(), steps).await
+}
+
+/// One case whose attachment ends with `more`.
+async fn noted_harness(more: &str, steps: &[&str]) -> Harness {
     let mut h = harness(1, steps).await;
     let directory = h.directory.path().join("suite");
     let page = directory.join("shared/deploy-notes.txt");
     let notes = fs::read_to_string(&page).unwrap();
-    fs::write(&page, format!("{notes}\n{}", two_sources())).unwrap();
+    fs::write(&page, format!("{notes}\n{more}")).unwrap();
     fs::remove_file(directory.join("history.json")).unwrap();
     h.suite = freeze(&directory).unwrap();
     h.script.record_requests();
@@ -788,4 +793,192 @@ async fn test_e05_3() {
     assert!(!asked.contains("SENTINEL") && !asked.contains("\"tools\""));
     let sent = String::from_utf8_lossy(&requests[1].body);
     assert!(sent.contains("[s1] Evidence:") && sent.contains(EXCEPTION.trim_end()));
+}
+
+/// Sentences with nothing that protection keeps and nothing repeated.
+fn varied(subject: &str) -> String {
+    [
+        "amber", "birch", "cedar", "dune", "ember", "fern", "grove", "harbor", "inlet", "juniper",
+        "kelp", "lagoon",
+    ]
+    .map(|word| {
+        format!("The {subject} job builds the {word} bundle and then uploads it to the bucket.\n")
+    })
+    .concat()
+}
+
+#[tokio::test]
+async fn test_e08_1() {
+    let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/suites/core");
+    let log = fs::read_to_string(core.join("shared/ci-01.txt")).unwrap();
+    let document = |data: &str| {
+        json!({"type": "document",
+            "source": {"type": "text", "media_type": "text/plain", "data": data}})
+    };
+    let cached = || {
+        let mut block = document(&log);
+        block["cache_control"] = json!({"type": "ephemeral"});
+        block
+    };
+    let request = |content: Vec<Value>| {
+        json!({"model": "mock-small", "max_tokens": 16,
+            "messages": [{"role": "user", "content": content}]})
+        .to_string()
+        .into_bytes()
+    };
+    let ask = || json!({"type": "text", "text": "Why did CI fail?"});
+
+    // The long log after a cached copy of it: only the later one changes.
+    let body = request(vec![cached(), document(&log), ask()]);
+    let context = index(&body, &[]);
+    let Input::Verified(envelope, record) = plan_input(&context, &InputOptions::local()) else {
+        panic!("the log repeats itself")
+    };
+    let sent: Value = serde_json::from_slice(envelope.body()).unwrap();
+    let asked: Value = serde_json::from_slice(&body).unwrap();
+    let block = |v: &Value, n: usize| v["messages"][0]["content"][n].clone();
+    let data = serde_json::to_string(&log).unwrap();
+    let prefix = body.windows(data.len()).position(|w| w == data.as_bytes());
+    let prefix = prefix.unwrap() + data.len();
+    assert_eq!(envelope.body()[..prefix], body[..prefix]);
+    assert_eq!(block(&sent, 2), block(&asked, 2));
+    let reduced = block(&sent, 1)["source"]["data"].to_string();
+    assert!(reduced.len() < data.len() / 10, "{}", reduced.len());
+    assert!(
+        record
+            .changes
+            .iter()
+            .all(|c| c.transform == "repeat" && !c.restored)
+    );
+    // A short prompt, and one whose every long byte is cached.
+    for body in [request(vec![ask()]), request(vec![cached(), ask()])] {
+        let planned = plan_input(&index(&body, &[]), &InputOptions::local());
+        assert!(matches!(planned, Input::Original(_)), "{planned:?}");
+    }
+
+    // A brief that adds a limit and a negation is undone before the main call.
+    let notes = format!("{}{EXCEPTION}{}", varied("nightly"), varied("release"));
+    let probe = noted_harness(&notes, &[OK]).await;
+    let controls = Controls {
+        model: "mock-small".into(),
+        cheap_model: None,
+        effort: None,
+        max_output_tokens: 4096,
+        helper: None,
+    };
+    let original = original_request(&probe.suite.cases()[0].provider_input(), &controls);
+    let context = index(&original, &["mock"]);
+    let mock = Alias::new("mock").unwrap();
+    let reply = plan(&context, &helper_route(&mock))
+        .unwrap()
+        .scripted_reply();
+    let mut unsafe_reply: Value = serde_json::from_str(&reply).unwrap();
+    let last = unsafe_reply["evidence"].as_array_mut().unwrap();
+    last.last_mut().unwrap()["text"] = json!("It never fails within 50 ms.");
+    let helper = said("mock-small", &unsafe_reply.to_string());
+    let main = said("mock-small", "Done.");
+    let run = async |steps: &[&str]| {
+        let h = noted_harness(&notes, steps).await;
+        let jobs = h.jobs_of(Variants::builtin());
+        let request = h.request(&["input_assisted"], 1, Some("1"));
+        let job = jobs.create(&scope(), &key("a"), request).await.unwrap();
+        within(jobs.run_job(job.job_id.clone())).await.unwrap();
+        let status = jobs.status(&project(), job.job_id.clone()).await.unwrap();
+        let mut trials = jobs.trials(&project(), job.job_id).await.unwrap();
+        (h.script.requests(), status, trials.remove(0))
+    };
+
+    // A sound brief goes out, with its changes counted.
+    let sound = said("mock-small", &reply);
+    let (requests, status, trial) = run(&[&sound, &main]).await;
+    assert_eq!(status.job.cells[0].reason, None);
+    assert!(String::from_utf8_lossy(&requests[1].body).contains("[s1] Evidence:"));
+    assert!(trial.input.unwrap().changes["brief"] > 0);
+
+    // An undone or unreadable brief is still paid; the original goes once.
+    let broken = said("mock-small", "not a brief");
+    for (helper, why) in [(&helper, "negation_changed"), (&broken, "reply_malformed")] {
+        let (requests, status, trial) = run(&[helper, &main]).await;
+        let cell = &status.job.cells[0];
+        assert_eq!(cell.state, CellState::Completed);
+        assert_eq!((requests.len(), cell.attempts.len()), (2, 2));
+        assert_eq!(cell.reason.as_deref(), Some(why));
+        assert_eq!(requests[1].body, original);
+        assert_eq!(status.cost.settled.nanos(), 500_000);
+        assert_eq!(trial.input, None);
+    }
+}
+
+#[tokio::test]
+async fn test_e08_3() {
+    let step = said("mock-small", "Done.");
+    // `ci-01` and `ci-02` are the fourth and fifth cases.
+    let h = harness(5, &[step.as_str(); 15]).await;
+    h.script.record_requests();
+    let jobs = h.jobs_of(Variants::builtin());
+    let arms = ["direct", "input_local", "input_assisted"];
+    let request = h.request(&arms, 1, Some("1"));
+    let job = jobs.create(&scope(), &key("a"), request).await.unwrap();
+    // Planning the long log twice for each arm is slow in a debug build.
+    jobs.run_job(job.job_id.clone()).await.unwrap();
+    let status = jobs.status(&project(), job.job_id.clone()).await.unwrap();
+    let trials = jobs.trials(&project(), job.job_id).await.unwrap();
+    let cells = &status.job.cells;
+    // One send for each cell that was sent: no helper for what cleanup took, and
+    // no renderer. The same build as it came does not fit the cap.
+    assert_eq!(h.script.sends(), 13);
+    for (cell, trial) in cells.iter().zip(&trials) {
+        let (build, direct) = (cell.case_id.starts_with("ci-"), cell.variant_id == "direct");
+        let sent = usize::from(!(build && direct));
+        assert_eq!(cell.attempts.len(), sent, "{}", cell.variant_id);
+        if build && direct {
+            assert_eq!(cell.reason.as_deref(), Some("budget_exceeded"));
+        }
+        // Model, effort, tools and limits are those of `direct`.
+        let baseline = cells
+            .iter()
+            .position(|c| c.case_id == cell.case_id && c.variant_id == "direct")
+            .unwrap();
+        assert_eq!(trial.spec.digest, trials[baseline].spec.digest);
+        // An arm that changed nothing and asked no helper has no stages.
+        let local = cell.variant_id == "input_local";
+        assert_eq!(trial.input.is_some(), local || (build && !direct));
+        if build && !direct {
+            assert!(trial.input.as_ref().unwrap().changes["repeat"] > 0);
+            let inside = |d: &String| d.starts_with("~/messages/0/content/");
+            assert!(
+                trial.differences.iter().all(inside),
+                "{:?}",
+                trial.differences
+            );
+        }
+    }
+    let requests = h.script.requests();
+    let bodies: Vec<_> = requests
+        .iter()
+        .map(|r| String::from_utf8_lossy(&r.body))
+        .filter(|b| b.contains("$ npm test") && b.len() < 4_000)
+        .collect();
+    // Both input arms of both builds, with the request as it was.
+    assert_eq!(bodies.len(), 4);
+    let conflict = "Same run: test process reports API_BASE_URL is present";
+    for body in &bodies {
+        for kept in [
+            r"config/test.ts:17:9\n",
+            r"Error: API_BASE_URL is unset\n",
+            "Do not edit any files. Explain why CI failed. Tell me if the fix is confirmed.",
+        ] {
+            assert!(body.contains(kept), "{kept}");
+        }
+        let count = match body.contains(conflict) {
+            true => "occurs 9999 times",
+            false => "occurs 10000 times",
+        };
+        assert!(body.contains(count), "{body}");
+    }
+    assert_eq!(bodies.iter().filter(|b| b.contains(conflict)).count(), 2);
+    let metadata = format!("{status:?}{trials:?}");
+    for raw in ["API_BASE_URL", "npm test", "source map"] {
+        assert!(!metadata.contains(raw), "{raw}");
+    }
 }
