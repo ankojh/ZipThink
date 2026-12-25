@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     actions::ActionReport,
+    changes::ChangeRecord,
     envelope::NativeEnvelope,
     error::{DeliveryState, ErrorCode, RunError, Stage},
     events::Route,
@@ -65,6 +66,17 @@ pub trait RunStore: Store {
         _project: ProjectId,
         _run: RunId,
         _route: Route,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Records what was sent for a run, once. A store that keeps no history
+    /// ignores it.
+    fn record_changes(
+        &self,
+        _project: ProjectId,
+        _run: RunId,
+        _record: ChangeRecord,
     ) -> BoxFuture<'_, Result<(), StoreError>> {
         Box::pin(async { Ok(()) })
     }

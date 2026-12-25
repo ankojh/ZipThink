@@ -12,8 +12,10 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteRow},
 };
 use zipthink_core::{
-    AttemptId, AttemptState, Clock, EndpointId, Event, EvidenceRef, IdempotencyKey, PrincipalId,
-    ProjectId, ReasonCode, RunId, SessionId, SourceRef, StoreError, TaskId, TaskOutcome, TraceId,
+    AttemptId, AttemptState, ChangeRecord, Clock, EndpointId, Event, EvidenceRef, IdempotencyKey,
+    PrincipalId, ProjectId, ReasonCode, RunId, SessionId, SourceRef, StoreError, TaskId,
+    TaskOutcome, TraceId,
+    changes::SentContext,
     config::owned_by_current_user,
     events::{
         AttemptFacts, ChargeFacts, Costs, Fold, HoldFact, Outcome, OutcomeWrite, Route,
@@ -98,6 +100,9 @@ pub enum CaptureState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Capture {
     pub request: CaptureState,
+    /// The request's state when the context was sent as it came.
+    pub sent: CaptureState,
+    pub decision: CaptureState,
     pub response: CaptureState,
 }
 
@@ -109,6 +114,8 @@ pub struct TraceDetail {
     pub caller_outcome: Option<Outcome>,
     pub evaluator_result: Option<Outcome>,
     pub capture: Capture,
+    /// `None` when nothing recorded what was sent.
+    pub changes: Option<ChangeRecord>,
     pub attempts: Vec<zipthink_core::events::AttemptView>,
     pub timeline: Vec<zipthink_core::events::Step>,
 }
@@ -319,12 +326,30 @@ impl History {
             .map_err(store_error)?
             .ok_or(StoreError::NotFound)?;
         let (summary, folded, result) = run(&mut snapshot, project, &row).await?;
-        let capture = capture(&mut snapshot, project, &summary.run_id, at_unix_ms).await?;
+        let mut capture = capture(&mut snapshot, project, &summary.run_id, at_unix_ms).await?;
+        let record: Option<String> = sqlx::query_scalar(
+            "SELECT record FROM run_changes WHERE project_id = ?1 AND run_id = ?2",
+        )
+        .bind(project.as_str())
+        .bind(summary.run_id.as_str())
+        .fetch_optional(&mut *snapshot)
+        .await
+        .map_err(store_error)?;
+        let changes: Option<ChangeRecord> = record
+            .map(|record| serde_json::from_str(&record).map_err(|_| StoreError::Unavailable))
+            .transpose()?;
+        if changes
+            .as_ref()
+            .is_some_and(|c| c.sent == SentContext::Original)
+        {
+            capture.sent = capture.request;
+        }
         Ok(TraceDetail {
             summary,
             caller_outcome: result.caller_outcome,
             evaluator_result: result.evaluator_result,
             capture,
+            changes,
             attempts: folded.attempts,
             timeline: folded.timeline,
         })
@@ -854,6 +879,8 @@ async fn capture(
     if revoked {
         return Ok(Capture {
             request: CaptureState::Deleted,
+            sent: CaptureState::Deleted,
+            decision: CaptureState::Deleted,
             response: CaptureState::Deleted,
         });
     }
@@ -879,6 +906,8 @@ async fn capture(
     };
     Ok(Capture {
         request: state("request"),
+        sent: state("sent"),
+        decision: state("decision"),
         response: state("response"),
     })
 }

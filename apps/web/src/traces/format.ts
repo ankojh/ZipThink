@@ -63,7 +63,7 @@ export const SUCCESS: Record<TaskOutcome, string> = {
 };
 
 export const CAPTURE: Record<CaptureState, string> = {
-  captured: "Captured (not shown here)",
+  captured: "Captured",
   expired: "Expired",
   deleted: "Deleted",
   not_captured: "Not captured",

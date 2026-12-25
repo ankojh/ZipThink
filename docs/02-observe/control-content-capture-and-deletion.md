@@ -10,7 +10,9 @@ Capture keeps listed message fields and tool input, removes recognized
 credentials, then encrypts (XChaCha20-Poly1305). Pattern matching cannot find
 every secret. The key is 64 hex characters, held outside the data directory and
 named by a reference. Content lasts 24 hours by default, at most 30 days.
-Reading needs `ReadContent` and a grant; the run's owner gets one.
+Reading needs `ReadContent` and a grant. The run's owner gets one, and for live
+traffic so does this installation's signed-in browser, until the content expires;
+see [the trace view](../05-control/inspect-four-stages-and-recover-the-reason-for-each-edit.md).
 
 ## Example
 

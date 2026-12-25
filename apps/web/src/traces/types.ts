@@ -86,8 +86,56 @@ export interface Step {
 
 export type CaptureState = "captured" | "expired" | "deleted" | "not_captured";
 
+/** One range of one block of the original request. */
+export interface SourceRange {
+  id: string;
+  role: "replaced" | "kept" | "evidence";
+  block: string;
+  start: number;
+  end: number;
+}
+
+export interface Change {
+  id: string;
+  operation: "repeat" | "omission" | "brief";
+  restored: boolean;
+  sources: SourceRange[];
+}
+
+/** What was done to the run: positions and codes, never content. */
+export interface ChangeRecord {
+  sent: "original" | "reduced";
+  reason: string;
+  notes: string[];
+  token_method: string;
+  original_size: number;
+  sent_size: number;
+  changes: Change[];
+  decision: "not_made" | "accepted" | "rejected";
+  answer: "provider_reply" | "verified_candidate" | "checked_template" | "no_safe_output" | "not_received";
+  rejection: {
+    stage: "decision" | "rendering";
+    checks: string[];
+    attempt_id: string | null;
+  } | null;
+  attempt_id: string | null;
+}
+
+export type Stage = "request" | "sent" | "decision" | "response";
+
+/** A page of `GET /traces/{id}/content`. Ranges are UTF-8 bytes of `text`. */
+export interface ContentPage {
+  version: string;
+  text: string;
+  ranges: { source: string; start: number; end: number }[];
+  unlocated: string[];
+  next_cursor: string | null;
+  expires_at_unix_ms: number;
+}
+
 export interface Trace extends Run {
-  capture: { request: CaptureState; response: CaptureState };
+  capture: Record<Stage, CaptureState>;
+  changes: ChangeRecord | null;
   attempts: Attempt[];
   timeline: Step[];
 }

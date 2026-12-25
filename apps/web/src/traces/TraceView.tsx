@@ -2,10 +2,10 @@ import { QueryStatus } from "../app/QueryStatus";
 import { useSession } from "../app/SessionProvider";
 import { useQuery } from "../app/query";
 import { Link, localPath, useSearch } from "../app/router";
+import { TraceDetail } from "../trace-detail/TraceDetail";
 import { AttemptTimeline } from "./AttemptTimeline";
 import { Facts } from "./Facts";
 import {
-  CAPTURE,
   costLines,
   delivery,
   millis,
@@ -24,7 +24,7 @@ function returnTarget(search: string): string {
   return known ? target : "/sessions";
 }
 
-/** One run's metadata. It never asks for content. */
+/** One run. Content is read only when the person asks, stage by stage. */
 export function TraceView({ id }: { id: string }) {
   const { api } = useSession();
   const path = `/zipthink/v1/traces/${encodeURIComponent(id)}`;
@@ -75,10 +75,9 @@ export function TraceView({ id }: { id: string }) {
               ["Run", trace.run_id],
               ["Task", trace.task_id],
               ["Session", trace.session_id ?? "None"],
-              ["Request content", CAPTURE[trace.capture.request]],
-              ["Response content", CAPTURE[trace.capture.response]],
             ]}
           />
+          <TraceDetail trace={trace} />
           <AttemptTimeline attempts={trace.attempts} timeline={trace.timeline} />
         </>
       )}

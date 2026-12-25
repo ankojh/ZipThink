@@ -15,7 +15,7 @@ pub mod sqlite;
 pub use bypass::{BypassChange, BypassRecord};
 pub use content::{
     CaptureSettings, ContentError, ContentRead, ContentStage, ContentStore, DerivedPurger,
-    KeyError, KeyLookup, MAX_ITEM_BYTES, Persistence, PurgeItem, PurgeKind, resolve,
+    KeyError, KeyLookup, MAX_ITEM_BYTES, Persistence, PurgeItem, PurgeKind, TraceContent, resolve,
 };
 pub use history::{
     Completion, History, OpenHistoryError, OutcomeError, Page, Position, SessionSummary,

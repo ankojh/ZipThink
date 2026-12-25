@@ -21,10 +21,11 @@ use zipthink_accounting::{
 use zipthink_context::{Context, Grant};
 use zipthink_core::{
     ActionLog, Admission, AttemptId, BoxFuture, Clock, DeliveryState, EndpointId, ErrorCode, Event,
-    EventKind, EventSink, Fingerprint, NativeEnvelope, Operation, PolicyV1, Protocol, ReasonCode,
-    RunError, RunHeader, RunRequest, RunStore, Scope, SessionId, Stage, StoreError, TaskId,
-    TraceId, Trust,
+    EventKind, EventSink, Fingerprint, NativeEnvelope, Operation, PolicyV1, PrincipalId, Protocol,
+    ReasonCode, RunError, RunHeader, RunRequest, RunStore, Scope, SessionId, Stage, StoreError,
+    TaskId, TraceId, Trust,
     capability::{NativeFeatures, Registry},
+    changes::Answer as SentAnswer,
     config::DEFAULT_DATA_CLASS,
     events::Route,
     policy::{EffectivePolicy, Storage, Usd},
@@ -38,12 +39,14 @@ use zipthink_providers::{
     },
 };
 use zipthink_runtime::{
-    Attempt, Call, Coordinator, Input, InputOptions, Kind, Permit, RunBudget, RunSpec, plan_input,
+    Attempt, Call, Coordinator, Input, InputOptions, InputRecord, Kind, Permit, RunBudget, RunSpec,
+    plan_input,
 };
 use zipthink_store::{ContentStage, ContentStore, MAX_ITEM_BYTES};
 
 use crate::{
-    auth::Identity,
+    auth::{BROWSER_PRINCIPAL, Identity},
+    changes,
     controls::{Controls, Overrides},
     error::LocalError,
     relay::{self, Ended, Relayed, Sender},
@@ -274,17 +277,21 @@ impl Messages {
 
     /// The body to send instead of the client's, if any, and the reason code
     /// to record.
-    fn reduce(&self, run: &RunRequest, native: &NativeEnvelope) -> (Option<NativeEnvelope>, &str) {
+    fn reduce(
+        &self,
+        run: &RunRequest,
+        native: &NativeEnvelope,
+    ) -> (Option<NativeEnvelope>, &str, Option<InputRecord>) {
         let indexed = Context::index(native, run.run_id(), run.trace_id(), &Grant::default());
         let Ok(context) = indexed else {
-            return (None, "unsupported_request");
+            return (None, "unsupported_request", None);
         };
         match plan_input(&context, &InputOptions::local()) {
-            Input::Original(reason) => (None, reason),
-            Input::Verified(envelope, _) => {
+            Input::Original(reason) => (None, reason, None),
+            Input::Verified(envelope, record) => {
                 match NativeEnvelope::parse(Protocol::AnthropicMessages, envelope.body()) {
-                    Ok(body) => (Some(body), "input_reduced"),
-                    Err(_) => (None, "invariant_failed"),
+                    Ok(body) => (Some(body), "input_reduced", Some(record)),
+                    Err(_) => (None, "invariant_failed", None),
                 }
             }
         }
@@ -399,7 +406,20 @@ impl Messages {
             return;
         };
         let stored = content.put(run.scope(), policy, run.run_id(), stage, 0, body);
-        if stored.await.is_err() {
+        let kept = match stored.await {
+            // This installation's browser may read it until it expires.
+            Ok(expires) => match PrincipalId::new(BROWSER_PRINCIPAL) {
+                Ok(browser) => {
+                    let project = run.project_id();
+                    content
+                        .grant(project, run.run_id(), stage, 0, &browser, expires)
+                        .await
+                }
+                Err(_) => Ok(()),
+            },
+            Err(error) => Err(error),
+        };
+        if kept.is_err() {
             let _ = self
                 .record(run, Stage::Storage, EventKind::Failed, |e| {
                     e.reason_code = reason("capture_failed");
@@ -488,12 +508,22 @@ impl Messages {
             .budget(spec, accepted.policy.clone(), &cancel)?;
         let bound = self.bound(&accepted);
         // The client's request stays what is recorded, captured and reported.
-        let (reduced, input) = match self.local_input {
+        let (reduced, input, plan) = match self.local_input {
             true => {
-                let (body, code) = self.reduce(&run, &accepted.native);
-                (body, reason(code))
+                let (body, code, plan) = self.reduce(&run, &accepted.native);
+                (body, reason(code), plan)
             }
-            false => (None, planned.as_deref().and_then(reason)),
+            false => (None, planned.as_deref().and_then(reason), None),
+        };
+        // Kept only when it differs from the request.
+        if let Some(reduced) = &reduced {
+            self.capture(&run, &accepted.policy, ContentStage::Sent, reduced)
+                .await;
+        }
+        // Why this body went, not what observe would have done.
+        let why = match (&reduced, self.local_input, &input) {
+            (_, true, Some(code)) => code.as_str().to_owned(),
+            _ => "not_optimized".to_owned(),
         };
         self.record(&run, Stage::Dispatch, EventKind::DispatchIntent, |e| {
             e.reason_code = input;
@@ -524,6 +554,13 @@ impl Messages {
             bound: &bound,
             admit: Some(&admit),
         };
+        // History only: a record that cannot be written stops nothing.
+        let keep = |answer, attempt| {
+            let (native, sent) = (&accepted.native, reduced.as_ref());
+            let record = changes::record(native, sent, plan.as_ref(), &why, answer, attempt);
+            let (project, run) = (run.project_id().clone(), run.run_id().clone());
+            parts.store.record_changes(project, run, record)
+        };
         let mut attempt = match parts.coordinator.dispatch(&budget, call).await {
             Ok(attempt) => attempt,
             Err(error) => {
@@ -531,6 +568,7 @@ impl Messages {
                 let outcome = if delivery == DeliveryState::NotSent {
                     "not_sent"
                 } else {
+                    let _ = keep(SentAnswer::NotReceived, None).await;
                     "unknown_outcome"
                 };
                 let _ = self
@@ -544,6 +582,7 @@ impl Messages {
         };
         // Attempts are kept, and can be named in events, only with a store.
         let kept = (accepted.policy.storage != Storage::None).then(|| attempt.id().clone());
+        let _ = keep(SentAnswer::ProviderReply, kept.clone()).await;
         let status = attempt.status();
         // Nothing has reached the client yet, but no other answer may replace
         // this one.

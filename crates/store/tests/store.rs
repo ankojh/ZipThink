@@ -363,3 +363,39 @@ async fn test_c01_3() {
             .any(|f| f.file_name().to_string_lossy().starts_with("zipthink."))
     );
 }
+
+/// 0015 rebuilds the content table: what it held must survive, unreported as removed.
+#[tokio::test]
+async fn rebuilding_content_keeps_every_row() {
+    let directory = private();
+    snapshot(directory.path(), 14).await;
+    let options = SqliteConnectOptions::new().filename(directory.path().join(DATABASE_FILE));
+    let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
+    let insert = "INSERT INTO content VALUES \
+        ('P', 'r', 'request', 1, 'caller', 'rule', 'KEY', 5, 9, zeroblob(24), x'c0ffee')";
+    sqlx::raw_sql(insert)
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    connection.close().await.unwrap();
+    open(directory.path()).await.close().await;
+
+    let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
+    let held = "SELECT stage || revision || owner_principal_id || expires_at || hex(sealed) \
+        FROM content";
+    let rows: Vec<String> = sqlx::query_scalar(held)
+        .fetch_all(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(rows, ["request1caller9C0FFEE"]);
+    let removed = "SELECT count(*) FROM content_removed";
+    let count = |query| sqlx::query_scalar::<_, i64>(query);
+    assert_eq!(count(removed).fetch_one(&mut connection).await.unwrap(), 0);
+    // The rebuilt table still notes what is deleted from it.
+    sqlx::raw_sql("DELETE FROM content")
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(count(removed).fetch_one(&mut connection).await.unwrap(), 1);
+    connection.close().await.unwrap();
+}

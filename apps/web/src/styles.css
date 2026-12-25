@@ -81,3 +81,12 @@ h4 { font-size: 1rem; margin-bottom: 0.25rem; }
 .comparison { border-top: 1px solid var(--line); }
 .wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 0 1rem; }
+.stage { min-width: 0; border-top: 1px solid var(--line); }
+.raw { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow-y: auto; font-size: 0.85rem; }
+.raw mark.kept { text-decoration: underline; }
+.raw mark.evidence { outline: 2px solid var(--bad); }
+.changes { list-style: none; padding: 0; }
+.changes button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.changes button[aria-pressed="true"] { border: 2px solid var(--accent); font-weight: 700; }
+main:has(.stages) { max-width: 72rem; }

@@ -8,6 +8,7 @@
 mod allowances;
 mod assets;
 mod auth;
+mod changes;
 mod compare;
 mod connections;
 mod controls;

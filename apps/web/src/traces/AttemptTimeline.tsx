@@ -52,7 +52,7 @@ export function AttemptTimeline({
   );
 }
 
-function charge(cost: Attempt["cost"]): string {
+export function charge(cost: Attempt["cost"]): string {
   if (cost.status === "known") {
     const basis = cost.basis === "receipt" ? "confirmed by the provider" : "priced from usage";
     return `${money(cost.amount_nanousd)} known, ${basis}`;

@@ -64,6 +64,8 @@ pub struct InputChange {
     pub bytes: ByteRange,
     /// The original bytes are sent after all.
     pub restored: bool,
+    /// Original text that stays, which the replacement relies on.
+    pub depends: Vec<SourceMapping>,
 }
 
 /// The content-free record of one plan.
@@ -247,6 +249,7 @@ impl InputDraft<'_> {
                     block: edit.block.clone(),
                     bytes: *map.ranges.first()?,
                     restored: found.restored.contains(&at),
+                    depends: edit.depends.clone(),
                 })
             })
             .collect();

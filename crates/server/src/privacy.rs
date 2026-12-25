@@ -14,16 +14,19 @@ use zipthink_store::{ContentError, ContentStore};
 
 use crate::{
     auth::{Client, Identity},
+    changes,
     error::LocalError,
 };
 
-/// `DELETE /zipthink/v1/traces/{id}/content`, for
+/// `DELETE` and `GET /zipthink/v1/traces/{id}/content`, for
 /// [`Gateway::control_routes`](crate::Gateway::control_routes), which
-/// authenticates it. `{id}` is a trace ID.
+/// authenticates them. `{id}` is a trace ID.
 pub fn content_routes(content: Arc<ContentStore>) -> Router {
+    let view = changes::view_routes(content.clone()).unwrap_or_default();
     Router::new()
         .route("/traces/{id}/content", delete(delete_content))
         .with_state(content)
+        .merge(view)
 }
 
 /// Only the signed-in browser manages content.

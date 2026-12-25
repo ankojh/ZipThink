@@ -28,9 +28,9 @@ use tokio::{
     task::JoinHandle,
 };
 use zipthink_core::{
-    Admission, Admitted, AttemptId, AttemptRecord, AttemptState, BoxFuture, Clock, Cursor,
-    EndpointId, Event, IdError, PageRequest, PrincipalId, ProjectId, ReasonCode, RunId, RunRecord,
-    RunStore, SessionId, SessionRecord, Store, StoreError, TaskId, TaskRecord, TraceId,
+    Admission, Admitted, AttemptId, AttemptRecord, AttemptState, BoxFuture, ChangeRecord, Clock,
+    Cursor, EndpointId, Event, IdError, PageRequest, PrincipalId, ProjectId, ReasonCode, RunId,
+    RunRecord, RunStore, SessionId, SessionRecord, Store, StoreError, TaskId, TaskRecord, TraceId,
     config::owned_by_current_user, events::Route,
 };
 
@@ -788,6 +788,32 @@ impl RunStore for SqliteStore {
                 .map_err(store_error)
             })
         }))
+    }
+
+    fn record_changes(
+        &self,
+        project: ProjectId,
+        run: RunId,
+        record: ChangeRecord,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        Box::pin(async move {
+            let record = serde_json::to_string(&record).map_err(|_| StoreError::Conflict)?;
+            self.write(move |c| {
+                Box::pin(async move {
+                    sqlx::query(
+                        "INSERT INTO run_changes (project_id, run_id, record) VALUES (?1, ?2, ?3)",
+                    )
+                    .bind(project.as_str())
+                    .bind(run.as_str())
+                    .bind(record)
+                    .execute(c)
+                    .await
+                    .map(drop)
+                    .map_err(store_error)
+                })
+            })
+            .await
+        })
     }
 
     fn create_attempt(

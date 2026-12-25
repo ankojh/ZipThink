@@ -31,7 +31,9 @@ use chacha20poly1305::{
 use sqlx::{Row, SqliteConnection, sqlite::SqliteRow};
 use zeroize::Zeroizing;
 use zipthink_core::{
-    BoxFuture, Clock, NativeEnvelope, PrincipalId, ProjectId, RunId, Scope, StoreError, TraceId,
+    BoxFuture, ChangeRecord, Clock, NativeEnvelope, PrincipalId, ProjectId, RunId, Scope,
+    StoreError, TraceId,
+    changes::SentContext,
     policy::{PolicyV1, Retention, Storage},
     run::Operation,
 };
@@ -146,6 +148,11 @@ pub(crate) fn database(error: sqlx::Error) -> ContentError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContentStage {
     Request,
+    /// The body sent upstream, kept only when it differs from the request.
+    Sent,
+    /// The validated decision.
+    Decision,
+    /// The delivered answer.
     Response,
 }
 
@@ -153,6 +160,8 @@ impl ContentStage {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Request => "request",
+            Self::Sent => "sent",
+            Self::Decision => "decision",
             Self::Response => "response",
         }
     }
@@ -524,6 +533,17 @@ async fn revoke(
     Ok(())
 }
 
+/// One stage of a trace, read for its caller.
+pub struct TraceContent {
+    pub run: RunId,
+    pub revision: i64,
+    /// When this caller loses the read.
+    pub expires_unix_ms: u64,
+    /// The captured, redacted body. Never log it.
+    pub text: Zeroizing<Vec<u8>>,
+    pub changes: Option<ChangeRecord>,
+}
+
 /// Captured content beside a [`SqliteStore`].
 pub struct ContentStore {
     pub(crate) store: Arc<SqliteStore>,
@@ -752,12 +772,57 @@ impl ContentStore {
         stage: ContentStage,
     ) -> ContentRead {
         match self.read(scope, run, stage).await {
-            Some(text) => ContentRead::Allowed(text),
+            Some((text, ..)) => ContentRead::Allowed(text),
             None => ContentRead::Unavailable,
         }
     }
 
-    async fn read(&self, scope: &Scope, run: &RunId, stage: ContentStage) -> Option<Vec<u8>> {
+    /// As [`Self::read_content`], by trace. A context sent as it came is the
+    /// request. `None` for every reason to refuse.
+    pub async fn read_trace(
+        &self,
+        scope: &Scope,
+        trace: &TraceId,
+        stage: ContentStage,
+    ) -> Option<TraceContent> {
+        let (run, record): (String, Option<String>) = sqlx::query_as(
+            "SELECT r.id, c.record FROM runs r LEFT JOIN run_changes c \
+             ON c.project_id = r.project_id AND c.run_id = r.id \
+             WHERE r.project_id = ?1 AND r.trace_id = ?2 ORDER BY r.created_at, r.id LIMIT 1",
+        )
+        .bind(scope.project.as_str())
+        .bind(trace.as_str())
+        .fetch_optional(self.store.reader())
+        .await
+        .ok()??;
+        let run = RunId::new(run).ok()?;
+        let changes: Option<ChangeRecord> = match record {
+            Some(record) => Some(serde_json::from_str(&record).ok()?),
+            None => None,
+        };
+        // What was sent is known only from the record: never guessed.
+        let held = match (stage, changes.as_ref().map(|c| c.sent)) {
+            (ContentStage::Sent, None) => return None,
+            (ContentStage::Sent, Some(SentContext::Original)) => ContentStage::Request,
+            (stage, _) => stage,
+        };
+        let (text, revision, expires_unix_ms) = self.read(scope, &run, held).await?;
+        Some(TraceContent {
+            run,
+            revision,
+            expires_unix_ms,
+            text: Zeroizing::new(text),
+            changes,
+        })
+    }
+
+    /// The body, its revision and when the read ends.
+    async fn read(
+        &self,
+        scope: &Scope,
+        run: &RunId,
+        stage: ContentStage,
+    ) -> Option<(Vec<u8>, i64, u64)> {
         let capture = self.capture.as_ref()?;
         if !scope.allows(Operation::ReadContent) {
             return None;
@@ -789,11 +854,12 @@ impl ContentStore {
         let owner: String = row.try_get("owner_principal_id").ok()?;
         let rule: String = row.try_get("redaction_rule").ok()?;
         let key_ref: String = row.try_get("key_ref").ok()?;
+        let revision = row.try_get("revision").ok()?;
         let binding = Binding {
             project: scope.project.as_str(),
             run: run.as_str(),
             stage: stage.as_str(),
-            revision: row.try_get("revision").ok()?,
+            revision,
             owner: &owner,
             rule: &rule,
             key_ref: &key_ref,
@@ -811,7 +877,7 @@ impl ContentStore {
         let revoked = lock(&self.list)
             .revoked
             .contains(&(scope.project.clone(), run.clone()));
-        (!revoked && now(&*self.clock).ok()? < until).then_some(text)
+        (!revoked && now(&*self.clock).ok()? < until).then_some((text, revision, until as u64))
     }
 
     async fn drop_retained(&self) -> Result<(), ContentError> {

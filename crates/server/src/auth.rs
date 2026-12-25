@@ -83,6 +83,9 @@ impl fmt::Debug for LoginCode {
     }
 }
 
+/// The signed-in browser of this installation.
+pub(crate) const BROWSER_PRINCIPAL: &str = "prn_local_browser";
+
 /// The project API key is unusable. The key is not repeated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProjectKeyError;
@@ -340,7 +343,7 @@ pub(crate) async fn require_browser(
         }
     }
     let client = Client::Browser { session: number };
-    let identity = site.auth.identity("prn_local_browser", client);
+    let identity = site.auth.identity(BROWSER_PRINCIPAL, client);
     request.extensions_mut().insert(identity);
     next.run(request).await
 }
