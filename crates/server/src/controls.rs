@@ -277,6 +277,18 @@ impl Controls {
         self
     }
 
+    /// Whether this caller may send a request in this project.
+    pub(crate) fn permits_run(&self, identity: &Identity) -> bool {
+        identity.project == self.parts.project
+            && (self.operations)(identity).contains(&Operation::Run)
+    }
+
+    /// Whether the switch holds requests back, and the revision of that state.
+    pub(crate) async fn bypass_now(&self) -> (bool, u64) {
+        let revision = self.state.lock().await.revision;
+        (self.switch.is_on(), revision)
+    }
+
     /// For the coordinator that sends live requests.
     pub fn switch(&self) -> Switch {
         self.switch.clone()

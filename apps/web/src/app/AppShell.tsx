@@ -8,6 +8,7 @@ import { useSession } from "./SessionProvider";
 
 const SECTIONS = [
   ["/setup", "Setup"],
+  ["/playground", "Playground"],
   ["/sessions", "Sessions"],
   ["/experiments", "Experiments"],
   ["/review", "Review"],

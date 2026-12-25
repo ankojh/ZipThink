@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useQuery } from "../app/query";
 import { QueryStatus } from "../app/QueryStatus";
+import { Link } from "../app/router";
 import { useSession } from "../app/SessionProvider";
 import { curlExample, reasonText, restartSteps } from "./examples";
 
@@ -131,6 +132,10 @@ export function ConnectionSetup() {
 
       <section aria-labelledby="mock">
         <h2 id="mock">Offline mock example</h2>
+        <p>
+          <Link href="/playground">Try the built-in example in the playground</Link>. It needs no
+          terminal, no key and no spend limit.
+        </p>
         {selected?.auth_kind === "none" && (
           <p role="status">
             <strong>{selected.alias}</strong> chosen. It runs inside the gateway and calls no model.

@@ -4,6 +4,7 @@ import { AppShell } from "./app/AppShell";
 import { BypassProvider } from "./app/bypass";
 import { Page } from "./app/Page";
 import { Link, usePath } from "./app/router";
+import { Playground } from "./playground/Playground";
 import { JobProgress } from "./experiments/JobProgress";
 import { NewExperiment } from "./experiments/NewExperiment";
 import { ReviewPage } from "./review/ReviewPage";
@@ -109,6 +110,12 @@ function Routes() {
       return (
         <Page key="setup" title="Set up a connection">
           <ConnectionSetup />
+        </Page>
+      );
+    case "/playground":
+      return (
+        <Page key="playground" title="Playground">
+          <Playground />
         </Page>
       );
     case "/sessions":

@@ -148,6 +148,8 @@ pub struct Planner {
     /// The billing route that the price rows are for.
     billing: String,
     clock: Arc<dyn Clock>,
+    /// Longer bodies are not planned.
+    max_bytes: usize,
 }
 
 impl Planner {
@@ -166,7 +168,29 @@ impl Planner {
             prices,
             billing: billing.into(),
             clock,
+            max_bytes: MAX_PLANNED_BYTES,
         })
+    }
+
+    /// For one connection that is not the configuration's, or to plan longer
+    /// bodies than live traffic does.
+    pub(crate) fn for_connection(
+        connection: Connection,
+        registry: Registry,
+        prices: RateSheet,
+        billing: &str,
+        clock: Arc<dyn Clock>,
+        max_bytes: usize,
+    ) -> Self {
+        Self {
+            connections: vec![connection.clone()],
+            connection,
+            registry,
+            prices,
+            billing: billing.into(),
+            clock,
+            max_bytes,
+        }
     }
 
     /// Offers the direct request and local input cleanup, and selects as for
@@ -195,7 +219,7 @@ impl Planner {
 
     fn fill(&self, input: &PlanInput<'_>, plan: &mut Plan) -> Result<(), &'static str> {
         let native = input.native;
-        if native.bytes().len() > MAX_PLANNED_BYTES {
+        if native.bytes().len() > self.max_bytes {
             return Err("too_large_to_plan");
         }
         let unsupported = "unsupported_request";

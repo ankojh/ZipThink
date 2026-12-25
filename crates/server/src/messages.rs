@@ -20,15 +20,15 @@ use zipthink_accounting::{
 };
 use zipthink_context::{Context, Grant};
 use zipthink_core::{
-    ActionLog, Admission, AttemptId, BoxFuture, Clock, DeliveryState, EndpointId, ErrorCode, Event,
-    EventKind, EventSink, Fingerprint, NativeEnvelope, Operation, PolicyV1, PrincipalId, Protocol,
-    ReasonCode, RunError, RunHeader, RunRequest, RunStore, Scope, SessionId, Stage, StoreError,
-    TaskId, TraceId, Trust,
+    ActionLog, Admission, Admitted, AttemptId, BoxFuture, Clock, DeliveryState, EndpointId,
+    ErrorCode, Event, EventKind, EventSink, FieldError, Fingerprint, IdempotencyKey,
+    NativeEnvelope, Operation, PolicyV1, PrincipalId, Protocol, ReasonCode, RunError, RunHeader,
+    RunRequest, RunStore, Scope, SessionId, Stage, StoreError, TaskId, TraceId, Trust,
     capability::{NativeFeatures, Registry},
     changes::Answer as SentAnswer,
     config::DEFAULT_DATA_CLASS,
     events::Route,
-    policy::{EffectivePolicy, Storage, Usd},
+    policy::{EffectivePolicy, PartialPolicy, Storage, Usd},
 };
 use zipthink_providers::{
     CancellationToken, SendRequest, Transport,
@@ -100,16 +100,59 @@ pub struct Messages {
 }
 
 /// A request that may be sent.
-struct Accepted {
-    native: NativeEnvelope,
-    model: String,
+pub(crate) struct Accepted {
+    pub(crate) native: NativeEnvelope,
+    pub(crate) model: String,
     facts: Request,
     handles: Handles,
     /// The policy of this request, with one upstream call at most.
-    policy: Arc<PolicyV1>,
+    pub(crate) policy: Arc<PolicyV1>,
     policy_revision: String,
     /// With the request's overrides, for the planner.
-    effective: Option<EffectivePolicy>,
+    pub(crate) effective: Option<EffectivePolicy>,
+}
+
+impl Accepted {
+    /// Applies one more request layer, which can only narrow the policy.
+    pub(crate) fn narrow(&mut self, layer: &PartialPolicy) -> Result<(), FieldError> {
+        let Some(effective) = &self.effective else {
+            return Ok(());
+        };
+        let narrowed = effective.restrict(layer)?;
+        self.policy = Arc::new(one_call(&narrowed));
+        self.policy_revision = narrowed.revision().to_owned();
+        self.effective = Some(narrowed);
+        Ok(())
+    }
+}
+
+/// One client request is one upstream call: no retry and no helper.
+fn one_call(effective: &EffectivePolicy) -> PolicyV1 {
+    let mut policy = effective.policy().clone();
+    policy.max_extra_calls = 0;
+    policy
+}
+
+/// A key that makes one submission of one request, however often it arrives.
+#[derive(Clone, Copy)]
+pub(crate) struct Keyed {
+    pub(crate) key: IdempotencyKey,
+    /// Of everything the caller submitted.
+    pub(crate) fingerprint: Fingerprint,
+}
+
+/// Why an accepted request got no answer.
+pub(crate) enum Unsent {
+    Refused(RunError),
+    /// The key was used for this submission before: the earlier run's trace,
+    /// if it can be read. Nothing was sent again.
+    Submitted(Option<TraceId>),
+}
+
+impl From<RunError> for Unsent {
+    fn from(error: RunError) -> Self {
+        Self::Refused(error)
+    }
 }
 
 /// The caller's session and task, if it named them.
@@ -164,12 +207,14 @@ impl Messages {
         self.parts.coordinator.drain().await;
     }
 
-    /// Everything that is refused before anything is recorded or sent.
-    fn accept(
+    /// Everything that is refused before anything is recorded or sent. `under`
+    /// replaces the policy that would otherwise apply.
+    pub(crate) fn accept(
         &self,
         trace: &TraceId,
         headers: &HeaderMap,
         body: Bytes,
+        under: Option<EffectivePolicy>,
     ) -> Result<Accepted, RunError> {
         let refuse = |code, field: &str, reason| {
             RunError::new(code, trace.clone())
@@ -200,6 +245,7 @@ impl Messages {
                 .map_err(|_| invalid(TASK_HEADER))?,
         };
         let effective = match &self.controls {
+            _ if under.is_some() => under,
             None => None,
             Some(controls) => {
                 let refused =
@@ -218,11 +264,10 @@ impl Messages {
         };
         let (policy, policy_revision) = match &effective {
             None => (self.policy.clone(), self.parts.policy.revision()),
-            Some(effective) => {
-                let mut policy = effective.policy().clone();
-                policy.max_extra_calls = 0;
-                (Arc::new(policy), effective.revision().to_owned())
-            }
+            Some(effective) => (
+                Arc::new(one_call(effective)),
+                effective.revision().to_owned(),
+            ),
         };
         let native = NativeEnvelope::parse(Protocol::AnthropicMessages, &*body)
             .map_err(|_| malformed("not_a_json_object_with_unique_keys"))?;
@@ -312,7 +357,7 @@ impl Messages {
     }
 
     /// The most the call can cost, at the dearest location it may run in.
-    fn bound(&self, accepted: &Accepted) -> Result<Reservation, Unbounded> {
+    pub(crate) fn bound(&self, accepted: &Accepted) -> Result<Reservation, Unbounded> {
         let facts = &accepted.facts;
         let limits = Limits {
             max_input_tokens: facts.max_input_tokens.ok_or(Unbounded::Tool(Tool::Other))?,
@@ -363,7 +408,7 @@ impl Messages {
 
     /// Admits a run. A task the caller names is created by its first turn and
     /// resumed by the later ones.
-    async fn admit(&self, mut admission: Admission) -> Result<(), StoreError> {
+    async fn admit(&self, mut admission: Admission) -> Result<Admitted, StoreError> {
         let named = admission.resumes_task;
         let mut result = self.parts.store.admit(admission.clone()).await;
         if named && result == Err(StoreError::NotFound) {
@@ -375,7 +420,7 @@ impl Messages {
                 result = self.parts.store.admit(admission).await;
             }
         }
-        result.map(drop)
+        result
     }
 
     /// Appends an event. Only the one before a send has to succeed.
@@ -436,14 +481,36 @@ impl Messages {
         }
     }
 
+    /// Sends an accepted request in a tracked task. A caller that goes away
+    /// drops this future, which cancels the run; the task still settles and
+    /// records it.
+    pub(crate) async fn send(
+        self: &Arc<Self>,
+        identity: Identity,
+        trace: TraceId,
+        headers: HeaderMap,
+        accepted: Accepted,
+        keyed: Option<Keyed>,
+    ) -> Result<Response, Unsent> {
+        let cancel = CancellationToken::new();
+        let guard = cancel.clone().drop_guard();
+        let work = self
+            .clone()
+            .forward(identity, trace.clone(), headers, accepted, keyed, cancel);
+        let result = self.tasks.spawn(work).await;
+        guard.disarm();
+        result.unwrap_or_else(|_| Err(Unsent::Refused(RunError::new(ErrorCode::Internal, trace))))
+    }
+
     async fn forward(
         self: Arc<Self>,
         identity: Identity,
         trace: TraceId,
         headers: HeaderMap,
         accepted: Accepted,
+        keyed: Option<Keyed>,
         cancel: CancellationToken,
-    ) -> Result<Response, RunError> {
+    ) -> Result<Response, Unsent> {
         let parts = &self.parts;
         let scope = Scope {
             principal: identity.principal,
@@ -459,14 +526,28 @@ impl Messages {
         let endpoint = EndpointId::new("v1.messages").map_err(|_| {
             RunError::new(ErrorCode::Internal, trace.clone()).with_delivery(DeliveryState::NotSent)
         })?;
-        let fingerprint = Fingerprint::of(&[accepted.native.bytes()]);
-        self.admit(Admission::new(&run, endpoint, None, fingerprint))
+        let fingerprint = keyed.map_or_else(
+            || Fingerprint::of(&[accepted.native.bytes()]),
+            |keyed| keyed.fingerprint,
+        );
+        let key = keyed.map(|keyed| keyed.key);
+        let admitted = self
+            .admit(Admission::new(&run, endpoint, key, fingerprint))
             .await
             .map_err(|error| {
-                error
+                let conflict = key.is_some() && error == StoreError::Conflict;
+                let error = error
                     .into_run_error(trace.clone())
-                    .with_delivery(DeliveryState::NotSent)
+                    .with_delivery(DeliveryState::NotSent);
+                match conflict {
+                    true => error.with_field("idempotency-key", "used_with_different_input"),
+                    false => error,
+                }
             })?;
+        if let Admitted::Existing(earlier) = admitted {
+            let found = parts.store.run(run.project_id().clone(), earlier).await;
+            return Err(Unsent::Submitted(found.ok().map(|run| run.trace_id)));
+        }
         self.record(&run, Stage::Validation, EventKind::Admitted, |_| {})
             .await?;
         // History only: a route that cannot be written stops nothing. A model
@@ -585,7 +666,7 @@ impl Messages {
                         e.delivery = Some(delivery);
                     })
                     .await;
-                return Err(explain(error, &bound));
+                return Err(explain(error, &bound).into());
             }
         };
         // Attempts are kept, and can be named in events, only with a store.
@@ -620,7 +701,7 @@ impl Messages {
                         e.delivery = Some(DeliveryState::Incomplete);
                     })
                     .await;
-                return Err(error);
+                return Err(error.into());
             }
         };
 
@@ -898,23 +979,18 @@ async fn post_messages(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let accepted = match route.accept(&trace, &headers, body) {
+    let accepted = match route.accept(&trace, &headers, body, None) {
         Ok(accepted) => accepted,
         Err(error) => return LocalError(error).into_response(),
     };
-    // A client that goes away drops this handler, which cancels the run. The
-    // task still settles and records it.
-    let cancel = CancellationToken::new();
-    let guard = cancel.clone().drop_guard();
-    let work = route
-        .clone()
-        .forward(identity, trace.clone(), headers, accepted, cancel);
-    let result = route.tasks.spawn(work).await;
-    guard.disarm();
-    match result {
-        Ok(Ok(response)) => response,
-        Ok(Err(error)) => LocalError(error).into_response(),
-        Err(_) => LocalError::new(ErrorCode::Internal, &trace).into_response(),
+    match route
+        .send(identity, trace.clone(), headers, accepted, None)
+        .await
+    {
+        Ok(response) => response,
+        Err(Unsent::Refused(error)) => LocalError(error).into_response(),
+        // Without a key nothing was submitted before.
+        Err(Unsent::Submitted(_)) => LocalError::new(ErrorCode::Internal, &trace).into_response(),
     }
 }
 

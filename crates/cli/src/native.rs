@@ -4,6 +4,7 @@
 use std::{ffi::OsString, path::Path, sync::Arc, time::Duration};
 
 use axum::Router;
+use serde_json::{Value, json};
 use tokio::{sync::Semaphore, task::JoinHandle};
 use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
@@ -20,9 +21,10 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, environment_lookup};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    Controls, ControlsParts, MAX_CONCURRENT_CALLS, Messages, MessagesParts, Planner, Policies,
-    allowance_routes, compare_routes, content_routes, control_api, messages_routes, privacy_routes,
-    reports_routes, reviews_routes, trace_routes,
+    Controls, ControlsParts, MAX_CONCURRENT_CALLS, Messages, MessagesParts, Planner, Playground,
+    PlaygroundParts, Policies, SelectedTarget, allowance_routes, compare_routes, content_routes,
+    control_api, messages_routes, playground_routes, privacy_routes, reports_routes,
+    reviews_routes, trace_routes,
 };
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 
@@ -48,7 +50,26 @@ pub struct Native {
     /// The mock provider of a selected mock connection that names no address.
     mock: Option<MockServer>,
     controls: Arc<Controls>,
+    playground: Arc<Playground>,
+    /// The mocks of the playground's example.
+    examples: [MockServer; 2],
 }
+
+/// The playground's answer: a diagnosis of the sample CI log, whatever is sent.
+const EXAMPLE_ANSWER: [&str; 10] = [
+    "Built-in example. No model is called.\n",
+    "This example always diagnoses the sample CI log, whatever you send.\n\n",
+    "Why CI failed: the test step (npm test) exited with code 1 ",
+    "because the environment variable API_BASE_URL is unset.\n",
+    "Location: config/test.ts:17:9 (log lines 81 to 83).\n",
+    "The repeated source map warnings are not the cause.\n\n",
+    "The fix is not confirmed. ",
+    "Setting API_BASE_URL for the CI test job is the likely fix, ",
+    "but nobody has run it, ",
+    "and no file was edited.",
+];
+/// Between two pieces of the streamed answer, so that it can be cancelled.
+const EXAMPLE_DELAY_MS: u64 = 250;
 
 /// The installation's stores, ledger and comparison jobs, with no worker
 /// started and no listener but a built-in mock's.
@@ -136,7 +157,7 @@ pub async fn installation(
     // Such a mock runs in this process, on a loopback port of its own.
     let mut connection = connection.clone();
     let mock = if connection.provider.as_str() == MOCK_PROVIDER && connection.base_url.is_none() {
-        let server = built_in_mock(clock.clone()).await?;
+        let server = built_in_mock(MOCK_SCENARIO, clock.clone()).await?;
         connection.base_url = Endpoint::parse(&format!("http://{}", server.addr()));
         Some(server)
     } else {
@@ -264,23 +285,46 @@ pub async fn open(
         }
     };
     let controls = Arc::new(controls);
+    let examples = [
+        built_in_mock(&example_scenario(false), clock.clone()).await?,
+        built_in_mock(&example_scenario(true), clock.clone()).await?,
+    ];
     let parts = MessagesParts {
-        coordinator: Coordinator::new(clock.clone(), ledger),
-        store: runs,
+        coordinator: Coordinator::new(clock.clone(), ledger.clone()),
+        store: runs.clone(),
         capture: content.clone().filter(|_| capturing),
         // A connection without an origin refuses each request, not the start.
         transport: Transport::new(&connection, environment_lookup()).ok(),
         provider: connection.provider.as_str().into(),
-        prices,
+        prices: prices.clone(),
         price_connection: price_connection.into(),
         policy,
-        registry,
+        registry: registry.clone(),
         // Nothing in this command stores tool-call metadata yet.
         sink: None,
         clock: clock.clone(),
         permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
     };
     let messages = Messages::controlled(parts, controls.clone());
+    // The built-in mock is the example already.
+    let selected = mock.is_none().then(|| SelectedTarget {
+        connection,
+        messages: messages.clone(),
+        prices,
+        billing: price_connection.into(),
+        secrets: environment_lookup(),
+    });
+    let playground = Playground::new(PlaygroundParts {
+        controls: controls.clone(),
+        registry,
+        clock: clock.clone(),
+        store: runs,
+        ledger,
+        capture: content.clone().filter(|_| capturing),
+        example: [examples[0].addr(), examples[1].addr()],
+        selected,
+    })
+    .ok_or("cannot set up the built-in example")?;
     let cleanup = content
         .clone()
         .map(|content| tokio::spawn(async move { content.run_cleanup(CLEANUP_INTERVAL).await }));
@@ -293,12 +337,65 @@ pub async fn open(
         clock,
         mock,
         controls,
+        playground,
+        examples,
     })
 }
 
-async fn built_in_mock(clock: Arc<dyn Clock>) -> Result<MockServer, String> {
+fn example_scenario(streamed: bool) -> String {
+    let usage = json!({ "input_tokens": 10, "output_tokens": 80 });
+    let message = |content: Value, stop: Value| {
+        json!({
+            "id": "msg_example", "type": "message", "role": "assistant",
+            "model": "built-in-example", "content": content, "stop_reason": stop, "usage": usage,
+        })
+    };
+    let (content_type, chunks) = if streamed {
+        let event = |delay: u64, data: Value| {
+            let name = data["type"].as_str().unwrap_or_default();
+            json!({ "delay_ms": delay, "text": format!("event: {name}\ndata: {data}\n\n") })
+        };
+        let start = message(json!([]), Value::Null);
+        let mut chunks = vec![
+            event(0, json!({ "type": "message_start", "message": start })),
+            event(
+                0,
+                json!({ "type": "content_block_start", "index": 0,
+                    "content_block": { "type": "text", "text": "" } }),
+            ),
+        ];
+        chunks.extend(EXAMPLE_ANSWER.iter().map(|text| {
+            event(
+                EXAMPLE_DELAY_MS,
+                json!({ "type": "content_block_delta", "index": 0,
+                    "delta": { "type": "text_delta", "text": text } }),
+            )
+        }));
+        chunks.extend([
+            event(0, json!({ "type": "content_block_stop", "index": 0 })),
+            event(
+                0,
+                json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn" },
+                    "usage": { "output_tokens": 80 } }),
+            ),
+            event(0, json!({ "type": "message_stop" })),
+        ]);
+        ("text/event-stream", chunks)
+    } else {
+        let content = json!([{ "type": "text", "text": EXAMPLE_ANSWER.concat() }]);
+        let body = message(content, json!("end_turn")).to_string();
+        ("application/json", vec![json!({ "text": body })])
+    };
+    json!({ "version": 1, "name": "built-in-example", "repeat": true, "steps": [{
+        "id": "reply", "method": "POST", "path": "/v1/messages",
+        "response": { "headers": { "content-type": content_type }, "chunks": chunks },
+    }] })
+    .to_string()
+}
+
+async fn built_in_mock(scenario: &str, clock: Arc<dyn Clock>) -> Result<MockServer, String> {
     let failed = || "cannot start the built-in mock".to_string();
-    let scenario = Scenario::from_json(MOCK_SCENARIO.as_bytes()).map_err(|_| failed())?;
+    let scenario = Scenario::from_json(scenario.as_bytes()).map_err(|_| failed())?;
     let script = Script::new(scenario).map_err(|_| failed())?;
     MockServer::bind(script, clock, ([127, 0, 0, 1], 0).into())
         .await
@@ -362,6 +459,7 @@ impl Native {
         let compare = compare.merge(reviews).merge(reports);
         let privacy = privacy_routes(config, self.content.clone());
         let content = content.merge(privacy);
+        let content = content.merge(playground_routes(self.playground.clone()));
         Some(content.merge(traces).merge(allowances).merge(compare))
     }
 
@@ -382,16 +480,19 @@ impl Native {
             clock: _,
             mock,
             controls: _,
+            playground,
+            examples,
         } = self;
         // Workers first: their ledger and job writes need the store.
         jobs.stop().await;
         messages.drain().await;
-        drop(mock);
+        playground.drain().await;
+        drop((mock, examples));
         if let Some(cleanup) = cleanup {
             cleanup.abort();
             let _ = cleanup.await;
         }
-        drop((messages, jobs, content));
+        drop((messages, playground, jobs, content));
         if let Some(store) = store.and_then(Arc::into_inner) {
             store.close().await;
         }

@@ -32,6 +32,14 @@ export interface RequestOptions {
   idempotencyKey?: string;
 }
 
+export interface StreamOptions {
+  method?: "GET" | "POST";
+  body?: unknown;
+  idempotencyKey?: string;
+  /** Sees the headers as soon as they arrive, also those of a refusal. */
+  onResponse?: (headers: Headers) => void;
+}
+
 const PREFIX = "/zipthink/v1/";
 
 function failure(status: number): FailureKind {
@@ -148,6 +156,7 @@ export class ApiClient {
     path: string,
     signal: AbortSignal,
     onText: (text: string) => Promise<boolean>,
+    { method = "GET", body, idempotencyKey, onResponse }: StreamOptions = {},
   ): Promise<void> {
     if (!path.startsWith(PREFIX)) throw new Error("not a control route");
     const controller = new AbortController();
@@ -165,14 +174,23 @@ export class ApiClient {
       }
     };
     try {
+      const headers: Record<string, string> = {};
+      if (body !== undefined) headers["content-type"] = "application/json";
+      if (method !== "GET" && this.#csrf) headers["x-zipthink-csrf"] = this.#csrf;
+      if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
+      if (controller.signal.aborted) throw new DOMException("cancelled", "AbortError");
       const response = await read(() =>
         fetch(path, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
           credentials: "same-origin",
           cache: "no-store",
           redirect: "error",
           signal: controller.signal,
         }),
       );
+      onResponse?.(response.headers);
       if (!response.ok) {
         if (response.status === 401) {
           this.reset();
