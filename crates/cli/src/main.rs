@@ -22,6 +22,7 @@ const USAGE: &str = "usage: zipthink --version
        zipthink doctor --offline [--config PATH] [--json]
        zipthink serve [--mode observe] [--listen IP:PORT] [--web DIR] [--config PATH]
        zipthink inspect TRACE_ID [--config PATH] [--json]
+       zipthink export TRACE_ID [--after CURSOR] [--config PATH]
        zipthink compare --suite NAME --policies LIST [--offline] [--repeat N] [--seed N]
                         [--effort LEVEL] [--config PATH]
        zipthink compare ... --metered --max-spend USD --price-revision REV
@@ -76,6 +77,9 @@ fn main() -> ExitCode {
     if rest.is_empty() && (command == "--version" || command == "-V") {
         println!("zipthink {}", zipthink_core::VERSION);
         return ExitCode::SUCCESS;
+    }
+    if command == "export" {
+        return inspect::export(rest);
     }
     if command == "compare" {
         return compare::run(rest, &env);

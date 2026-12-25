@@ -313,6 +313,18 @@ impl History {
         trace: &TraceId,
         at_unix_ms: u64,
     ) -> Result<TraceDetail, StoreError> {
+        self.trace_events(project, trace, at_unix_ms)
+            .await
+            .map(|(detail, _)| detail)
+    }
+
+    /// Original sequence numbers and ledger views from one read snapshot.
+    pub async fn trace_events(
+        &self,
+        project: &ProjectId,
+        trace: &TraceId,
+        at_unix_ms: u64,
+    ) -> Result<(TraceDetail, Vec<(u64, Event)>), StoreError> {
         const SQL: &str = concat!(
             run_select!(),
             "WHERE r.project_id = ?1 AND r.trace_id = ?2 ORDER BY r.created_at, r.id LIMIT 1"
@@ -325,7 +337,7 @@ impl History {
             .await
             .map_err(store_error)?
             .ok_or(StoreError::NotFound)?;
-        let (summary, folded, result) = run(&mut snapshot, project, &row).await?;
+        let (summary, folded, result, events) = run(&mut snapshot, project, &row).await?;
         let mut capture = capture(&mut snapshot, project, &summary.run_id, at_unix_ms).await?;
         let record: Option<String> = sqlx::query_scalar(
             "SELECT record FROM run_changes WHERE project_id = ?1 AND run_id = ?2",
@@ -344,15 +356,18 @@ impl History {
         {
             capture.sent = capture.request;
         }
-        Ok(TraceDetail {
-            summary,
-            caller_outcome: result.caller_outcome,
-            evaluator_result: result.evaluator_result,
-            capture,
-            changes,
-            attempts: folded.attempts,
-            timeline: folded.timeline,
-        })
+        Ok((
+            TraceDetail {
+                summary,
+                caller_outcome: result.caller_outcome,
+                evaluator_result: result.evaluator_result,
+                capture,
+                changes,
+                attempts: folded.attempts,
+                timeline: folded.timeline,
+            },
+            events,
+        ))
     }
 
     pub async fn tasks(
@@ -689,7 +704,7 @@ async fn run(
     c: &mut SqliteConnection,
     project: &ProjectId,
     row: &SqliteRow,
-) -> Result<(TraceSummary, Fold, TaskResult), StoreError> {
+) -> Result<(TraceSummary, Fold, TaskResult, Vec<(u64, Event)>), StoreError> {
     let run = id(row, "id", RunId::new)?;
     let task = id(row, "task_id", TaskId::new)?;
     let trace = id(row, "trace_id", TraceId::new)?;
@@ -750,7 +765,7 @@ async fn run(
         run_id: run,
         task_id: task,
     };
-    Ok((summary, folded, result))
+    Ok((summary, folded, result, events))
 }
 
 /// Which attempts to read.

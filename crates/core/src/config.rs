@@ -304,6 +304,8 @@ pub struct JudgeConfig {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct InstallationConfig {
+    /// Local metadata export is disabled unless explicitly granted.
+    pub export_grant: Option<Alias>,
     pub project: ProjectId,
     /// The alias of the connection that must be usable.
     pub selected: Alias,
@@ -420,6 +422,8 @@ fn known_path(path: &[Step]) -> String {
     const PATHS: &[&str] = &[
         "version",
         "project",
+        "export",
+        "export.grant",
         "selected",
         "openai",
         "server",
@@ -565,6 +569,7 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
     let keys = [
         "version",
         "project",
+        "export",
         "selected",
         "openai",
         "server",
@@ -705,7 +710,12 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
         return Err(error(field, "unknown_connection"));
     }
 
+    let export_grant = top
+        .get("export")
+        .map(|node| Section::new("export", node, &["grant"])?.alias("grant"))
+        .transpose()?;
     Ok(InstallationConfig {
+        export_grant,
         project,
         selected,
         openai,

@@ -1410,6 +1410,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
+name = "pip-consumer"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2975,6 +2983,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "jsonschema",
+ "pip-consumer",
  "rustix",
  "serde",
  "serde_json",
@@ -2984,6 +2993,7 @@ dependencies = [
  "zipthink-core",
  "zipthink-eval",
  "zipthink-fixtures",
+ "zipthink-pip",
  "zipthink-providers",
  "zipthink-runtime",
  "zipthink-server",
@@ -3083,6 +3093,20 @@ dependencies = [
  "tokio",
  "zipthink-core",
  "zipthink-test-support",
+]
+
+[[package]]
+name = "zipthink-pip"
+version = "0.1.0"
+dependencies = [
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "zipthink-core",
+ "zipthink-fixtures",
+ "zipthink-sdk",
 ]
 
 [[package]]

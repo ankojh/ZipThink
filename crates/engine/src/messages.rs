@@ -475,10 +475,10 @@ impl Messages {
         let mut event = Event::new(run, at, stage, kind);
         set(&mut event);
         let emitted = self.emits.then(|| event.clone());
-        self.parts.store.append(event).await.map_err(|_| failed())?;
+        let seq = self.parts.store.append(event).await.map_err(|_| failed())?;
         if let (Some(sink), Some(event)) = (&self.parts.sink, emitted) {
             // A sink that refuses changes nothing about the run.
-            let _ = sink.emit(event);
+            let _ = sink.recorded(seq, event);
         }
         Ok(())
     }

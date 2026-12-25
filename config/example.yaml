@@ -2,6 +2,8 @@
 # Never put a key here: a connection names a server environment variable.
 version: 1
 project: mock-project
+# Optional local event export. Use a fresh grant name after revocation.
+# export: {grant: research-1}
 # The connection profile that must be usable.
 selected: mock
 # The listed connection that serves OpenAI Chat Completions

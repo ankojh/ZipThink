@@ -213,6 +213,11 @@ pub trait EventSink: Send + Sync {
     /// Must not block: queue the event, or fail with [`SinkError`].
     fn emit(&self, event: Event) -> Result<(), SinkError>;
 
+    /// Called after append with the store's per-run sequence.
+    fn recorded(&self, _seq: u64, event: Event) -> Result<(), SinkError> {
+        self.emit(event)
+    }
+
     /// The tool calls of one run: IDs, states and counts, never names,
     /// arguments or results. Must not block. Ignored unless overridden.
     fn actions(&self, _report: ActionReport) -> Result<(), SinkError> {
