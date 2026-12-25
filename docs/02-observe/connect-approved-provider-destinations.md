@@ -19,6 +19,7 @@ takes effect at once; there is no fallback to another connection.
   auth: {kind: api_key, env: ANTHROPIC_API_KEY}   # bearer sends Authorization: Bearer
   models: [the-exact-model-id]
   data_classes: [general, internal]   # optional; omitted means [general]
+  renderer_fields: [status, findings] # optional; record fields a renderer may get, omitted means all
   api_version: "2023-06-01"           # optional; used when the client sends none
 ```
 

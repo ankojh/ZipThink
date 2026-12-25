@@ -18,6 +18,8 @@ use serde::Serialize;
 use serde_json::Value;
 use zipthink_core::ContextRef;
 
+use sha2::{Digest, Sha256};
+
 use crate::{
     evidence::{EvidenceText, Grounds, cited, wanted},
     generate::{MissingContext, Outcome},
@@ -186,6 +188,16 @@ impl ValidatedDecision {
     /// stated, which [`ValidatedDecision::status`] may have lowered.
     pub(crate) fn obligations(&self) -> Option<&'static StatusRule> {
         self.profile.rule(self.record.status)
+    }
+
+    /// Says which decision this is, without its content: the record, what each
+    /// claim is supported by and the sources' revisions.
+    pub fn digest(&self) -> String {
+        let support = self.findings.iter().chain(&self.exceptions);
+        let support: Vec<bool> = support.map(|s| *s == Support::Supported).collect();
+        let whole = serde_json::to_vec(&(&self.record, support, &self.revisions));
+        let hash = Sha256::digest(whole.unwrap_or_default());
+        hash.iter().map(|b| format!("{b:02x}")).collect()
     }
 
     /// The revision of each cited source that the claims were checked against.
@@ -561,7 +573,7 @@ fn trimmed(word: &str) -> &str {
 
 /// The words of a claim that can only be a name of something: code, paths and
 /// the like.
-fn names(claim: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn names(claim: &str) -> impl Iterator<Item = &str> {
     claim.split_whitespace().map(trimmed).filter(|word| {
         let bytes = word.as_bytes();
         let starts = bytes.first().is_some_and(u8::is_ascii_alphabetic);

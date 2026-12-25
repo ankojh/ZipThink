@@ -142,6 +142,7 @@ pub struct Destination {
     env: Option<String>,
     models: BTreeSet<Alias>,
     data_classes: BTreeSet<Alias>,
+    renderer_fields: Option<BTreeSet<Alias>>,
     api_version: Option<String>,
 }
 
@@ -164,6 +165,7 @@ impl Destination {
             env: connection.env.clone(),
             models: connection.models.clone(),
             data_classes: connection.data_classes.clone(),
+            renderer_fields: connection.renderer_fields.clone(),
             api_version: connection.api_version.clone(),
         })
     }
@@ -178,6 +180,11 @@ impl Destination {
 
     pub(crate) fn api_version(&self) -> Option<&str> {
         self.api_version.as_deref()
+    }
+
+    /// The fields of a decision a renderer here may be sent; `None` for all.
+    pub fn renderer_fields(&self) -> Option<&BTreeSet<Alias>> {
+        self.renderer_fields.as_ref()
     }
 
     /// Checks everything that needs no secret and returns the request path.

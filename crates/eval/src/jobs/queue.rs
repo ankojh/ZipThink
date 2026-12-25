@@ -23,17 +23,18 @@ use crate::{
     schedule::{ORDER_VERSION, Slot},
     variants::{
         BREVITY_VERSION, CacheSeen, Controls, Effort, Group, HelperSpec, Trial, TrialSpec,
-        input::InputStages,
+        expand::Rendering, input::InputStages,
     },
 };
 
-const SCHEMA: [&str; 6] = [
+const SCHEMA: [&str; 7] = [
     include_str!("../../../../migrations/0006_jobs.sql"),
     include_str!("../../../../migrations/0007_job_trials.sql"),
     include_str!("../../../../migrations/0008_scores.sql"),
     include_str!("../../../../migrations/0010_job_helpers.sql"),
     include_str!("../../../../migrations/0011_job_input_stages.sql"),
     include_str!("../../../../migrations/0012_job_trial_contract.sql"),
+    include_str!("../../../../migrations/0013_job_renderings.sql"),
 ];
 
 type Write<'c, T> = BoxFuture<'c, Result<T, StoreError>>;
@@ -230,6 +231,16 @@ impl JobQueue {
         bytes: Option<usize>,
     ) -> Result<(), StoreError> {
         self.write(move |c| Box::pin(record_helped(c, claim, differences, snapshot, input, bytes)))
+            .await
+    }
+
+    /// Stores how a claimed cell's final text was made.
+    pub(super) async fn record_rendering(
+        &self,
+        claim: Claim,
+        rendering: Rendering,
+    ) -> Result<(), StoreError> {
+        self.write(move |c| Box::pin(record_rendering(c, claim, rendering)))
             .await
     }
 
@@ -490,8 +501,8 @@ async fn insert(c: &mut SqliteConnection, job: NewJob, at: i64) -> Result<Insert
     let controls = &job.controls;
     sqlx::query(
         "INSERT INTO job_controls (job_id, model, cheap_model, effort, max_output_tokens, \
-         brevity_version, order_version, helper_model, brief_version) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+         brevity_version, order_version, helper_model, brief_version, renderer_model) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     )
     .bind(job.id.as_str())
     .bind(&controls.model)
@@ -502,6 +513,7 @@ async fn insert(c: &mut SqliteConnection, job: NewJob, at: i64) -> Result<Insert
     .bind(ORDER_VERSION)
     .bind(controls.helper.as_ref().and_then(|h| h.model.as_deref()))
     .bind(controls.helper.as_ref().map(|h| h.encoder.as_str()))
+    .bind(&controls.renderer)
     .execute(&mut *c)
     .await
     .map_err(store_error)?;
@@ -531,7 +543,7 @@ async fn controls(
 ) -> Result<Controls, StoreError> {
     let row = sqlx::query(
         "SELECT k.model, k.cheap_model, k.effort, k.max_output_tokens, k.helper_model, \
-         k.brief_version FROM job_controls k \
+         k.brief_version, k.renderer_model FROM job_controls k \
          JOIN jobs j ON j.id = k.job_id WHERE j.id = ?1 AND j.project_id = ?2",
     )
     .bind(job.as_str())
@@ -549,6 +561,7 @@ async fn controls(
         max_output_tokens: u64::try_from(get::<i64>(&row, "max_output_tokens")?)
             .map_err(|_| StoreError::Unavailable)?,
         helper: helper(&row, "brief_version")?,
+        renderer: get(&row, "renderer_model")?,
     })
 }
 
@@ -650,6 +663,26 @@ async fn record_helped(
     Ok(())
 }
 
+async fn record_rendering(
+    c: &mut SqliteConnection,
+    claim: Claim,
+    rendering: Rendering,
+) -> Result<(), StoreError> {
+    let rendering = serde_json::to_string(&rendering).map_err(|_| StoreError::Unavailable)?;
+    sqlx::query(
+        "UPDATE job_trials SET rendering = ?4 WHERE job_id = ?1 AND ordinal = ?2 AND EXISTS \
+         (SELECT 1 FROM job_cells WHERE job_id = ?1 AND ordinal = ?2 AND generation = ?3)",
+    )
+    .bind(claim.job.as_str())
+    .bind(claim.ordinal)
+    .bind(claim.generation)
+    .bind(rendering)
+    .execute(c)
+    .await
+    .map_err(store_error)?;
+    Ok(())
+}
+
 async fn observe(c: &mut SqliteConnection, claim: Claim, seen: Seen) -> Result<(), StoreError> {
     sqlx::query(
         "UPDATE job_trials SET observed_model = ?4, observed_cache = ?5, stop = ?6 \
@@ -684,7 +717,7 @@ async fn trials(
         "SELECT t.ordinal, t.variant_group, t.spec_digest, t.case_digest, t.model, t.tools, \
          t.differences, t.observed_model, t.observed_cache, t.stop, c.cache_stratum, \
          t.helper_model, t.helper_encoder, t.helper_snapshot, \
-         t.input_stages, t.request_bytes, t.answer_contract \
+         t.input_stages, t.request_bytes, t.answer_contract, t.rendering \
          FROM job_trials t JOIN job_cells c ON c.job_id = t.job_id AND c.ordinal = t.ordinal \
          WHERE t.job_id = ?1 ORDER BY t.ordinal",
     )
@@ -735,6 +768,10 @@ async fn trials(
                 .transpose()
                 .map_err(|_| StoreError::Unavailable)?,
             contract: get::<Option<String>>(&row, "answer_contract")?
+                .map(|text| serde_json::from_str(&text))
+                .transpose()
+                .map_err(|_| StoreError::Unavailable)?,
+            rendering: get::<Option<String>>(&row, "rendering")?
                 .map(|text| serde_json::from_str(&text))
                 .transpose()
                 .map_err(|_| StoreError::Unavailable)?,

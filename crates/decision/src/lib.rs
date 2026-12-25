@@ -5,13 +5,15 @@
 //! checks its shape and bounds; [`Profile::check`] checks it against its task,
 //! the run's sources, trusted receipts and stored artifacts. [`validate`] adds
 //! what the cited text shows about each claim, and alone makes a
-//! [`ValidatedDecision`], which [`render`] turns into text. [`prepare`] asks the selected model
+//! [`ValidatedDecision`], which [`render`] turns into text and [`ExpansionRequest`]
+//! asks a smaller model to explain. [`prepare`] asks the selected model
 //! for a record and [`generate`] reads how that call ended. This crate does no
 //! I/O, makes no model call and keeps everything in the memory of one request.
 
 pub mod artifacts;
 pub mod client;
 pub mod evidence;
+pub mod expand;
 pub mod generate;
 pub mod profiles;
 pub mod templates;
@@ -22,6 +24,10 @@ pub use artifacts::{ArtifactError, ArtifactLink, ArtifactScope, Artifacts};
 pub use client::{Asked, Audience, ClientContract, NativeReason, Negotiation, negotiate};
 pub use evidence::{
     ActionKind, EvidenceText, Grounds, Receipts, ResolvedSource, SourceAliases, SourceTexts,
+};
+pub use expand::{
+    Allowlist, Blocked, EXPANSION_MAX_TOKENS, EXPANSION_PROMPT_VERSION, ExpansionRequest,
+    ProvisionalExpansion, Rejected,
 };
 pub use generate::{
     Binding, Candidate, Generated, Malformed, MissingContext, Outcome, PROMPT_VERSION, Place,

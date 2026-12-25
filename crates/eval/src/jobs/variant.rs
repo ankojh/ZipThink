@@ -16,7 +16,7 @@ use zipthink_core::{
     config::DEFAULT_DATA_CLASS,
     policy::{Alias, Usd},
 };
-use zipthink_decision::Binding;
+use zipthink_decision::{Binding, ValidatedDecision};
 use zipthink_fixtures::Scenario;
 use zipthink_providers::{
     anthropic::messages::{Request, Response, Stop, unbilled_error},
@@ -69,6 +69,13 @@ pub struct Armed {
     pub contract: Option<Binding>,
 }
 
+/// A final text made from a validated decision.
+pub struct Rendered {
+    pub decision: ValidatedDecision,
+    /// The template text, which is what is scored.
+    pub text: String,
+}
+
 /// One arm of a comparison. Each cell is one call of one of the two `run`
 /// methods; neither may repeat a call that may have been sent.
 pub trait Variant: Send + Sync {
@@ -118,6 +125,18 @@ pub trait Variant: Send + Sync {
     /// asked for. An error fails the cell, which keeps its cost and usage.
     fn verdict(&self, _case: &Case, _reply: &[u8]) -> Result<Option<&'static str>, &'static str> {
         Ok(None)
+    }
+
+    /// The final text of a reply that passed [`Variant::verdict`], for an arm
+    /// that makes its own from the decision. Without one the reply is scored.
+    fn rendered(&self, _case: &Case, _reply: &[u8]) -> Option<Rendered> {
+        None
+    }
+
+    /// Whether the job also asks the policy's renderer model to explain that
+    /// decision, once, after the main call.
+    fn renders(&self) -> bool {
+        false
     }
 
     /// For an arm that calls a helper first, the version of its instruction,
@@ -210,8 +229,9 @@ pub(crate) fn variant_error(code: ErrorCode) -> RunError {
 pub struct Variants(BTreeMap<String, Arc<dyn Variant>>);
 
 impl Variants {
-    /// The built-in arms: `direct`, `brevity`, `compact`, `cheap`, `cleanup`,
-    /// `extract`, `assisted`, `keywords`, `input_local` and `input_assisted`.
+    /// The built-in arms: `direct`, `brevity`, `compact`, `template`,
+    /// `expand`, `cheap`, `cleanup`, `extract`, `assisted`, `keywords`,
+    /// `input_local` and `input_assisted`.
     pub fn builtin() -> Self {
         let mut variants = Self::default();
         crate::variants::register(&mut variants);
@@ -240,15 +260,28 @@ fn model_of(body: &[u8]) -> Option<String> {
 }
 
 /// A whole response whose attempt is settled.
-struct Reply {
+pub(super) struct Reply {
     status: u16,
-    answer: Response,
+    pub(super) answer: Response,
     cache: Option<CacheSeen>,
-    body: Vec<u8>,
+    pub(super) body: Vec<u8>,
+}
+
+/// Why a helper call gave no response.
+pub(super) enum NoReply {
+    /// Nothing left the process.
+    NotSent,
+    TimedOut,
+    Failed,
 }
 
 impl Reply {
-    fn ok(&self) -> bool {
+    /// The model the response named.
+    pub(super) fn model(&self) -> Option<String> {
+        model_of(&self.body)
+    }
+
+    pub(super) fn ok(&self) -> bool {
         (200..=299).contains(&self.status) && self.answer.is_message
     }
 }
@@ -331,43 +364,58 @@ impl PaidCell<'_> {
         Err(variant_error(ErrorCode::UpstreamRejected))
     }
 
-    /// The one helper call of a cell: its text and the model it named. It gets
-    /// half of the time that is left, so that the main call keeps the rest.
+    /// The one helper call of a cell: its text and the model it named.
     pub(super) async fn ask(
         &mut self,
         native: &NativeEnvelope,
     ) -> Result<(String, Option<String>), &'static str> {
+        let reply = self.helper_reply(Kind::Compressor, native).await;
+        let reply = reply.map_err(|none| match none {
+            NoReply::NotSent => "helper_not_sent",
+            NoReply::TimedOut => "helper_timeout",
+            NoReply::Failed => "helper_failed",
+        })?;
+        if !reply.ok() || reply.answer.stop != Stop::Finished {
+            return Err("helper_failed");
+        }
+        let text = text_of(&reply.body).ok_or("reply_malformed")?;
+        Ok((text, reply.model()))
+    }
+
+    /// Sends one compressor or renderer call and reads its response. It gets
+    /// half of the time that is left, so that the rest of the cell keeps the
+    /// other half.
+    pub(super) async fn helper_reply(
+        &mut self,
+        kind: Kind,
+        native: &NativeEnvelope,
+    ) -> Result<Reply, NoReply> {
         let limit = self.budget.remaining() / 2;
-        let now = self.clock.now().map_err(|_| "helper_not_sent")?;
+        let now = self.clock.now().map_err(|_| NoReply::NotSent)?;
         let clock = self.clock;
         let counted = self.helpers;
         let reply = tokio::select! {
             biased;
-            reply = self.exchange(Kind::Compressor, native) => Some(reply),
+            reply = self.exchange(kind, native) => Some(reply),
             _ = clock.sleep_until(now.monotonic + limit) => None,
         };
         let Some(reply) = reply else {
             // Dropped mid-call: the attempt stays, with its cost unknown.
             let sent = !self.budget.unresolved().is_empty();
             self.helpers = counted + i64::from(sent);
-            return Err("helper_timeout");
+            return Err(NoReply::TimedOut);
         };
-        let reply = reply.map_err(|error| {
+        reply.map_err(|error| {
             if error.safe().delivery == DeliveryState::NotSent {
-                return "helper_not_sent";
+                return NoReply::NotSent;
             }
             // It may have been sent even if no response came back.
             self.helpers = counted + 1;
             match error.safe().code {
-                ErrorCode::Deadline => "helper_timeout",
-                _ => "helper_failed",
+                ErrorCode::Deadline => NoReply::TimedOut,
+                _ => NoReply::Failed,
             }
-        })?;
-        if !reply.ok() || reply.answer.stop != Stop::Finished {
-            return Err("helper_failed");
-        }
-        let text = text_of(&reply.body).ok_or("reply_malformed")?;
-        Ok((text, model_of(&reply.body)))
+        })
     }
 
     async fn exchange(&mut self, kind: Kind, native: &NativeEnvelope) -> Result<Reply, RunError> {

@@ -110,6 +110,20 @@ const WHY: Record<string, string> = {
   answer_unreadable: "the answer could not be read",
   answer_rejected: "the record states something its sources do not support",
   claims_unverified: "the record has claims that nothing could verify",
+  expansion_provisional:
+    "the explanation is not verified, so the template text was scored",
+  renderer_not_configured:
+    "no renderer model is configured, so the template text was used",
+  renderer_unpriced:
+    "there is no current price for the renderer, so the template text was used",
+  renderer_fields_denied:
+    "a required field may not be sent to the renderer, so the template text was used",
+  renderer_not_sent:
+    "the renderer request never left, so the template text was used",
+  renderer_failed: "the renderer call failed, so the template text was used",
+  renderer_timeout: "the renderer took too long, so the template text was used",
+  renderer_rejected:
+    "the renderer's reply was rejected, so the template text was used",
 };
 
 export const why = (code: string | null) =>

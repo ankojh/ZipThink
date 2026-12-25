@@ -11,7 +11,7 @@ use zipthink_core::{
 use zipthink_decision::{
     ArtifactScope, Artifacts, Asked, ClientContract, FailureClass, Generated, Grounds,
     NativeReason, Place, Prepared, Reason, Receipts, RequestContext, SourceLabel, SourceTexts,
-    Task, generate, prepare, profile, validate,
+    Task, ValidatedDecision, ValidationFailure, generate, prepare, profile, validate,
 };
 use zipthink_fixtures::Scenario;
 
@@ -143,9 +143,13 @@ pub fn read(case: &Case, reply: &[u8]) -> Option<Generated> {
     ))
 }
 
-/// The cell's verdict on a reply: the reason noted on a completed cell, or the
-/// one it failed with.
-fn judge(case: &Case, reply: &[u8]) -> Option<Result<Option<&'static str>, &'static str>> {
+/// The decision a reply holds, if it passes every check.
+pub(super) fn decision(case: &Case, reply: &[u8]) -> Option<ValidatedDecision> {
+    checked(case, reply)?.ok()
+}
+
+/// A reply taken through the validator.
+fn checked(case: &Case, reply: &[u8]) -> Option<Result<ValidatedDecision, ValidationFailure>> {
     let outcome = read(case, reply)?.outcome;
     // A job has no actions or artifacts of its own.
     let scope = ArtifactScope {
@@ -162,7 +166,13 @@ fn judge(case: &Case, reply: &[u8]) -> Option<Result<Option<&'static str>, &'sta
         artifacts: &artifacts,
         scope: &scope,
     };
-    Some(match validate(outcome, &grounds, &texts) {
+    Some(validate(outcome, &grounds, &texts))
+}
+
+/// The cell's verdict on a reply: the reason noted on a completed cell, or the
+/// one it failed with.
+fn judge(case: &Case, reply: &[u8]) -> Option<Result<Option<&'static str>, &'static str>> {
+    Some(match checked(case, reply)? {
         Ok(decision) if decision.fully_supported() => Ok(None),
         Ok(_) => Ok(Some(UNVERIFIED)),
         Err(failure) => match (failure.class, failure.error.reason) {

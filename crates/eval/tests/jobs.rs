@@ -12,17 +12,18 @@ use zipthink_core::{
     PrincipalId, ProjectId, Protocol, RunError, RunId, Scope, TraceId, policy::Alias, policy::Usd,
     run::Operation,
 };
+use zipthink_decision::Rejected;
 use zipthink_eval::{
     Case, Suite, freeze,
     jobs::{
-        CellState, JobError, JobMode, JobQueue, JobRequest, Jobs, JobsParts, PaidCell, PaidDeps,
-        SuiteSource, TrialKey, Variant, Variants,
+        CellState, JobError, JobMode, JobQueue, JobRequest, JobStatus, Jobs, JobsParts, PaidCell,
+        PaidDeps, SuiteSource, TrialKey, Variant, Variants,
     },
     schedule::schedule,
     score::Answer,
     variants::{
-        BREVITY_INSTRUCTION, CacheSeen, Controls, Group, Models, Verdict, differences,
-        original_request, pairings,
+        BREVITY_INSTRUCTION, CacheSeen, Controls, Group, Models, Trial, Verdict, differences,
+        expand::RenderState, original_request, pairings,
     },
 };
 use zipthink_fixtures::{MockServer, Scenario, Script};
@@ -370,6 +371,7 @@ async fn test_d04_1() {
         effort: None,
         max_output_tokens: 4096,
         helper: None,
+        renderer: None,
     };
     let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/suites/core");
     let core = Suite::load(&core).unwrap();
@@ -498,6 +500,7 @@ async fn test_e03_3() {
         effort: None,
         max_output_tokens: 4096,
         helper: None,
+        renderer: None,
     };
     // A marker would be longer than what it replaces.
     let short = br#"{"model":"mock-small","max_tokens":16,"messages":[{"role":"user","content":[
@@ -763,6 +766,7 @@ async fn test_e05_3() {
         effort: None,
         max_output_tokens: 4096,
         helper: None,
+        renderer: None,
     };
     let original = original_request(&probe.suite.cases()[0].provider_input(), &controls);
     let original = index(&original, &["mock"]);
@@ -866,6 +870,7 @@ async fn test_e08_1() {
         effort: None,
         max_output_tokens: 4096,
         helper: None,
+        renderer: None,
     };
     let original = original_request(&probe.suite.cases()[0].provider_input(), &controls);
     let context = index(&original, &["mock"]);
@@ -1058,4 +1063,169 @@ async fn test_f02_3() {
         (cells[0].state, &cells[0].reason),
         (CellState::Completed, &None)
     );
+}
+
+/// A completion of an action that never ran, citing a field that exists.
+const FABRICATED: &str = include_str!("../../../fixtures/render/expand/fabricated_completion.json");
+
+/// The main model's record of the first core case.
+fn record() -> String {
+    let record = json!({"version": "1", "task": "short_answer", "status": "uncertain",
+        "findings": [{"claim": "FINDING-MARKER editing may be limited to config/test.ts.",
+            "evidence": ["ask:1"]}],
+        "exceptions": [], "recommendations": [], "actions_taken": [],
+        "unknowns": ["Whether the deploy notes change this."], "needs_context": [],
+        "artifacts": []});
+    said("mock-small", &record.to_string())
+}
+
+/// Runs one paid job of one arm over the harness's cases.
+async fn one_arm(h: &Harness, arm: &str) -> (JobStatus, Vec<Trial>) {
+    let jobs = h.jobs_of(Variants::builtin());
+    let request = h.request(&[arm], 1, Some("1"));
+    let job = jobs.create(&scope(), &key(arm), request).await.unwrap();
+    within(jobs.run_job(job.job_id.clone())).await.unwrap();
+    let status = jobs.status(&project(), job.job_id.clone()).await.unwrap();
+    let trials = jobs.trials(&project(), job.job_id).await.unwrap();
+    (status, trials)
+}
+
+fn reconfigure(h: &mut Harness, from: &str, to: &str) {
+    assert!(h.yaml.contains(from), "{from}");
+    let yaml = h.yaml.replacen(from, to, 1);
+    h.config = InstallationConfig::from_yaml(yaml.as_bytes()).unwrap();
+}
+
+#[tokio::test]
+async fn test_f05_1() {
+    let (main, explained) = (record(), said("mock-small", FABRICATED));
+    let h = harness(1, &[&main, &explained]).await;
+    h.script.record_requests();
+    let (_, trials) = one_arm(&h, "expand").await;
+
+    let requests = h.script.requests();
+    let sent: Vec<_> = requests
+        .iter()
+        .map(|r| String::from_utf8_lossy(&r.body).into_owned())
+        .collect();
+    assert_eq!(sent.len(), 2);
+    // The history went to the main model and only the finding went on.
+    assert!(sent[0].contains("Check the deploy notes"));
+    assert!(sent[1].contains("FINDING-MARKER"), "{}", sent[1]);
+    let history = ["Check the deploy notes", "deploy-notes.txt", "src_"];
+    for raw in history {
+        assert!(!sent[1].contains(raw), "{raw}: {}", sent[1]);
+    }
+    let rendering = trials[0].rendering.as_ref().unwrap();
+    assert_eq!(rendering.state, RenderState::Succeeded);
+
+    // The record's status requires its unknowns, which may not be sent.
+    let mut denied = harness(1, &[&main]).await;
+    reconfigure(
+        &mut denied,
+        "models: [mock-small, mock-small-2026-01-01]\n",
+        "models: [mock-small, mock-small-2026-01-01]\n    renderer_fields: [status, findings]\n",
+    );
+    let (status, trials) = one_arm(&denied, "expand").await;
+    let cell = &status.job.cells[0];
+    assert_eq!(cell.reason.as_deref(), Some("renderer_fields_denied"));
+    assert_eq!((denied.script.sends(), cell.attempts.len()), (1, 1));
+    let rendering = trials[0].rendering.as_ref().unwrap();
+    assert_eq!(rendering.state, RenderState::Blocked);
+}
+
+#[tokio::test]
+async fn test_f05_2() {
+    let main = record();
+
+    // The alias was removed after the job was made.
+    let mut gone = harness(1, &[&main]).await;
+    let request = gone.request(&["expand"], 1, Some("1"));
+    let jobs = gone.jobs_of(Variants::builtin());
+    let job = jobs.create(&scope(), &key("a"), request.clone()).await;
+    reconfigure(&mut gone, "renderer: mock-small", "renderer: none");
+    let jobs = gone.jobs_of(Variants::builtin());
+    let refused = jobs.create(&scope(), &key("b"), request).await;
+    assert!(matches!(
+        refused,
+        Err(JobError::Invalid {
+            reason: "renderer_not_configured",
+            ..
+        })
+    ));
+    let job = job.unwrap().job_id;
+    within(jobs.run_job(job.clone())).await.unwrap();
+    let status = jobs.status(&project(), job).await.unwrap();
+    let why = status.job.cells[0].reason.as_deref();
+    assert_eq!(why, Some("renderer_not_configured"));
+    assert_eq!(gone.script.sends(), 1);
+
+    // A claim of a field that is not there.
+    let foreign = json!({"sentences": [{"text": "FRAGMENT", "field_ids": ["findings[7]"]}]});
+    let foreign = said("mock-small", &foreign.to_string());
+    let h = harness(1, &[&main, &foreign]).await;
+    let (status, trials) = one_arm(&h, "expand").await;
+    let cell = &status.job.cells[0];
+    assert_eq!(cell.reason.as_deref(), Some("renderer_rejected"));
+    assert_eq!((h.script.sends(), cell.attempts.len()), (2, 2));
+    let rendering = trials[0].rendering.as_ref().unwrap();
+    assert_eq!(rendering.rejection, Some(Rejected::UnknownField));
+    assert_eq!(rendering.expansion, None);
+    assert!(!format!("{status:?}{trials:?}").contains("FRAGMENT"));
+
+    // The renderer stalls: its exposure stays held, and nothing is sent again.
+    let slow = harness(1, &[&main, STALL]).await;
+    let jobs = slow.jobs_of(Variants::builtin());
+    let request = slow.request(&["expand"], 1, Some("1"));
+    let job = jobs.create(&scope(), &key("a"), request).await.unwrap();
+    let worker = tokio::spawn({
+        let (jobs, job) = (jobs.clone(), job.job_id.clone());
+        async move { jobs.run_job(job).await }
+    });
+    within(async {
+        while slow.script.sends() < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    slow.clock.advance_to(16_000);
+    within(worker).await.unwrap().unwrap();
+    let status = jobs.status(&project(), job.job_id.clone()).await.unwrap();
+    let cell = &status.job.cells[0];
+    assert_eq!(cell.state, CellState::Unresolved);
+    assert_eq!((slow.script.sends(), cell.attempts.len()), (2, 2));
+    assert!(status.cost.unresolved.nanos() > 0 && status.cost.settled.nanos() > 0);
+    let trials = jobs.trials(&project(), job.job_id).await.unwrap();
+    let rendering = trials[0].rendering.as_ref().unwrap();
+    assert_eq!(rendering.state, RenderState::TimedOut);
+}
+
+#[tokio::test]
+async fn test_f05_3() {
+    let (main, explained) = (record(), said("mock-small", FABRICATED));
+    let h = harness(1, &[&main, &main, &explained]).await;
+    let (plain, template) = one_arm(&h, "template").await;
+    assert_eq!(
+        (h.script.sends(), plain.job.cells[0].attempts.len()),
+        (1, 1)
+    );
+    let (status, expand) = one_arm(&h, "expand").await;
+    assert_eq!(h.script.sends(), 3);
+
+    let template = template[0].rendering.as_ref().unwrap();
+    let expand = expand[0].rendering.as_ref().unwrap();
+    assert_eq!(template.decision, expand.decision);
+    assert_eq!(template.state, RenderState::Template);
+    assert_eq!(expand.prompt_version.as_deref(), Some("expand.1"));
+    // Well formed and citing a real field, so it parses; nothing verified it.
+    assert_eq!(expand.state, RenderState::Succeeded);
+    assert!(expand.expansion.is_some());
+    let cell = &status.job.cells[0];
+    assert_eq!(cell.reason.as_deref(), Some("expansion_provisional"));
+    assert!(!format!("{status:?}{expand:?}").contains("214 pass"));
+
+    // Both calls are in the report, at $2 in and $5 out per million.
+    let jobs = h.jobs_of(Variants::builtin());
+    let report = jobs.report(&project(), status.job.job_id).await.unwrap();
+    assert_eq!(report.trials[0].spend.unwrap().known.nanos(), 2 * 250_000);
 }

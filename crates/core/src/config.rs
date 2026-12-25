@@ -161,6 +161,19 @@ impl Endpoint {
     }
 }
 
+/// The names [`Connection::renderer_fields`] takes: a decision record's fields
+/// and its status.
+pub const RENDERER_FIELDS: [&str; 8] = [
+    "status",
+    "findings",
+    "exceptions",
+    "recommendations",
+    "actions_taken",
+    "unknowns",
+    "needs_context",
+    "artifacts",
+];
+
 /// One named destination. `alias` is the profile name that policies use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -178,6 +191,10 @@ pub struct Connection {
     /// The data classes this connection may receive. An omitted key means
     /// [`DEFAULT_DATA_CLASS`] only; an empty list means none.
     pub data_classes: BTreeSet<Alias>,
+    /// The fields of a decision that a renderer at this connection may be sent,
+    /// from [`RENDERER_FIELDS`]. `None`, an omitted key, means all of them; an
+    /// empty list means none.
+    pub renderer_fields: Option<BTreeSet<Alias>>,
     /// The `anthropic-version` to send when the caller gives none.
     pub api_version: Option<String>,
     /// `metered` when the key is omitted.
@@ -361,6 +378,7 @@ fn known_path(path: &[Step]) -> String {
         "connections.auth.env",
         "connections.models",
         "connections.data_classes",
+        "connections.renderer_fields",
         "connections.api_version",
         "connections.accounting",
         "evaluation",
@@ -661,6 +679,7 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         "auth",
         "models",
         "data_classes",
+        "renderer_fields",
         "api_version",
         "accounting",
     ];
@@ -718,6 +737,11 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
     let models = aliases(&section, "models")?.unwrap_or_default();
     let data_classes = aliases(&section, "data_classes")?
         .unwrap_or_else(|| Alias::new(DEFAULT_DATA_CLASS).into_iter().collect());
+    let renderer_fields = aliases(&section, "renderer_fields")?;
+    let known = |name: &Alias| RENDERER_FIELDS.contains(&name.as_str());
+    if renderer_fields.iter().flatten().any(|name| !known(name)) {
+        return Err(error(section.field("renderer_fields"), "unknown_field"));
+    }
     let api_version = match section.get("api_version") {
         Some(_) => {
             let version = section.text("api_version")?;
@@ -742,6 +766,7 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         env,
         models,
         data_classes,
+        renderer_fields,
         api_version,
         accounting,
     })

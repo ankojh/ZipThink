@@ -33,6 +33,7 @@ const REASONS: Record<string, string> = {
   cheap_model_is_main_model: "The cheap model is the main model.",
   model_not_configured: "A chosen variant has no model.",
   helper_not_configured: "No helper model is configured.",
+  renderer_not_configured: "No renderer model is configured.",
   policy_observes: "The policy mode is observe. Set it to compare to use a helper.",
   no_extra_calls: "The policy allows no extra calls, so no helper can run.",
   used_with_different_input: "This submission key was used before. Change the form and retry.",

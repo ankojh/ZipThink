@@ -8,6 +8,7 @@
 pub mod brief;
 pub mod cleanup;
 pub mod compact;
+pub mod expand;
 pub mod extract;
 pub mod input;
 
@@ -113,6 +114,8 @@ pub struct Controls {
     pub max_output_tokens: u64,
     /// Set for a job with an arm that calls a helper.
     pub helper: Option<HelperSpec>,
+    /// The renderer model of a paid job with an arm that asks one.
+    pub renderer: Option<String>,
 }
 
 /// Which helper an arm's brief comes from.
@@ -326,6 +329,9 @@ pub struct Trial {
     /// What a compact arm asked for. `None` for every other arm, and if the
     /// request stayed native: the cell's reason says why.
     pub contract: Option<Binding>,
+    /// How a `template` or `expand` arm made its final text. `None` for every
+    /// other arm, and if no decision validated.
+    pub rendering: Option<expand::Rendering>,
 }
 
 /// Whether a cell may be compared with its baseline.
@@ -520,6 +526,8 @@ pub(crate) fn register(variants: &mut Variants) {
     variants.register(Arc::new(Direct));
     variants.register(Arc::new(Brevity));
     variants.register(Arc::new(compact::Compact));
+    variants.register(Arc::new(expand::Render { expand: false }));
+    variants.register(Arc::new(expand::Render { expand: true }));
     variants.register(Arc::new(Cheap));
     variants.register(Arc::new(cleanup::Cleanup));
     variants.register(Arc::new(extract::Extract));

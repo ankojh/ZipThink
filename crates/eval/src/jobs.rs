@@ -21,16 +21,18 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tokio::{sync::watch, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
-use zipthink_accounting::{Ledger, Limits, RateSheet};
+use zipthink_accounting::{Ledger, Limits, Measurement, RateSheet};
 use zipthink_core::{
     Admission, AttemptId, Clock, EndpointId, ErrorCode, Event, EventSink, Fingerprint,
-    IdempotencyKey, JobId, Limit, LimitScope, NativeEnvelope, Operation, PolicyV1, ProjectId,
-    Protocol, RunError, RunHeader, RunRequest, RunStore, Scope, SinkError, StoreError, TraceId,
+    IdempotencyKey, JobId, Limit, LimitScope, Measure, NativeEnvelope, Operation, PolicyV1,
+    ProjectId, Protocol, RunError, RunHeader, RunRequest, RunStore, Scope, SinkError, StoreError,
+    TraceId,
     config::DEFAULT_DATA_CLASS,
     policy::{Alias, Mode, Storage, Usd},
 };
+use zipthink_decision::{Allowlist, EXPANSION_MAX_TOKENS, ExpansionRequest, ValidatedDecision};
 use zipthink_providers::{Ask, Transport};
-use zipthink_runtime::{Coordinator, RunSpec};
+use zipthink_runtime::{Coordinator, Kind, RunSpec};
 
 pub use queue::{Claim, JobQueue};
 pub use review::{
@@ -38,11 +40,13 @@ pub use review::{
     RubricCheck, TrialScore,
 };
 pub(crate) use variant::variant_error;
-pub use variant::{Accept, Accepted, Armed, HelperPlan, HelperRoute, PaidCell, Variant, Variants};
+pub use variant::{
+    Accept, Accepted, Armed, HelperPlan, HelperRoute, PaidCell, Rendered, Variant, Variants,
+};
 
 use queue::{CellEnd, Inserted, NewJob};
 use review::{Judging, SeenAnswers};
-use variant::Seen;
+use variant::{NoReply, Seen};
 
 use crate::{
     cases::{Case, Suite},
@@ -51,7 +55,10 @@ use crate::{
     score::{Answer, JudgeSettings},
     variants::{
         Controls, Effort, Group, HelperSpec, MAX_OUTPUT_TOKENS, Models, NO_MODEL, Trial, TrialSpec,
-        differences, input::InputStages, original_request, tool_names,
+        differences,
+        expand::{self, RenderState, Rendering},
+        input::InputStages,
+        original_request, tool_names,
     },
 };
 
@@ -375,15 +382,24 @@ impl Jobs {
         (variant.group(), model, priced)
     }
 
-    /// Why a paid submission with this arm would be refused for its helper.
-    /// Always `None` for an arm that calls none, and without paid jobs.
+    /// Why a paid submission with this arm would be refused for its helper or
+    /// renderer. Always `None` for an arm that calls neither, and without paid
+    /// jobs.
     pub fn unavailable(&self, variant: &dyn Variant) -> Option<&'static str> {
-        variant.encoder()?;
+        let renders = variant.renders();
+        if !renders {
+            variant.encoder()?;
+        }
         let paid = self.parts.paid.as_ref()?;
         let at = self.parts.clock.now().ok()?;
-        match helper_model(paid) {
+        let (model, unpriced) = if renders {
+            (renderer_model(paid), "renderer_unpriced")
+        } else {
+            (helper_model(paid), "helper_unpriced")
+        };
+        match model {
             Err(reason) => Some(reason),
-            Ok(model) if !covered(paid, model, at.unix_ms) => Some("helper_unpriced"),
+            Ok(model) if !covered(paid, model, at.unix_ms) => Some(unpriced),
             Ok(_) => None,
         }
     }
@@ -505,6 +521,11 @@ impl Jobs {
                         .map(str::to_owned),
                     encoder: encoder.to_owned(),
                 }),
+            renderer: (request.mode == JobMode::Paid && variants.iter().any(|v| v.renders()))
+                .then_some(self.parts.paid.as_ref())
+                .flatten()
+                .and_then(|paid| renderer_model(paid).ok())
+                .map(str::to_owned),
         };
         let cells = u32::try_from(suite.cases().len())
             .ok()
@@ -620,7 +641,7 @@ impl Jobs {
                 return invalid("price_revision", "model_not_priced");
             }
             match self.unavailable(variant.as_ref()) {
-                Some("helper_unpriced") => {
+                Some("helper_unpriced" | "renderer_unpriced") => {
                     return invalid("price_revision", "model_not_priced");
                 }
                 Some(reason) => return invalid("variants", reason),
@@ -1009,11 +1030,30 @@ impl Jobs {
         let run = variant.run_offline(trial, &mut replay).await;
         run.map_err(|error| reason(&error))?;
         let answer = replay.take_answer();
-        let note = match &answer {
+        let mut note = match &answer {
             Some(body) if checked => variant.verdict(case, body.bytes())?,
             _ => note,
         };
-        let answer = answer.and_then(|body| Answer::from_message(body.bytes()));
+        let rendered = match &answer {
+            Some(body) if checked => variant.rendered(case, body.bytes()),
+            _ => None,
+        };
+        let mut answer = answer.and_then(|body| Answer::from_message(body.bytes()));
+        if let Some(Rendered { decision, text }) = rendered {
+            let mut rendering = Rendering::of(&decision, variant.renders());
+            if variant.renders() {
+                // The stand-in for a renderer: no model, and nothing sent.
+                let request = ExpansionRequest::new(&decision, &Allowlist::all());
+                let expansion = request.ok().and_then(|r| expand::scripted(&r).ok());
+                if let Some(expansion) = expansion {
+                    rendering.state = RenderState::Scripted;
+                    rendering.expansion = Some(expansion.digest());
+                    note = Some(PROVISIONAL);
+                }
+            }
+            self.record_rendering(claim, rendering).await?;
+            answer = Some(Answer::text(text));
+        }
         let judging = match answer {
             // No offline runner makes a helper call.
             Some(answer) => {
@@ -1078,7 +1118,23 @@ impl Jobs {
         };
         // An answer that is not what was asked for is not scored.
         let answer = answer.filter(|_| verdict.is_ok());
-        let judging = match answer.as_deref().and_then(Answer::from_message) {
+        let rendered = match &answer {
+            Some(body) if checked => variant.rendered(case, body),
+            _ => None,
+        };
+        let mut answer = answer.as_deref().and_then(Answer::from_message);
+        let mut explained = None;
+        if let Some(Rendered { decision, text }) = rendered {
+            let mut rendering = Rendering::of(&decision, variant.renders());
+            // Never after a send whose own result or cost is unknown.
+            if variant.renders() && run.is_ok() && budget.unresolved().is_empty() {
+                let done = self.expand(claim, &mut cell, &decision, &mut rendering);
+                explained = Some(done.await.err().unwrap_or(PROVISIONAL));
+            }
+            self.record_rendering(claim, rendering).await?;
+            answer = Some(Answer::text(text));
+        }
+        let judging = match answer {
             Some(answer) => {
                 let run = Some(run_id);
                 self.record_score(claim, case, rubric, answer, cell.helpers, run)
@@ -1093,7 +1149,8 @@ impl Jobs {
         }
         run.map_err(|error| reason(&error))?;
         observed.map_err(|_| "store_unavailable")?;
-        let note = note.or(verdict?);
+        let verdict = verdict?;
+        let note = note.or(explained).or(verdict);
         Ok((CellEnd::Completed(note), judging))
     }
 
@@ -1169,6 +1226,94 @@ impl Jobs {
         self.apply(claim, variant, cell, &original, accepted).await
     }
 
+    /// The one renderer call of a cell, after its main answer: at most one,
+    /// to the paid connection, with only the fields it may be sent. The reply
+    /// is kept only as a digest; an error says why there is no expansion.
+    async fn expand(
+        &self,
+        claim: &Claim,
+        cell: &mut PaidCell<'_>,
+        decision: &ValidatedDecision,
+        rendering: &mut Rendering,
+    ) -> Result<(), &'static str> {
+        let paid = cell.deps;
+        let project = self.parts.project.clone();
+        let controls = self.parts.queue.controls(project, claim.job.clone()).await;
+        let controls = controls.map_err(|_| "store_unavailable")?;
+        // The installation may have withdrawn or replaced it since.
+        let model = renderer_model(paid)?;
+        if controls.renderer.as_deref() != Some(model) {
+            return Err("renderer_not_configured");
+        }
+        let allowed = match paid.transport.destination().renderer_fields() {
+            Some(fields) => Allowlist::only(fields.iter().map(Alias::as_str)),
+            None => Allowlist::all(),
+        };
+        let request = ExpansionRequest::new(decision, &allowed).map_err(|_| {
+            rendering.state = RenderState::Blocked;
+            "renderer_fields_denied"
+        })?;
+        let body = serde_json::json!({
+            "model": model,
+            "max_tokens": EXPANSION_MAX_TOKENS,
+            "stream": false,
+            "system": request.system(),
+            "messages": [{"role": "user", "content": request.user()}],
+        });
+        let native = native(body.to_string().into_bytes())?;
+        if cell.bound(&native).is_err() {
+            return Err("renderer_unpriced");
+        }
+
+        let reply = cell.helper_reply(Kind::Renderer, &native).await;
+        let reply = reply.map_err(|none| {
+            let (state, reason) = match none {
+                NoReply::NotSent => (RenderState::NotSent, "renderer_not_sent"),
+                NoReply::TimedOut => (RenderState::TimedOut, "renderer_timeout"),
+                NoReply::Failed => (RenderState::Failed, "renderer_failed"),
+            };
+            rendering.state = state;
+            reason
+        })?;
+        rendering.state = RenderState::Failed;
+        if let Some(usage) = reply.answer.usage.as_deref() {
+            let measured = Measurement::anthropic_messages(usage);
+            let count = |measure| match measure {
+                Measure::Measured(tokens) => Some(tokens),
+                _ => None,
+            };
+            rendering.input_tokens = count(measured.usage().input_tokens);
+            rendering.output_tokens = count(measured.usage().output_tokens);
+        }
+        let queue = &self.parts.queue;
+        let stored = queue.record_helped(claim.clone(), None, reply.model(), None, None);
+        stored.await.map_err(|_| "store_unavailable")?;
+        if !reply.ok() {
+            return Err("renderer_failed");
+        }
+        match request.parse(&reply.body) {
+            Ok(expansion) => {
+                rendering.state = RenderState::Succeeded;
+                rendering.expansion = Some(expansion.digest());
+                Ok(())
+            }
+            Err(rejected) => {
+                rendering.state = RenderState::Rejected;
+                rendering.rejection = Some(rejected);
+                Err("renderer_rejected")
+            }
+        }
+    }
+
+    async fn record_rendering(
+        &self,
+        claim: &Claim,
+        rendering: Rendering,
+    ) -> Result<(), &'static str> {
+        let stored = self.parts.queue.record_rendering(claim.clone(), rendering);
+        stored.await.map_err(|_| "store_unavailable")
+    }
+
     /// Makes a verified body the cell's request and records what it changed.
     async fn apply(
         &self,
@@ -1225,9 +1370,24 @@ impl Jobs {
     }
 }
 
+/// The note of a cell whose expansion was made and is not verified.
+const PROVISIONAL: &str = "expansion_provisional";
+
 /// The policy's helper model, if it may be asked at the paid connection.
 fn helper_model(paid: &PaidDeps) -> Result<&str, &'static str> {
-    let model = &paid.policy.compressor_model;
+    extra_model(paid, &paid.policy.compressor_model, "helper_not_configured")
+}
+
+/// The policy's renderer model, on the same terms.
+fn renderer_model(paid: &PaidDeps) -> Result<&str, &'static str> {
+    extra_model(paid, &paid.policy.renderer_model, "renderer_not_configured")
+}
+
+fn extra_model<'a>(
+    paid: &PaidDeps,
+    model: &'a Alias,
+    missing: &'static str,
+) -> Result<&'a str, &'static str> {
     let ask = Ask {
         protocol: Protocol::AnthropicMessages,
         model: Some(model.as_str()),
@@ -1241,7 +1401,7 @@ fn helper_model(paid: &PaidDeps) -> Result<&str, &'static str> {
             .permit(ask, &paid.policy)
             .is_err()
     {
-        return Err("helper_not_configured");
+        return Err(missing);
     }
     // The coordinator gives an observing policy no extra call at all.
     if paid.policy.mode == Mode::Observe {
