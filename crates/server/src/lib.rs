@@ -10,9 +10,11 @@ mod assets;
 mod auth;
 mod compare;
 mod connections;
+mod controls;
 mod error;
 mod listener;
 mod messages;
+mod preview;
 mod privacy;
 mod relay;
 mod reports;
@@ -27,11 +29,16 @@ pub use auth::{
 };
 pub use compare::compare_routes;
 pub use connections::connection_routes;
+pub use controls::{Bypass, Controls, ControlsParts, control_api};
 pub use error::LocalError;
 pub use listener::{Listener, Shutdown, SystemClock, bind};
 pub use messages::{
     MAX_CONCURRENT_CALLS, MESSAGES_BODY_LIMIT, MESSAGES_PATH, Messages, MessagesParts,
     SESSION_HEADER, TASK_HEADER, messages_routes,
+};
+pub use preview::{
+    AllowableChanges, CandidateRoute, Change, MAX_PLANNED_BYTES, Plan, PlanInput, Planner,
+    Projection, ProtectedCounts, Revisions, Span,
 };
 pub use privacy::content_routes;
 pub use reports::reports_routes;

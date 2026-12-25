@@ -360,6 +360,21 @@ pub(crate) async fn require_key(
     next.run(request).await
 }
 
+/// The project API key, or else a browser session with its write checks. A
+/// browser never attaches the key by itself, so it needs no CSRF token.
+pub(crate) async fn require_local(
+    site: State<Arc<Site>>,
+    trace: Extension<TraceId>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if has_project_key(&site.auth, request.headers()) {
+        require_key(site, trace, request, next).await
+    } else {
+        require_browser(site, trace, request, next).await
+    }
+}
+
 /// Whether the request carries the project API key.
 pub(crate) fn has_project_key(auth: &Authenticator, headers: &HeaderMap) -> bool {
     match (&auth.key, presented_key(headers)) {

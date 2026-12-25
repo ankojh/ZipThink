@@ -53,6 +53,8 @@ pub struct ClientOffer<'a> {
 pub enum NativeCause {
     /// The strategy for this audience is switched off.
     Disabled,
+    /// The emergency switch was set before the changed request left.
+    Bypass,
     ImmediateStream,
     UnknownAudience,
     /// An agent that named no handoff version this crate writes.

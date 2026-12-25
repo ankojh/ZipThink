@@ -4,6 +4,7 @@
 //! [`RunStore`](zipthink_core::RunStore) semantics. Neither one can reach a
 //! provider, so recovery never resends anything.
 
+mod bypass;
 pub mod content;
 pub mod history;
 mod memory;
@@ -11,6 +12,7 @@ mod redact;
 pub mod sources;
 pub mod sqlite;
 
+pub use bypass::{BypassChange, BypassRecord};
 pub use content::{
     CaptureSettings, ContentError, ContentRead, ContentStage, ContentStore, DerivedPurger,
     KeyError, KeyLookup, MAX_ITEM_BYTES, Persistence, PurgeItem, PurgeKind, resolve,

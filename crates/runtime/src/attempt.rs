@@ -21,7 +21,10 @@ use zipthink_providers::{
     CancellationToken, SendRequest, Transport, UpstreamResponse, header::HeaderMap,
 };
 
-use crate::cancel::{RunBudget, RunSpec, Shared};
+use crate::{
+    cancel::{RunBudget, RunSpec, Shared},
+    switch::{REFUSED, Switch},
+};
 
 /// Wait before a safe retry when the provider names none.
 const BACKOFF: Duration = Duration::from_millis(500);
@@ -333,6 +336,7 @@ pub struct Coordinator {
     clock: Arc<dyn Clock>,
     ledger: Option<Ledger>,
     tasks: TaskTracker,
+    bypass: Switch,
 }
 
 impl Coordinator {
@@ -342,7 +346,28 @@ impl Coordinator {
             clock,
             ledger,
             tasks: TaskTracker::new(),
+            bypass: Switch::default(),
         }
+    }
+
+    /// While `switch` is on, only a main call with the request as it came and
+    /// the direct fallback are sent. Without one the switch is off.
+    pub fn with_switch(mut self, switch: Switch) -> Self {
+        self.bypass = switch;
+        self
+    }
+
+    /// Refuses an optional call while the switch is on.
+    fn allowed(&self, budget: &RunBudget, kind: Kind) -> Result<(), RunError> {
+        let optional = match kind {
+            Kind::Main => budget.0.state().optimized_main,
+            Kind::Fallback => false,
+            _ => true,
+        };
+        if optional && self.bypass.is_on() {
+            return Err(budget.refused(ErrorCode::Conflict, "bypass", REFUSED));
+        }
+        Ok(())
     }
 
     /// The budget of a newly admitted run, under its effective policy.
@@ -431,11 +456,14 @@ impl Coordinator {
         retry: bool,
     ) -> Result<Result<Attempt, RunError>, RunError> {
         budget.may_dispatch()?;
+        self.allowed(budget, call.kind)?;
         let permit = match call.admit {
             Some(admit) => Some(budget.wait(admit()).await??),
             None => None,
         };
         budget.may_dispatch()?;
+        // The call may have waited in the queue while the switch was set.
+        self.allowed(budget, call.kind)?;
         let shared = budget.0.clone();
         let claim = budget.claim(call.kind, retry)?;
         let held = {
@@ -479,7 +507,8 @@ impl Coordinator {
             policy: &shared.policy,
             trace_id: &shared.spec.trace,
         };
-        if let Err(error) = call.transport.check(&request).and(budget.may_dispatch()) {
+        let checked = call.transport.check(&request).and(budget.may_dispatch());
+        if let Err(error) = checked.and_then(|()| self.allowed(budget, call.kind)) {
             done(guard.release(None)).await;
             return Err(error);
         }
@@ -513,7 +542,8 @@ impl Coordinator {
 
         let token = budget.token();
         // Stopped while marking: a cancelled send proves nothing left.
-        let mut stopped = budget.may_dispatch().err();
+        let still = budget.may_dispatch();
+        let mut stopped = still.and_then(|()| self.allowed(budget, call.kind)).err();
         if stopped.is_some() {
             token.cancel();
         }

@@ -32,7 +32,7 @@ fn refuse(message: &str) -> ExitCode {
 
 /// The project key from the configured variable, or `None` if native routes
 /// stay closed. A key equal to a provider credential is refused.
-fn project_key(
+pub(crate) fn project_key(
     config: &InstallationConfig,
     env: &dyn Fn(&str) -> Option<OsString>,
 ) -> Result<Option<String>, &'static str> {
@@ -176,6 +176,7 @@ async fn serve(
         .access_log(log)
         .native_routes(native.native_routes())
         .control_routes(control)
+        .local_routes(native.local_routes())
         .web_app(asset_routes(web))
         .route_body_limit(MESSAGES_PATH, MESSAGES_BODY_LIMIT)
         .serve(listener, shutdown)

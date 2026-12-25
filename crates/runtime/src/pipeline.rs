@@ -41,6 +41,7 @@ use crate::{
     },
     recovery::{Outcome, Queue, Recovery, RecoveryError, RecoveryLimits, Step, may_replace},
     repair::Settle,
+    switch::refused_by_bypass,
 };
 
 /// Largest reply that is read.
@@ -541,7 +542,8 @@ impl Optimizer<'_> {
         native: &NativeEnvelope,
         spent: &mut Accounting,
     ) -> Result<Reply, NoResult> {
-        if !self.machine.advance(Event::Send).await {
+        // Already there if the changed request was refused before it left.
+        if self.machine.state() != RunState::Main && !self.machine.advance(Event::Send).await {
             return Err(NoResult::Stopped);
         }
         let mut main = None;
@@ -688,7 +690,20 @@ pub async fn run_pipeline(step: PipelineStep<'_>) -> PipelineResult {
             Ok(original) => {
                 let sent = optimizer.shorten(original, &mut spent).await;
                 reason = "input_only".into();
-                optimizer.direct(&sent, &mut spent).await
+                step.budget
+                    .optimized_main(sent.bytes() != step.native.bytes());
+                let reply = optimizer.direct(&sent, &mut spent).await;
+                step.budget.optimized_main(false);
+                match reply {
+                    Err(NoResult::Call(error))
+                        if refused_by_bypass(&error) && !step.budget.main_started() =>
+                    {
+                        route = FinalRoute::Direct;
+                        reason = "bypass".into();
+                        optimizer.direct(step.native, &mut spent).await
+                    }
+                    reply => reply,
+                }
             }
             Err(_) => optimizer.direct(step.native, &mut spent).await,
         }
@@ -794,6 +809,7 @@ fn native_code(cause: NativeCause) -> &'static str {
     match cause {
         NativeCause::ImmediateStream => "immediate_delivery",
         NativeCause::Disabled => "disabled",
+        NativeCause::Bypass => "bypass",
         NativeCause::NoRecipient => "recipient_not_authorized",
         NativeCause::Contract(NativeReason::Tools) => "tools",
         _ => "no_output_contract",

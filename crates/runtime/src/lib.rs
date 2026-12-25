@@ -14,6 +14,7 @@ mod output;
 mod pipeline;
 mod recovery;
 mod repair;
+mod switch;
 
 pub use attempt::{Admit, Attempt, Call, Coordinator, Kind, Permit};
 pub use cancel::{RunBudget, RunSpec};
@@ -31,3 +32,4 @@ pub use pipeline::{
 };
 pub use recovery::{Outcome, Queue, Recovery, RecoveryError, RecoveryLimits, SecondCall, Step};
 pub use repair::{Blocked, RepairError, RepairOutcome, RepairStep, Settle, repair};
+pub use switch::Switch;

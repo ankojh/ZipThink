@@ -20,8 +20,9 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, environment_lookup};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    MAX_CONCURRENT_CALLS, Messages, MessagesParts, allowance_routes, compare_routes,
-    content_routes, messages_routes, reports_routes, reviews_routes, trace_routes,
+    Controls, ControlsParts, MAX_CONCURRENT_CALLS, Messages, MessagesParts, Planner,
+    allowance_routes, compare_routes, content_routes, control_api, messages_routes, reports_routes,
+    reviews_routes, trace_routes,
 };
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 
@@ -46,6 +47,7 @@ pub struct Native {
     clock: Arc<dyn Clock>,
     /// The mock provider of a selected mock connection that names no address.
     mock: Option<MockServer>,
+    controls: Arc<Controls>,
 }
 
 /// The installation's stores, ledger and comparison jobs, with no worker
@@ -235,7 +237,24 @@ pub async fn open(
     jobs.start()
         .await
         .map_err(|error| format!("comparison jobs: {error}"))?;
-    let messages = Messages::new(MessagesParts {
+    let planner = Planner::new(
+        config,
+        registry.clone(),
+        prices.clone(),
+        price_connection,
+        clock.clone(),
+    )
+    .ok_or("the selected connection does not exist")?;
+    let controls = Controls::open(ControlsParts {
+        project: config.project.clone(),
+        policy: config.effective_policy().clone(),
+        planner,
+        store: store.clone(),
+        clock: clock.clone(),
+    })
+    .await;
+    let controls = Arc::new(controls);
+    let parts = MessagesParts {
         coordinator: Coordinator::new(clock.clone(), ledger),
         store: runs,
         capture: content.clone().filter(|_| capturing),
@@ -250,7 +269,8 @@ pub async fn open(
         sink: None,
         clock: clock.clone(),
         permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
-    });
+    };
+    let messages = Messages::controlled(parts, controls.clone());
     let cleanup = content
         .clone()
         .map(|content| tokio::spawn(async move { content.run_cleanup(CLEANUP_INTERVAL).await }));
@@ -262,6 +282,7 @@ pub async fn open(
         cleanup,
         clock,
         mock,
+        controls,
     })
 }
 
@@ -307,6 +328,11 @@ fn capture_settings(
 }
 
 impl Native {
+    /// Routes for the gateway's local router: preview and the bypass switch.
+    pub fn local_routes(&self) -> Router {
+        control_api(self.controls.clone())
+    }
+
     /// Routes for the gateway's native router.
     pub fn native_routes(&self) -> Router {
         messages_routes(self.messages.clone())
@@ -343,6 +369,7 @@ impl Native {
             cleanup,
             clock: _,
             mock,
+            controls: _,
         } = self;
         // Workers first: their ledger and job writes need the store.
         jobs.stop().await;

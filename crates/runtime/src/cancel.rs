@@ -28,6 +28,8 @@ pub struct RunSpec {
 
 pub(crate) struct State {
     pub main_started: bool,
+    /// The next main call is a changed request, which the switch may refuse.
+    pub optimized_main: bool,
     extras_left: u32,
     recoveries_left: u32,
     repairs_left: u32,
@@ -80,6 +82,7 @@ impl RunBudget {
             .saturating_add(Duration::from_millis(policy.deadline_ms));
         let state = State {
             main_started: false,
+            optimized_main: false,
             extras_left: match policy.mode {
                 Mode::Observe => 0,
                 _ => policy.max_extra_calls,
@@ -112,6 +115,10 @@ impl RunBudget {
 
     pub fn trace_id(&self) -> &TraceId {
         &self.0.spec.trace
+    }
+
+    pub(crate) fn optimized_main(&self, optimized: bool) {
+        self.0.state().optimized_main = optimized;
     }
 
     pub fn main_started(&self) -> bool {

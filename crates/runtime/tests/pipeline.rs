@@ -26,7 +26,7 @@ use zipthink_providers::{CancellationToken, Transport, header::HeaderMap};
 use zipthink_runtime::{
     Admitted, Call, Compressor, Coordinator, Event, FinalRoute, InputOptions, Kind, NoResult,
     Permit, PipelineResult, PipelineStep, Renderer, Reply, RunBudget, RunSpec, RunState, Second,
-    Watch, run_pipeline, transition,
+    Switch, Watch, run_pipeline, transition,
 };
 use zipthink_store::{Persistence, resolve};
 use zipthink_test_support::{FakeClock, within};
@@ -615,4 +615,27 @@ async fn test_g03_3() {
             reconciled(&h).await;
         }
     }
+}
+
+/// G04: a shortened main call that is still waiting when bypass is turned on
+/// is not sent; the original goes once, in its place.
+#[tokio::test]
+async fn bypass_sends_the_original_for_a_queued_main() {
+    let mut h = harness("missing_evidence", &COMBINED).await;
+    let switch = Switch::default();
+    h.coordinator = h.coordinator.with_switch(switch.clone());
+    let park = Park::at(RunState::Main);
+    let mut sources = None;
+    let drive = async {
+        park.reached.notified().await;
+        switch.set(true);
+        park.release.notify_one();
+    };
+    let (result, ()) = tokio::join!(run(&h, &COMBINED, Some(&park), &mut sources), drive);
+    assert_eq!(result.route, FinalRoute::Direct, "{}", result.reason);
+    assert_eq!(result.reason, "bypass");
+    // The compressor before the switch, then the request as it came.
+    assert_eq!(h.script.sends(), 2);
+    assert_eq!(sent(&h, 1), REQUEST);
+    reconciled(&h).await;
 }

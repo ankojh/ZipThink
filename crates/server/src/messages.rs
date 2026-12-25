@@ -27,7 +27,7 @@ use zipthink_core::{
     capability::{NativeFeatures, Registry},
     config::DEFAULT_DATA_CLASS,
     events::Route,
-    policy::{Storage, Usd},
+    policy::{EffectivePolicy, Storage, Usd},
 };
 use zipthink_providers::{
     CancellationToken, SendRequest, Transport,
@@ -44,6 +44,7 @@ use zipthink_store::{ContentStage, ContentStore, MAX_ITEM_BYTES};
 
 use crate::{
     auth::Identity,
+    controls::{Controls, Overrides},
     error::LocalError,
     relay::{self, Ended, Relayed, Sender},
 };
@@ -91,6 +92,8 @@ pub struct Messages {
     tasks: TaskTracker,
     /// The local input strategy. Only [`Messages::with_local_input`] sets it.
     local_input: bool,
+    /// Set by [`Messages::controlled`].
+    controls: Option<Arc<Controls>>,
 }
 
 /// A request that may be sent.
@@ -99,6 +102,11 @@ struct Accepted {
     model: String,
     facts: Request,
     handles: Handles,
+    /// The policy of this request, with one upstream call at most.
+    policy: Arc<PolicyV1>,
+    policy_revision: String,
+    /// With the request's overrides, for the planner.
+    effective: Option<EffectivePolicy>,
 }
 
 /// The caller's session and task, if it named them.
@@ -109,7 +117,15 @@ struct Handles {
 
 impl Messages {
     pub fn new(parts: MessagesParts) -> Arc<Self> {
-        Self::build(parts, false)
+        Self::build(parts, false, None)
+    }
+
+    /// The route as `serve` runs it: `X-ZipThink-*` headers are checked and
+    /// narrow the policy, each request is planned, and the emergency switch
+    /// holds for every send. The body still goes as it came.
+    pub fn controlled(mut parts: MessagesParts, controls: Arc<Controls>) -> Arc<Self> {
+        parts.coordinator = parts.coordinator.with_switch(controls.switch());
+        Self::build(parts, false, Some(controls))
     }
 
     /// Sends what [`InputOptions::local`] makes of each request: one main call
@@ -117,10 +133,14 @@ impl Messages {
     /// it comes. Live use is not approved, so nothing in ZipThink calls this:
     /// no setting and nothing a client sends can turn it on.
     pub fn with_local_input(parts: MessagesParts) -> Arc<Self> {
-        Self::build(parts, true)
+        Self::build(parts, true, None)
     }
 
-    fn build(parts: MessagesParts, local_input: bool) -> Arc<Self> {
+    fn build(
+        parts: MessagesParts,
+        local_input: bool,
+        controls: Option<Arc<Controls>>,
+    ) -> Arc<Self> {
         let mut policy = parts.policy.clone();
         // One client request is one upstream call: no retry and no helper.
         policy.max_extra_calls = 0;
@@ -129,6 +149,7 @@ impl Messages {
             policy: Arc::new(policy),
             tasks: TaskTracker::new(),
             local_input,
+            controls,
         })
     }
 
@@ -175,6 +196,27 @@ impl Messages {
                 .transpose()
                 .map_err(|_| invalid(TASK_HEADER))?,
         };
+        let effective = match &self.controls {
+            None => None,
+            Some(controls) => {
+                let refused =
+                    |field: &str, reason| refuse(ErrorCode::MalformedRequest, field, reason);
+                let overrides = Overrides::from_headers(headers)
+                    .map_err(|(field, reason)| refused(&field, reason))?;
+                let effective = overrides
+                    .apply(controls.policy())
+                    .map_err(|(name, reason)| refused(name.header, reason))?;
+                Some(effective)
+            }
+        };
+        let (policy, policy_revision) = match &effective {
+            None => (self.policy.clone(), self.parts.policy.revision()),
+            Some(effective) => {
+                let mut policy = effective.policy().clone();
+                policy.max_extra_calls = 0;
+                (Arc::new(policy), effective.revision().to_owned())
+            }
+        };
         let native = NativeEnvelope::parse(Protocol::AnthropicMessages, &*body)
             .map_err(|_| malformed("not_a_json_object_with_unique_keys"))?;
         if NativeFeatures::of(&native).is_unparsed() {
@@ -216,7 +258,7 @@ impl Messages {
             headers,
             data_class: DEFAULT_DATA_CLASS,
             origin: None,
-            policy: &self.policy,
+            policy: &policy,
             trace_id: trace,
         })?;
         Ok(Accepted {
@@ -224,6 +266,9 @@ impl Messages {
             model,
             facts,
             handles,
+            policy,
+            policy_revision,
+            effective,
         })
     }
 
@@ -264,13 +309,7 @@ impl Messages {
             tools: &[],
         };
         let at = self.parts.clock.now().map_err(|_| Unbounded::Overflow)?;
-        // Without a named location the workspace default applies, which may be
-        // the dearer US one.
-        let locations: &[&str] = match facts.inference_geo.as_deref() {
-            Some("global") => &["global"],
-            Some("us") => &["us"],
-            _ => &["global", "us"],
-        };
+        let locations = locations(facts.inference_geo.as_deref());
         let mut dearest = Err(Unbounded::NoRow);
         for location in locations {
             let query = self.query(&accepted.model, facts, location);
@@ -349,11 +388,17 @@ impl Messages {
 
     /// Stores one body in capture mode. A failure is recorded and changes
     /// nothing else; there is no plaintext fallback.
-    async fn capture(&self, run: &RunRequest, stage: ContentStage, body: &NativeEnvelope) {
+    async fn capture(
+        &self,
+        run: &RunRequest,
+        policy: &PolicyV1,
+        stage: ContentStage,
+        body: &NativeEnvelope,
+    ) {
         let Some(content) = &self.parts.capture else {
             return;
         };
-        let stored = content.put(run.scope(), &self.policy, run.run_id(), stage, 0, body);
+        let stored = content.put(run.scope(), policy, run.run_id(), stage, 0, body);
         if stored.await.is_err() {
             let _ = self
                 .record(run, Stage::Storage, EventKind::Failed, |e| {
@@ -401,16 +446,36 @@ impl Messages {
         if is_model_name(&accepted.model) {
             let route = Route {
                 model: accepted.model.clone(),
-                policy_revision: parts.policy.revision(),
-                policy_mode: parts.policy.mode.as_str().into(),
+                policy_revision: accepted.policy_revision.clone(),
+                policy_mode: accepted.policy.mode.as_str().into(),
             };
             let _ = parts
                 .store
                 .record_route(run.project_id().clone(), run.run_id().clone(), route)
                 .await;
         }
-        self.capture(&run, ContentStage::Request, &accepted.native)
-            .await;
+        self.capture(
+            &run,
+            &accepted.policy,
+            ContentStage::Request,
+            &accepted.native,
+        )
+        .await;
+        // Observe: the plan is noted and changes nothing about the send.
+        let planned = match (&self.controls, &accepted.effective) {
+            (Some(controls), Some(effective)) => {
+                let version = headers.get("anthropic-version");
+                let version = version.and_then(|v| v.to_str().ok()).map(str::to_owned);
+                let plan = controls.observe(
+                    trace.clone(),
+                    accepted.native.clone(),
+                    effective.clone(),
+                    version,
+                );
+                Some(plan.await)
+            }
+            _ => None,
+        };
 
         let spec = RunSpec {
             project: run.project_id().clone(),
@@ -420,7 +485,7 @@ impl Messages {
         };
         let budget = parts
             .coordinator
-            .budget(spec, self.policy.clone(), &cancel)?;
+            .budget(spec, accepted.policy.clone(), &cancel)?;
         let bound = self.bound(&accepted);
         // The client's request stays what is recorded, captured and reported.
         let (reduced, input) = match self.local_input {
@@ -428,7 +493,7 @@ impl Messages {
                 let (body, code) = self.reduce(&run, &accepted.native);
                 (body, reason(code))
             }
-            false => (None, None),
+            false => (None, planned.as_deref().and_then(reason)),
         };
         self.record(&run, Stage::Dispatch, EventKind::DispatchIntent, |e| {
             e.reason_code = input;
@@ -478,7 +543,7 @@ impl Messages {
             }
         };
         // Attempts are kept, and can be named in events, only with a store.
-        let kept = (self.policy.storage != Storage::None).then(|| attempt.id().clone());
+        let kept = (accepted.policy.storage != Storage::None).then(|| attempt.id().clone());
         let status = attempt.status();
         // Nothing has reached the client yet, but no other answer may replace
         // this one.
@@ -547,7 +612,8 @@ impl Messages {
         });
         if parts.capture.is_some() {
             let response = NativeEnvelope::opaque(Protocol::AnthropicMessages, &*body);
-            self.capture(&run, ContentStage::Response, &response).await;
+            self.capture(&run, &accepted.policy, ContentStage::Response, &response)
+                .await;
         }
 
         Ok(respond(status, allowed, Body::from(body)))
@@ -666,7 +732,8 @@ impl Messages {
         });
         if let Some(message) = observer.into_message() {
             let response = NativeEnvelope::opaque(Protocol::AnthropicMessages, message);
-            self.capture(&run, ContentStage::Response, &response).await;
+            self.capture(&run, &accepted.policy, ContentStage::Response, &response)
+                .await;
         }
         // Ends the client's body, after everything above is durable.
         drop(sender);
@@ -705,6 +772,16 @@ impl Messages {
         let at = self.parts.clock.now().ok()?;
         let charge = Box::new(self.parts.prices.price(&query, measured, at.unix_ms));
         Some(Evidence::Usage { source_id, charge })
+    }
+}
+
+/// Where a call may run. Without a named location the workspace default
+/// applies, which may be the dearer US one.
+pub(crate) fn locations(named: Option<&str>) -> &'static [&'static str] {
+    match named {
+        Some("global") => &["global"],
+        Some("us") => &["us"],
+        _ => &["global", "us"],
     }
 }
 

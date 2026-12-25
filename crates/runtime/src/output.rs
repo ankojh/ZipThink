@@ -34,6 +34,7 @@ use crate::{
     pipeline::Event,
     recovery::{Queue, may_replace},
     repair::{RepairError, RepairStep, Settle, repair},
+    switch::refused_by_bypass,
 };
 
 /// Largest reply that is read.
@@ -289,6 +290,10 @@ async fn answer(
     }
     let body = match main_call(&step, &sent).await {
         Ok(body) => body,
+        // The switch was set while it waited: the original goes instead.
+        Err(NoResult::Call(error)) if refused_by_bypass(&error) && !budget.main_started() => {
+            return Answered::Native(NativeCause::Bypass);
+        }
         Err(reason) => return refused(&step, reason),
     };
     let texts = source_texts(step.store, step.caller, step.destination, step.retained).await;
@@ -461,11 +466,10 @@ async fn main_call(step: &OutputStep<'_>, sent: &NativeEnvelope) -> Result<Vec<u
         bound: &bound,
         admit: queued.as_ref().map(|admit| admit as Admit<'_>),
     };
-    let mut attempt = step
-        .coordinator
-        .dispatch(step.budget, call)
-        .await
-        .map_err(NoResult::Call)?;
+    step.budget.optimized_main(true);
+    let dispatched = step.coordinator.dispatch(step.budget, call).await;
+    step.budget.optimized_main(false);
+    let mut attempt = dispatched.map_err(NoResult::Call)?;
     let body = match attempt.read_to_end(MAX_REPLY).await {
         Ok(body) => body,
         Err(error) => {

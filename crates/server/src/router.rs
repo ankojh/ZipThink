@@ -59,6 +59,7 @@ pub(crate) struct Site {
 pub struct Gateway {
     auth: Arc<Authenticator>,
     control: Router,
+    local: Router,
     native: Router,
     web: Router,
     ready: bool,
@@ -73,6 +74,7 @@ impl Gateway {
         Self {
             auth,
             control: Router::new(),
+            local: Router::new(),
             native: Router::new(),
             web: Router::new().fallback(placeholder),
             ready: true,
@@ -87,6 +89,14 @@ impl Gateway {
     /// live session, and a write also needs `Origin` and the CSRF token.
     pub fn control_routes(mut self, routes: Router) -> Self {
         self.control = self.control.merge(routes);
+        self
+    }
+
+    /// Adds routes for the browser and the command line, with paths relative
+    /// to `/zipthink/v1`. Each needs the project API key, or a live session as
+    /// [`control_routes`](Self::control_routes) does.
+    pub fn local_routes(mut self, routes: Router) -> Self {
+        self.local = self.local.merge(routes);
         self
     }
 
@@ -158,7 +168,10 @@ impl Gateway {
         });
         Router::new()
             .merge(health_router(self.ready))
-            .nest("/zipthink/v1", control_router(&site, self.control))
+            .nest(
+                "/zipthink/v1",
+                control_router(&site, self.control, self.local),
+            )
             .merge(native_router(&site, self.native))
             .fallback(fallback)
             .method_not_allowed_fallback(not_found)
@@ -186,17 +199,24 @@ fn health_router(ready: bool) -> Router {
         .route("/readyz", get(readiness))
 }
 
-fn control_router(site: &Arc<Site>, routes: Router) -> Router {
+fn control_router(site: &Arc<Site>, routes: Router, local: Router) -> Router {
     let guard = middleware::from_fn_with_state(site.clone(), auth::require_browser);
     let protected = Router::new()
         .route("/session", get(auth::read_session).delete(auth::sign_out))
         .with_state(site.clone())
         .merge(routes)
         .route_layer(guard);
+    let local = if local.has_routes() {
+        let guard = middleware::from_fn_with_state(site.clone(), auth::require_local);
+        local.route_layer(guard)
+    } else {
+        local
+    };
     Router::new()
         .route("/session", post(auth::sign_in))
         .with_state(site.clone())
         .merge(protected)
+        .merge(local)
 }
 
 fn native_router(site: &Arc<Site>, routes: Router) -> Router {

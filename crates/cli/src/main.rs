@@ -2,6 +2,7 @@
 //! failure, 2 invalid usage or configuration, 3 the selected connection is
 //! unavailable.
 
+mod bypass;
 mod compare;
 mod doctor;
 mod init;
@@ -23,7 +24,8 @@ const USAGE: &str = "usage: zipthink --version
        zipthink compare --suite NAME --policies LIST [--offline] [--repeat N] [--seed N]
                         [--effort LEVEL] [--config PATH]
        zipthink compare ... --metered --max-spend USD --price-revision REV
-       zipthink report JOB_ID [--group-by workload] [--config PATH] [--json]";
+       zipthink report JOB_ID [--group-by workload] [--config PATH] [--json]
+       zipthink bypass on|off|status [--reason CODE] [--listen IP:PORT] [--config PATH]";
 
 #[derive(Default)]
 struct Options {
@@ -76,6 +78,9 @@ fn main() -> ExitCode {
     }
     if command == "report" {
         return report::run(rest, &env);
+    }
+    if command == "bypass" {
+        return bypass::run(rest, &env);
     }
     let init = command == "init";
     let serve = command == "serve";
