@@ -10,7 +10,8 @@ browser session. Browser writes, preview included, need the CSRF header.
 ## Preview
 
 `POST /zipthink/v1/preview` with `{"request": <Messages body>, "options": {...}}`
-(`options` may hold `mode`, `strategy`, `max_spend_usd`, `deadline_ms`).
+(`options` may hold `policy`, `mode`, `strategy`, `max_spend_usd`,
+`deadline_ms`).
 
 Nothing is sent or stored. The answer holds `selected`, `candidates` with the
 reasons each was refused, `primary_reason`, `protected_counts`,
@@ -27,8 +28,9 @@ needs a price for every place a call may run. The built-in mock's prices cover
 
 `x-zipthink-mode`, `x-zipthink-strategy`, `x-zipthink-max-spend-usd`,
 `x-zipthink-deadline-ms`, and the existing `x-zipthink-session` and
-`x-zipthink-task`. They can only narrow the installation's policy, and none
-reaches the provider. An unknown `x-zipthink-*` name, a repeated header, a bad
+`x-zipthink-task`. `x-zipthink-policy` picks a
+[workload policy](version-activate-and-restore-workload-policies.md); the others
+can only narrow it, or the installation's policy. None reaches the provider. An unknown `x-zipthink-*` name, a repeated header, a bad
 value or an attempt to widen gets `400` with the header's name, never its value.
 
 ## Emergency bypass

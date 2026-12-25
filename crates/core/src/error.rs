@@ -222,6 +222,13 @@ impl RunError {
         self
     }
 
+    /// [`with_field`](Self::with_field) for a rejection made elsewhere, such
+    /// as by the policy compiler. It must hold no input value.
+    pub fn with_rejected(mut self, field: FieldError) -> Self {
+        self.0.safe.fields.push(field);
+        self
+    }
+
     pub fn safe(&self) -> &SafeError {
         &self.0.safe
     }

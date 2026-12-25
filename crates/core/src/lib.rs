@@ -34,8 +34,8 @@ pub use error::{
     DeliveryState, ErrorCode, FieldError, Origin, RetryClass, RunError, SafeError, Stage,
 };
 pub use id::{
-    AttemptId, EndpointId, EvidenceRef, IdError, JobId, NativeActionId, PrincipalId, ProjectId,
-    ReasonCode, RunId, SessionId, SourceRef, TaskId, TraceId, UpstreamRequestId,
+    AttemptId, AuditId, EndpointId, EvidenceRef, IdError, JobId, NativeActionId, PrincipalId,
+    ProjectId, ReasonCode, RunId, SessionId, SourceRef, TaskId, TraceId, UpstreamRequestId,
 };
 pub use limits::{Balance, Denial, Limit, LimitScope};
 pub use policy::{ActivePolicy, EffectivePolicy, Layer, PartialPolicy, PolicyV1, compile_policy};

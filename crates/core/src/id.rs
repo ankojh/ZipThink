@@ -109,4 +109,6 @@ ids! {
     EndpointId => "end",
     /// A bounded event label such as `over_budget`.
     ReasonCode => "reason",
+    /// One entry of an audit history.
+    AuditId => "aud",
 }

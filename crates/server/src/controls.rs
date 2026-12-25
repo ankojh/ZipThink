@@ -31,6 +31,7 @@ use crate::{
     auth::Identity,
     error::LocalError,
     messages::{SESSION_HEADER, TASK_HEADER},
+    policies::{self, Policies},
     preview::{Plan, PlanInput, Planner, preview},
 };
 
@@ -47,6 +48,12 @@ pub(crate) struct Name {
     pub header: &'static str,
     pub option: &'static str,
 }
+
+/// Which workload's policy applies. Not an override: it selects the base.
+pub(crate) const POLICY: Name = Name {
+    header: "x-zipthink-policy",
+    option: "options.policy",
+};
 
 const MODE: Name = Name {
     header: "x-zipthink-mode",
@@ -65,10 +72,11 @@ const DEADLINE: Name = Name {
     option: "options.deadline_ms",
 };
 
-/// The settings one request may narrow.
+/// The policy one request names and the settings it may narrow.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Overrides {
+    pub(crate) policy: Option<String>,
     mode: Option<String>,
     strategy: Option<String>,
     max_spend_usd: Option<String>,
@@ -87,7 +95,7 @@ impl Overrides {
             }
             // Header names are ASCII.
             let field = || name[..name.len().min(64)].to_owned();
-            if ![MODE, STRATEGY, MAX_SPEND, DEADLINE]
+            if ![POLICY, MODE, STRATEGY, MAX_SPEND, DEADLINE]
                 .iter()
                 .any(|known| known.header == name)
             {
@@ -98,7 +106,9 @@ impl Overrides {
                 return Err((field(), "repeated"));
             };
             let value = value.to_str().map_err(|_| (field(), "invalid_value"))?;
-            if name == MODE.header {
+            if name == POLICY.header {
+                found.policy = Some(value.into());
+            } else if name == MODE.header {
                 found.mode = Some(value.into());
             } else if name == STRATEGY.header {
                 found.strategy = Some(value.into());
@@ -190,6 +200,8 @@ pub struct Controls {
     planner_slots: Arc<Semaphore>,
     operations: Box<Operations>,
     observed: Option<Box<Observed>>,
+    /// Set with storage.
+    policies: Option<Arc<Policies>>,
 }
 
 impl Controls {
@@ -229,9 +241,19 @@ impl Controls {
             switch,
             state: Mutex::new(state),
             planner_slots: Arc::new(Semaphore::new(PLANS)),
-            operations: Box::new(|_| BTreeSet::from([Operation::Run, Operation::Bypass])),
+            operations: Box::new(|_| {
+                BTreeSet::from([Operation::Run, Operation::Bypass, Operation::ManagePolicies])
+            }),
             observed: None,
+            policies: None,
         }
+    }
+
+    /// Serves the workload policies. Without them, requests use the
+    /// installation policy and naming one is refused.
+    pub fn with_policies(mut self, policies: Arc<Policies>) -> Self {
+        self.policies = Some(policies);
+        self
     }
 
     /// Who may do what, in place of the single local user.
@@ -257,8 +279,40 @@ impl Controls {
         self.switch.clone()
     }
 
-    pub(crate) fn policy(&self) -> &EffectivePolicy {
-        &self.parts.policy
+    /// The snapshot a request starts from, read once. The error is why the
+    /// named policy cannot be used.
+    pub(crate) fn base(
+        &self,
+        named: Option<&str>,
+    ) -> Result<Arc<EffectivePolicy>, (ErrorCode, &'static str)> {
+        match (&self.policies, named) {
+            (Some(policies), _) => policies.select(named),
+            (None, None) => Ok(Arc::new(self.parts.policy.clone())),
+            (None, Some(_)) => Err((ErrorCode::MalformedRequest, "unknown_policy")),
+        }
+    }
+
+    /// The policies, for a caller who may manage them.
+    pub(crate) fn manage(
+        &self,
+        identity: &Identity,
+        trace: &TraceId,
+    ) -> Result<Arc<Policies>, LocalError> {
+        let refuse = |code, field, reason| LocalError::new(code, trace).with_field(field, reason);
+        if !(self.operations)(identity).contains(&Operation::ManagePolicies) {
+            return Err(refuse(
+                ErrorCode::Denied,
+                "operation",
+                "policies_not_allowed",
+            ));
+        }
+        if identity.project != self.parts.project {
+            return Err(LocalError::new(ErrorCode::NotFound, trace));
+        }
+        self.policies.clone().ok_or_else(|| {
+            let code = ErrorCode::Unsupported;
+            refuse(code, "privacy.storage", "policies_need_storage")
+        })
     }
 
     /// Plans on a blocking thread, with the switch as it is now. `trace` marks
@@ -376,12 +430,13 @@ fn unreadable(state: &mut Bypass) {
     state.reason_code = ReasonCode::new("state_unreadable").ok();
 }
 
-/// `POST /preview` and `GET` and `PUT /bypass`, for
+/// `POST /preview`, `GET` and `PUT /bypass` and the `/policies` routes, for
 /// [`Gateway::local_routes`](crate::Gateway::local_routes).
 pub fn control_api(controls: Arc<Controls>) -> Router {
     Router::new()
         .route("/preview", post(preview))
         .route("/bypass", get(read).put(write))
+        .merge(policies::routes())
         .with_state(controls)
 }
 

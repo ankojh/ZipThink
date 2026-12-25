@@ -18,7 +18,8 @@ use crate::{serve::project_key, usage};
 
 const ROUTE: &str = "/zipthink/v1/bypass";
 const WAIT: Duration = Duration::from_secs(10);
-const MAX_ANSWER: u64 = 16 * 1024;
+/// Above the longest policy listing or document.
+const MAX_ANSWER: u64 = 256 * 1024;
 
 struct Arguments {
     /// `None` only reads.
@@ -66,38 +67,11 @@ pub fn run(args: &[OsString], env: &dyn Fn(&str) -> Option<OsString>) -> ExitCod
     if ReasonCode::new(reason).is_err() {
         return fail(2, "--reason takes a short code such as cost_spike");
     }
-    let path = arguments
-        .config
-        .or_else(|| default_config_path(env))
-        .and_then(|path| std::path::absolute(path).ok());
-    let Some(path) = path else {
-        return fail(2, "no configuration path; set HOME or pass --config PATH");
+    let gateway = match Gateway::local(arguments.config, arguments.listen, env) {
+        Ok(gateway) => gateway,
+        Err(message) => return fail(2, &message),
     };
-    let config = match InstallationConfig::load(&path) {
-        Ok(config) => config,
-        Err(error) => {
-            return fail(
-                2,
-                &format!("configuration: {}: {}", error.field, error.reason),
-            );
-        }
-    };
-    let address = arguments.listen.unwrap_or(config.listen);
-    if !address.ip().is_loopback() {
-        return fail(2, "--listen takes a loopback address");
-    }
-    let key = match project_key(&config, env) {
-        Ok(Some(key)) => key,
-        Ok(None) => {
-            return fail(
-                2,
-                "no project key; set server.api_key_env and that variable, for this command and for serve",
-            );
-        }
-        Err(message) => return fail(2, message),
-    };
-    let gateway = Gateway { address, key };
-    let state = match gateway.call("GET", None) {
+    let state = match gateway.switch("GET", None) {
         Ok(state) => state,
         Err(message) => return fail(1, &message),
     };
@@ -109,7 +83,7 @@ pub fn run(args: &[OsString], env: &dyn Fn(&str) -> Option<OsString>) -> ExitCod
                 "reason_code": reason,
                 "revision": state["revision"],
             });
-            match gateway.call("PUT", Some(&change)) {
+            match gateway.switch("PUT", Some(&change)) {
                 Ok(state) => state,
                 Err(message) => return fail(1, &message),
             }
@@ -124,51 +98,84 @@ fn fail(code: u8, message: &str) -> ExitCode {
     ExitCode::from(code)
 }
 
-struct Gateway {
+/// The running gateway of this configuration, and the project key for it.
+pub(crate) struct Gateway {
     address: SocketAddr,
     key: String,
 }
 
 impl Gateway {
-    /// One HTTP/1.1 request to the local gateway. No message holds the key.
-    fn call(&self, method: &str, body: Option<&Value>) -> Result<Value, String> {
+    pub(crate) fn local(
+        config: Option<PathBuf>,
+        listen: Option<SocketAddr>,
+        env: &dyn Fn(&str) -> Option<OsString>,
+    ) -> Result<Self, String> {
+        let path = config
+            .or_else(|| default_config_path(env))
+            .and_then(|path| std::path::absolute(path).ok());
+        let path = path.ok_or("no configuration path; set HOME or pass --config PATH")?;
+        let config = InstallationConfig::load(&path)
+            .map_err(|error| format!("configuration: {}: {}", error.field, error.reason))?;
+        let address = listen.unwrap_or(config.listen);
+        if !address.ip().is_loopback() {
+            return Err("--listen takes a loopback address".into());
+        }
+        let key = project_key(&config, env)?.ok_or(
+            "no project key; set server.api_key_env and that variable, for this command and for serve",
+        )?;
+        Ok(Self { address, key })
+    }
+
+    /// One HTTP/1.1 request to the local gateway, answered by the status and
+    /// the body. No message holds the key. `unreached` and `unanswered` say
+    /// what that means for the caller's change.
+    pub(crate) fn request(
+        &self,
+        method: &str,
+        route: &str,
+        content_type: &str,
+        body: &[u8],
+        [unreached, unanswered]: [&str; 2],
+    ) -> Result<(u16, String), String> {
         let address = self.address;
-        let stopped = || {
-            format!(
-                "no gateway answers at {address}; the switch is unchanged. Start zipthink serve, then retry"
-            )
-        };
-        let lost = |_| "the gateway did not answer; check with zipthink bypass status".to_string();
+        let stopped = || format!("no gateway answers at {address}; {unreached}");
+        let lost = |_| format!("the gateway did not answer; {unanswered}");
         let mut stream = TcpStream::connect_timeout(&address, WAIT).map_err(|_| stopped())?;
         stream.set_read_timeout(Some(WAIT)).map_err(lost)?;
         stream.set_write_timeout(Some(WAIT)).map_err(lost)?;
-        let body = body.map(Value::to_string).unwrap_or_default();
         write!(
             stream,
-            "{method} {ROUTE} HTTP/1.1\r\nhost: {address}\r\nx-api-key: {}\r\n\
-             content-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            "{method} {route} HTTP/1.1\r\nhost: {address}\r\nx-api-key: {}\r\n\
+             content-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
             self.key,
             body.len()
         )
+        .and_then(|()| stream.write_all(body))
         .map_err(lost)?;
         let mut answer = String::new();
         stream
             .take(MAX_ANSWER)
             .read_to_string(&mut answer)
             .map_err(lost)?;
-        let status = answer.split(' ').nth(1).unwrap_or_default();
         // A sized body, so there is nothing to decode.
-        let value = answer
-            .split_once("\r\n\r\n")
-            .and_then(|(_, body)| serde_json::from_str::<Value>(body).ok());
-        match (status, value) {
-            ("200", Some(value)) => Ok(value),
-            ("401", _) => Err("the gateway refused the project key".into()),
-            ("409", _) => Err("another change came first; run the command again".into()),
-            _ => Err(format!(
-                "the gateway answered {}",
-                status.parse::<u16>().unwrap_or(0)
-            )),
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap_or((&answer, ""));
+        let status = head.split(' ').nth(1).and_then(|s| s.parse().ok());
+        Ok((status.unwrap_or(0), body.to_owned()))
+    }
+
+    fn switch(&self, method: &str, body: Option<&Value>) -> Result<Value, String> {
+        let body = body.map(Value::to_string).unwrap_or_default();
+        let messages = [
+            "the switch is unchanged. Start zipthink serve, then retry",
+            "check with zipthink bypass status",
+        ];
+        let (status, body) =
+            self.request(method, ROUTE, "application/json", body.as_bytes(), messages)?;
+        match (status, serde_json::from_str::<Value>(&body).ok()) {
+            (200, Some(value)) => Ok(value),
+            (401, _) => Err("the gateway refused the project key".into()),
+            (409, _) => Err("another change came first; run the command again".into()),
+            _ => Err(format!("the gateway answered {status}")),
         }
     }
 }

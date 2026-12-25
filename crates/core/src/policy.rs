@@ -171,6 +171,16 @@ macro_rules! settings {
             vec![$(($path, <$ty>::schema()),)*]
         }
 
+        impl PartialPolicy {
+            /// The settings this layer sets.
+            fn values(&self) -> Vec<(&'static str, Value)> {
+                [$(($path, self.$field.as_ref().map(Setting::write)),)*]
+                    .into_iter()
+                    .filter_map(|(path, value)| Some((path, value?)))
+                    .collect()
+            }
+        }
+
         impl PolicyV1 {
             fn values(&self) -> Vec<(&'static str, Value)> {
                 vec![$(($path, self.$field.write()),)*]
@@ -320,6 +330,18 @@ impl PartialPolicy {
             }
         }
         Ok(policy)
+    }
+
+    /// Canonical JSON of the settings it sets, and no others: sorted keys and
+    /// sets and decimal strings, the same whether it was read from JSON or
+    /// YAML. An explicit `false`, zero or empty list stays.
+    pub fn export(&self) -> String {
+        canonical(self.values())
+    }
+
+    /// `sha256:` and the hex digest of [`export`](Self::export).
+    pub fn revision(&self) -> String {
+        digest(&self.export())
     }
 
     /// The JSON schema of a policy document, kept in `contracts/v1/`.
@@ -490,11 +512,7 @@ impl PolicyV1 {
     /// `sha256:` and the hex digest of the canonical values, as
     /// [`EffectivePolicy::revision`].
     pub fn revision(&self) -> String {
-        let mut revision = String::from("sha256:");
-        for byte in Sha256::digest(canonical(self)) {
-            let _ = write!(revision, "{byte:02x}");
-        }
-        revision
+        digest(&canonical(self.values()))
     }
 }
 
@@ -528,7 +546,7 @@ impl EffectivePolicy {
     /// Canonical JSON of every value: sorted keys and sets, decimal strings,
     /// no origins. It is a valid installation policy with the same revision.
     pub fn export(&self) -> String {
-        canonical(&self.policy)
+        canonical(self.policy.values())
     }
 
     /// Each value with its source, ordered by field.
@@ -553,8 +571,16 @@ impl EffectivePolicy {
     }
 }
 
+fn digest(document: &str) -> String {
+    let mut revision = String::from("sha256:");
+    for byte in Sha256::digest(document) {
+        let _ = write!(revision, "{byte:02x}");
+    }
+    revision
+}
+
 /// Sorted here, so the bytes do not depend on `serde_json` map features.
-fn canonical(policy: &PolicyV1) -> String {
+fn canonical(values: Vec<(&'static str, Value)>) -> String {
     #[derive(Serialize)]
     #[serde(untagged)]
     enum Entry {
@@ -563,7 +589,7 @@ fn canonical(policy: &PolicyV1) -> String {
     }
     let mut top = BTreeMap::new();
     top.insert("version", Entry::Value(POLICY_VERSION.into()));
-    for (path, value) in policy.values() {
+    for (path, value) in values {
         match path.split_once('.') {
             Some((name, member)) => {
                 let entry = top

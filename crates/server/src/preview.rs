@@ -35,7 +35,7 @@ use zipthink_providers::anthropic::messages::Request;
 use zipthink_runtime::{Input, InputOptions, plan_input};
 
 use crate::{
-    controls::{Controls, Overrides},
+    controls::{Controls, Overrides, POLICY},
     error::LocalError,
     messages::{MESSAGES_PATH, locations},
 };
@@ -433,9 +433,14 @@ pub(crate) async fn preview(
         asked.request.get().as_bytes().to_vec(),
     )
     .map_err(|_| malformed("request", "not_a_json_object_with_unique_keys"))?;
+    let base = controls
+        .base(asked.options.policy.as_deref())
+        .map_err(|(code, reason)| {
+            LocalError::new(code, &trace).with_field(POLICY.option, reason)
+        })?;
     let policy = asked
         .options
-        .apply(controls.policy())
+        .apply(&base)
         .map_err(|(name, reason)| malformed(name.option, reason))?;
     let plan = controls.plan(native, policy, None).await;
     let plan = plan.ok_or_else(|| LocalError::new(ErrorCode::Internal, &trace))?;

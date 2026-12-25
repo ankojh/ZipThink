@@ -47,7 +47,7 @@ use zipthink_store::{ContentStage, ContentStore, MAX_ITEM_BYTES};
 use crate::{
     auth::{BROWSER_PRINCIPAL, Identity},
     changes,
-    controls::{Controls, Overrides},
+    controls::{Controls, Overrides, POLICY},
     error::LocalError,
     relay::{self, Ended, Relayed, Sender},
 };
@@ -206,8 +206,12 @@ impl Messages {
                     |field: &str, reason| refuse(ErrorCode::MalformedRequest, field, reason);
                 let overrides = Overrides::from_headers(headers)
                     .map_err(|(field, reason)| refused(&field, reason))?;
+                // The one read of the snapshot: the run keeps what it got.
+                let base = controls
+                    .base(overrides.policy.as_deref())
+                    .map_err(|(code, reason)| refuse(code, POLICY.header, reason))?;
                 let effective = overrides
-                    .apply(controls.policy())
+                    .apply(&base)
                     .map_err(|(name, reason)| refused(name.header, reason))?;
                 Some(effective)
             }
@@ -405,6 +409,10 @@ impl Messages {
         let Some(content) = &self.parts.capture else {
             return;
         };
+        // This request's policy, which may keep less than the installation's.
+        if !policy.capture_content {
+            return;
+        }
         let stored = content.put(run.scope(), policy, run.run_id(), stage, 0, body);
         let kept = match stored.await {
             // This installation's browser may read it until it expires.
@@ -668,7 +676,7 @@ impl Messages {
             budget,
             kept,
         } = stream;
-        let capture = self.parts.capture.is_some();
+        let capture = self.parts.capture.is_some() && accepted.policy.capture_content;
         let mut observer = Observer::new(capture.then_some(MAX_ITEM_BYTES));
         let Relayed {
             ended,

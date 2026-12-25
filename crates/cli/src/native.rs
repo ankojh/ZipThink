@@ -20,7 +20,7 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, environment_lookup};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    Controls, ControlsParts, MAX_CONCURRENT_CALLS, Messages, MessagesParts, Planner,
+    Controls, ControlsParts, MAX_CONCURRENT_CALLS, Messages, MessagesParts, Planner, Policies,
     allowance_routes, compare_routes, content_routes, control_api, messages_routes, reports_routes,
     reviews_routes, trace_routes,
 };
@@ -253,6 +253,16 @@ pub async fn open(
         clock: clock.clone(),
     })
     .await;
+    let controls = match &store {
+        None => controls,
+        Some(store) => {
+            // A stored policy that cannot be read must not become a looser one.
+            let policies = Policies::open(config, registry.clone(), store.clone(), clock.clone())
+                .await
+                .map_err(|_| "cannot read the workload policies".to_string())?;
+            controls.with_policies(Arc::new(policies))
+        }
+    };
     let controls = Arc::new(controls);
     let parts = MessagesParts {
         coordinator: Coordinator::new(clock.clone(), ledger),

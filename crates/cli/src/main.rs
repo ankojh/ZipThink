@@ -8,6 +8,7 @@ mod doctor;
 mod init;
 mod inspect;
 mod native;
+mod policy;
 mod report;
 mod serve;
 
@@ -25,7 +26,10 @@ const USAGE: &str = "usage: zipthink --version
                         [--effort LEVEL] [--config PATH]
        zipthink compare ... --metered --max-spend USD --price-revision REV
        zipthink report JOB_ID [--group-by workload] [--config PATH] [--json]
-       zipthink bypass on|off|status [--reason CODE] [--listen IP:PORT] [--config PATH]";
+       zipthink bypass on|off|status [--reason CODE] [--listen IP:PORT] [--config PATH]
+       zipthink policy list [ID] | validate|import ID FILE | export ID [--revision REV]
+       zipthink policy activate|rollback ID REV [--expected REV|none] [--evidence ID]
+                       (all: [--reason CODE] [--listen IP:PORT] [--config PATH] [--json])";
 
 #[derive(Default)]
 struct Options {
@@ -81,6 +85,9 @@ fn main() -> ExitCode {
     }
     if command == "bypass" {
         return bypass::run(rest, &env);
+    }
+    if command == "policy" {
+        return policy::run(rest, &env);
     }
     let init = command == "init";
     let serve = command == "serve";
