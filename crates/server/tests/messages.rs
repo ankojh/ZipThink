@@ -8,7 +8,6 @@ use std::{
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use tokio::sync::Semaphore;
 use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
     ActionLog, ActionReport, ActionState, Clock, DeliveryState, ErrorCode, Event, EventKind,
@@ -20,10 +19,10 @@ use zipthink_providers::{
     Transport,
     anthropic::{blocks, messages::Request},
 };
-use zipthink_runtime::Coordinator;
+use zipthink_runtime::{Class, Coordinator, Limits, Scheduler};
 use zipthink_server::{
-    Authenticator, Gateway, MAX_CONCURRENT_CALLS, MESSAGES_PATH, Messages, MessagesParts, Shutdown,
-    SystemClock, TRACE_HEADER, bind, content_routes, messages_routes,
+    Authenticator, Gateway, MESSAGES_PATH, Messages, MessagesParts, Shutdown, SystemClock,
+    TRACE_HEADER, bind, content_routes, messages_routes,
 };
 use zipthink_store::{Persistence, resolve};
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
@@ -60,7 +59,7 @@ struct Harness {
     script: Arc<Script>,
     scenario: Scenario,
     content: Arc<zipthink_store::ContentStore>,
-    permits: Arc<Semaphore>,
+    scheduler: Scheduler,
     _upstream: MockServer,
     _directory: TempDir,
 }
@@ -162,10 +161,11 @@ policy:
         .await
         .unwrap();
     let transport = Transport::new(config.connection("mock").unwrap(), Arc::new(|_| None));
-    let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS));
+    let scheduler = Scheduler::new(clock.clone(), Limits::default());
     let reports = Arc::new(Recorder::default());
     let messages = route(MessagesParts {
-        coordinator: Coordinator::new(clock.clone(), Some(ledger.clone())),
+        coordinator: Coordinator::new(clock.clone(), Some(ledger.clone()))
+            .with_scheduler(scheduler.clone(), Class::Live),
         store: store.clone(),
         capture: None,
         transport: Some(transport.unwrap()),
@@ -176,7 +176,6 @@ policy:
         registry: builtin_registry().unwrap(),
         sink: Some(reports.clone()),
         clock,
-        permits: permits.clone(),
     });
     let control = content_routes(content.clone());
     let (addr, auth) = serve(project(), |gateway| {
@@ -194,7 +193,7 @@ policy:
         script,
         scenario,
         content,
-        permits,
+        scheduler,
         _upstream: upstream,
         _directory: directory,
     }
@@ -579,7 +578,7 @@ async fn test_b05_3() {
         assert_eq!(balance.paid, Usd::default(), "{outcome}");
         assert!(balance.unresolved > held, "{outcome}");
         held = balance.unresolved;
-        assert_eq!(harness.permits.available_permits(), MAX_CONCURRENT_CALLS);
+        assert_eq!(harness.scheduler.snapshot().running, 0);
         assert_eq!(harness.script.sends(), number as u64 + 1);
     }
 }

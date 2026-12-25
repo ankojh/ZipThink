@@ -14,7 +14,6 @@ use std::{
 use serde_json::{Value, json};
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use tempfile::TempDir;
-use tokio::sync::Semaphore;
 use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
     Clock, InstallationConfig, Limit, LimitScope, Operation, ProjectId, builtin_registry,
@@ -24,8 +23,8 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::Transport;
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    Authenticator, Controls, ControlsParts, Gateway, MAX_CONCURRENT_CALLS, MESSAGES_PATH, Messages,
-    MessagesParts, Planner, Policies, Shutdown, SystemClock, bind, control_api, messages_routes,
+    Authenticator, Controls, ControlsParts, Gateway, MESSAGES_PATH, Messages, MessagesParts,
+    Planner, Policies, Shutdown, SystemClock, bind, control_api, messages_routes,
 };
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
@@ -134,7 +133,6 @@ impl Harness {
                 registry: builtin_registry().unwrap(),
                 sink: None,
                 clock,
-                permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
             },
             controls.clone(),
         );

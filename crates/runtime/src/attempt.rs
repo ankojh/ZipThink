@@ -24,6 +24,7 @@ use zipthink_providers::{
 
 use crate::{
     cancel::{RunBudget, RunSpec, Shared},
+    queue::{Class, PermitSet, Refused, Scheduler},
     switch::{REFUSED, Switch},
 };
 
@@ -228,6 +229,7 @@ pub struct Attempt {
     budget: RunBudget,
     token: CancellationToken,
     permit: Option<Permit>,
+    admitted: Option<PermitSet>,
 }
 
 impl Attempt {
@@ -318,9 +320,10 @@ impl Attempt {
             mut guard,
             budget,
             permit,
+            admitted,
             ..
         } = self;
-        drop((response, permit));
+        drop((response, permit, admitted));
         let trace = budget.trace_id().clone();
         let Some(evidence) = guard.free().or(evidence) else {
             done(guard.abandon()).await;
@@ -365,6 +368,7 @@ pub struct Coordinator {
     ledger: Option<Ledger>,
     tasks: TaskTracker,
     bypass: Switch,
+    admission: Option<(Scheduler, Class)>,
 }
 
 impl Coordinator {
@@ -375,7 +379,19 @@ impl Coordinator {
             ledger,
             tasks: TaskTracker::new(),
             bypass: Switch::default(),
+            admission: None,
         }
+    }
+
+    /// Every call of this coordinator takes `scheduler`'s permits, as work of
+    /// `class`, and holds them while its connection is open.
+    pub fn with_scheduler(mut self, scheduler: Scheduler, class: Class) -> Self {
+        self.admission = Some((scheduler, class));
+        self
+    }
+
+    pub fn scheduler(&self) -> Option<&Scheduler> {
+        self.admission.as_ref().map(|(scheduler, _)| scheduler)
     }
 
     /// While `switch` is on, only a main call with the request as it came and
@@ -406,7 +422,11 @@ impl Coordinator {
         policy: Arc<PolicyV1>,
         shutdown: &CancellationToken,
     ) -> Result<RunBudget, RunError> {
-        RunBudget::new(spec, policy, self.clock.clone(), shutdown)
+        let budget = RunBudget::new(spec, policy, self.clock.clone(), shutdown)?;
+        if let Some(scheduler) = self.scheduler() {
+            scheduler.watch(&budget.0);
+        }
+        Ok(budget)
     }
 
     /// Waits for the ledger writes that dropped or finished attempts started.
@@ -464,6 +484,7 @@ impl Coordinator {
             };
             if let Ok(attempt) = &mut outcome {
                 attempt.permit = None;
+                attempt.admitted = None;
             }
             let now = self.clock.now().map_err(|_| budget.expired())?;
             let until = now.monotonic.saturating_add(delay);
@@ -489,6 +510,12 @@ impl Coordinator {
         let bound = free.as_ref().unwrap_or(call.bound);
         let permit = match call.admit {
             Some(admit) => Some(budget.wait(admit()).await??),
+            None => None,
+        };
+        let admitted = match &self.admission {
+            Some((scheduler, class)) => {
+                Some(admit(scheduler, *class, budget, call.transport).await?)
+            }
             None => None,
         };
         budget.may_dispatch()?;
@@ -600,6 +627,7 @@ impl Coordinator {
                     budget: budget.clone(),
                     token,
                     permit,
+                    admitted,
                 }))
             }
             Err(error) => {
@@ -686,6 +714,25 @@ impl Coordinator {
             }
         }
     }
+}
+
+/// The permits of one send. A refusal reserved and sent nothing.
+async fn admit(
+    scheduler: &Scheduler,
+    class: Class,
+    budget: &RunBudget,
+    transport: &Transport,
+) -> Result<PermitSet, RunError> {
+    let spec = &budget.0.spec;
+    let provider = transport.destination().id().to_string();
+    let admitted = budget
+        .wait(scheduler.admit(&spec.project, &provider, class, budget.0.deadline))
+        .await?;
+    admitted.map_err(|refused| match refused {
+        Refused::Overloaded => RunError::new(ErrorCode::Capacity, spec.trace.clone())
+            .with_delivery(DeliveryState::NotSent),
+        Refused::Expired => budget.expired(),
+    })
 }
 
 /// What a call on a local connection holds: nothing, under a rate version that

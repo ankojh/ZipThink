@@ -186,6 +186,7 @@ async fn serve(address: SocketAddr, gateway: Gateway, native: Native, web: &Path
     let shutdown = Shutdown::new();
     let stop = shutdown.clone();
     let jobs = native.jobs();
+    let scheduler = native.scheduler();
     tokio::spawn(async move {
         tokio::select! {
             _ = interrupt.recv() => {}
@@ -194,6 +195,8 @@ async fn serve(address: SocketAddr, gateway: Gateway, native: Native, web: &Path
         stop.trigger();
         // Ends the event streams, which would otherwise hold the drain open.
         jobs.halt();
+        // Turns new work away, and cancels what outlasts the grace period.
+        scheduler.shutdown().await;
     });
     gateway
         .access_log(log)

@@ -188,6 +188,14 @@ impl Ledger {
     pub async fn reserve(&self, request: Reserve) -> Result<(), LedgerError> {
         let at = self.now()?;
         let failed = self.failed.clone();
+        // A cost that could not be settled later is not taken on.
+        let paid = request
+            .bound
+            .as_ref()
+            .is_ok_and(|bound| bound.amount != Usd::default());
+        if paid && !self.store.can_record() {
+            return Err(StoreError::Unavailable.into());
+        }
         self.store
             .write(move |c| Box::pin(reserve(c, request, failed, at)))
             .await

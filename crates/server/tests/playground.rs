@@ -5,18 +5,17 @@ use std::{net::SocketAddr, sync::Arc};
 use serde_json::{Value, json};
 use sqlx::{Connection as _, SqliteConnection, sqlite::SqliteConnectOptions};
 use tempfile::TempDir;
-use tokio::sync::Semaphore;
 use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
     Clock, InstallationConfig, Limit, LimitScope, ProjectId, builtin_registry, policy::Usd,
 };
 use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::Transport;
-use zipthink_runtime::Coordinator;
+use zipthink_runtime::{Coordinator, Limits, Scheduler};
 use zipthink_server::{
-    Authenticator, Controls, ControlsParts, Gateway, MAX_CONCURRENT_CALLS, Messages, MessagesParts,
-    Planner, Playground, PlaygroundParts, Policies, SelectedTarget, Shutdown, SystemClock, bind,
-    control_api, playground_routes,
+    Authenticator, Controls, ControlsParts, Gateway, Messages, MessagesParts, Planner, Playground,
+    PlaygroundParts, Policies, SelectedTarget, Shutdown, SystemClock, bind, control_api,
+    playground_routes,
 };
 use zipthink_store::{Persistence, resolve};
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
@@ -186,12 +185,12 @@ policy:
             registry: registry.clone(),
             sink: None,
             clock: clock.clone(),
-            permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
         },
         controls.clone(),
     );
     let (example, _) = mock(&[(200, ANSWER)], 0, true).await;
     let playground = Playground::new(PlaygroundParts {
+        scheduler: Scheduler::new(clock.clone(), Limits::default()),
         controls: controls.clone(),
         registry,
         clock: clock.clone(),

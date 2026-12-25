@@ -6,14 +6,12 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use tokio::sync::Semaphore;
 use zipthink_fixtures::{MockProvider, MockServer, Scenario, Script};
 use zipthink_providers::Transport;
 use zipthink_runtime::Coordinator;
 use zipthink_sdk::*;
 use zipthink_server::{
-    Authenticator, Gateway, MAX_CONCURRENT_CALLS, MESSAGES_PATH, Messages, MessagesParts, Shutdown,
-    bind, messages_routes,
+    Authenticator, Gateway, MESSAGES_PATH, Messages, MessagesParts, Shutdown, bind, messages_routes,
 };
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
 
@@ -286,7 +284,6 @@ async fn test_i03_2() {
         registry: zipthink_core::builtin_registry().unwrap(),
         sink: Some(gateway_events.clone()),
         clock: clock.clone(),
-        permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
     })
     .emitting();
     let auth = Authenticator::new(ProjectId::new("prj_test").unwrap(), clock.clone());

@@ -12,6 +12,7 @@ mod evidence;
 mod input;
 mod output;
 mod pipeline;
+mod queue;
 mod recovery;
 mod repair;
 mod switch;
@@ -30,6 +31,7 @@ pub use pipeline::{
     Admitted, Compressor, Event, FinalRoute, PipelineResult, PipelineStep, Reply, RunState, Watch,
     run_pipeline, same_system, transition,
 };
+pub use queue::{Buffered, Class, Limits, PermitSet, Refused, Scheduler, Snapshot};
 pub use recovery::{Outcome, Queue, Recovery, RecoveryError, RecoveryLimits, SecondCall, Step};
 pub use repair::{Blocked, RepairError, RepairOutcome, RepairStep, Settle, repair};
 pub use switch::Switch;

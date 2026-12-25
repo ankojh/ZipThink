@@ -13,7 +13,7 @@ use std::{
 use serde_json::{Value, json};
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use tempfile::TempDir;
-use tokio::sync::{Notify, Semaphore, mpsc};
+use tokio::sync::{Notify, mpsc};
 use zipthink_accounting::{Ledger, RateSheet, Reservation, Unbounded};
 use zipthink_core::{
     Admission, BoxFuture, Clock, EndpointId, ErrorCode, Event, EventKind, Fingerprint,
@@ -25,8 +25,8 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{CancellationToken, Transport, header::HeaderMap};
 use zipthink_runtime::{Call, Coordinator, Kind, Permit, RunSpec};
 use zipthink_server::{
-    Authenticator, Controls, ControlsParts, Gateway, MAX_CONCURRENT_CALLS, MESSAGES_PATH, Messages,
-    MessagesParts, Plan, Planner, Shutdown, SystemClock, bind, control_api, messages_routes,
+    Authenticator, Controls, ControlsParts, Gateway, MESSAGES_PATH, Messages, MessagesParts, Plan,
+    Planner, Shutdown, SystemClock, bind, control_api, messages_routes,
 };
 use zipthink_store::{Persistence, SqliteStore, resolve};
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
@@ -193,7 +193,6 @@ policy:
         registry: builtin_registry().unwrap(),
         sink: None,
         clock,
-        permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
     };
     let messages = Messages::controlled(parts, controls.clone());
     let routes = control_api(controls.clone());

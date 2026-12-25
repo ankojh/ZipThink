@@ -1,0 +1,20 @@
+{
+  "seed": 20260701,
+  "warm_up": 20,
+  "operations": 240,
+  "clients": 32,
+  "mix_percent": { "live": 50, "comparison": 25, "slow_stream": 15, "throttled": 10 },
+  "limits": {
+    "global": 8,
+    "project": 6,
+    "provider": 8,
+    "live_reserve": 2,
+    "queued_live": 32,
+    "queued_jobs": 32,
+    "grace_ms": 200,
+    "chunk_bytes": 64,
+    "buffered_bytes": 1024
+  },
+  "slow_reader_pause_ms": 2,
+  "retry_after_ms": 5
+}

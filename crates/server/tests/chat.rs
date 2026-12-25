@@ -4,7 +4,6 @@ use std::{net::SocketAddr, sync::Arc};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use tokio::sync::Semaphore;
 use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
     Event, EventKind, InstallationConfig, Limit, LimitScope, NativeEnvelope, PageRequest,
@@ -16,8 +15,8 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, openai::chat};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    Authenticator, CHAT_PATH, Gateway, MAX_CONCURRENT_CALLS, Messages, MessagesParts, Shutdown,
-    SystemClock, bind, chat_routes,
+    Authenticator, CHAT_PATH, Gateway, Messages, MessagesParts, Shutdown, SystemClock, bind,
+    chat_routes,
 };
 use zipthink_store::{Persistence, resolve};
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
@@ -130,7 +129,6 @@ policy:
             registry: builtin_registry().unwrap(),
             sink: None,
             clock,
-            permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
         };
         Messages::chat_completions(parts, None)
     });

@@ -5,7 +5,7 @@ use std::{ffi::OsString, path::Path, sync::Arc, time::Duration};
 
 use axum::Router;
 use serde_json::{Value, json};
-use tokio::{sync::Semaphore, task::JoinHandle};
+use tokio::task::JoinHandle;
 use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
     Clock, InstallationConfig, Limit, LimitScope, RunStore,
@@ -19,12 +19,12 @@ use zipthink_eval::{
 };
 use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, environment_lookup};
-use zipthink_runtime::Coordinator;
+use zipthink_runtime::{Class, Coordinator, Limits, Scheduler};
 use zipthink_server::{
-    Controls, ControlsParts, MAX_CONCURRENT_CALLS, Messages, MessagesParts, Planner, Playground,
-    PlaygroundParts, Policies, SelectedTarget, allowance_routes, chat_routes, compare_routes,
-    content_routes, control_api, messages_routes, playground_routes, privacy_routes,
-    reports_routes, responses_routes, reviews_routes, trace_routes,
+    Controls, ControlsParts, Messages, MessagesParts, Planner, Playground, PlaygroundParts,
+    Policies, SelectedTarget, allowance_routes, chat_routes, compare_routes, content_routes,
+    control_api, messages_routes, playground_routes, privacy_routes, reports_routes,
+    responses_routes, reviews_routes, trace_routes,
 };
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 
@@ -68,6 +68,7 @@ pub struct Native {
     playground: Arc<Playground>,
     /// The mocks of the playground's example.
     examples: [MockServer; 2],
+    scheduler: Scheduler,
 }
 
 /// The playground's answer: a diagnosis of the sample CI log, whatever is sent.
@@ -100,6 +101,8 @@ pub struct Installation {
     prices: RateSheet,
     /// The mock provider of a selected mock connection that names no address.
     mock: Option<MockServer>,
+    /// The one admission queue of this process.
+    scheduler: Scheduler,
 }
 
 impl Installation {
@@ -173,8 +176,9 @@ pub async fn installation(
     let mock = built_in_address(&mut connection, MOCK_SCENARIO, clock.clone()).await?;
     let (price_connection, sheet) = price_sheet(&connection);
     let prices = RateSheet::parse(sheet).map_err(|_| "a built-in price sheet is invalid")?;
-    // Comparison jobs have workers and a coordinator of their own, so that
-    // they take no permit from live requests.
+    // Live requests and comparison jobs share these limits. Jobs cannot use
+    // the permits kept for live requests.
+    let scheduler = Scheduler::new(clock.clone(), Limits::default());
     let queue = match &store {
         Some(store) => JobQueue::durable(store.clone(), clock.clone()),
         None => JobQueue::memory(clock.clone())
@@ -186,7 +190,8 @@ pub async fn installation(
     let local = connection.provider.as_str() == LOCAL_PROVIDER;
     let paid = match (&ledger, Transport::new(&connection, environment_lookup())) {
         (Some(ledger), Ok(transport)) if !local => Some(PaidDeps {
-            coordinator: Coordinator::new(clock.clone(), Some(ledger.clone())),
+            coordinator: Coordinator::new(clock.clone(), Some(ledger.clone()))
+                .with_scheduler(scheduler.clone(), Class::Job),
             ledger: ledger.clone(),
             runs: runs.clone(),
             transport,
@@ -244,6 +249,7 @@ pub async fn installation(
         price_connection,
         prices,
         mock,
+        scheduler,
     })
 }
 
@@ -267,6 +273,7 @@ pub async fn open(
         price_connection,
         prices,
         mock,
+        scheduler,
     } = installation(path, config, env, clock.clone()).await?;
 
     let planner = Planner::new(
@@ -301,7 +308,8 @@ pub async fn open(
         built_in_mock(&example_scenario(true), clock.clone()).await?,
     ];
     let parts = MessagesParts {
-        coordinator: Coordinator::new(clock.clone(), ledger.clone()),
+        coordinator: Coordinator::new(clock.clone(), ledger.clone())
+            .with_scheduler(scheduler.clone(), Class::Live),
         store: runs.clone(),
         capture: content.clone().filter(|_| capturing),
         // A connection without an origin refuses each request, not the start.
@@ -314,7 +322,6 @@ pub async fn open(
         // Nothing in this command stores tool-call metadata yet.
         sink: None,
         clock: clock.clone(),
-        permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
     };
     // Its own connection, transport and prices; everything else is shared.
     let openai = config.openai.as_ref();
@@ -329,7 +336,8 @@ pub async fn open(
             let prices =
                 RateSheet::parse(sheet).map_err(|_| "a built-in price sheet is invalid")?;
             let openai_parts = || MessagesParts {
-                coordinator: Coordinator::new(clock.clone(), ledger.clone()),
+                coordinator: Coordinator::new(clock.clone(), ledger.clone())
+                    .with_scheduler(scheduler.clone(), Class::Live),
                 store: parts.store.clone(),
                 capture: parts.capture.clone(),
                 transport: Transport::new(&named, environment_lookup()).ok(),
@@ -340,7 +348,6 @@ pub async fn open(
                 registry: parts.registry.clone(),
                 sink: None,
                 clock: clock.clone(),
-                permits: parts.permits.clone(),
             };
             let chat_parts = openai_parts();
             if let Some(transport) = &chat_parts.transport {
@@ -366,6 +373,7 @@ pub async fn open(
         secrets: environment_lookup(),
     });
     let playground = Playground::new(PlaygroundParts {
+        scheduler: scheduler.clone(),
         controls: controls.clone(),
         registry,
         clock: clock.clone(),
@@ -393,6 +401,7 @@ pub async fn open(
         controls,
         playground,
         examples,
+        scheduler,
     })
 }
 
@@ -545,6 +554,11 @@ impl Native {
         Some(content.merge(traces).merge(allowances).merge(compare))
     }
 
+    /// Its permits, queues and counters.
+    pub fn scheduler(&self) -> Scheduler {
+        self.scheduler.clone()
+    }
+
     /// The comparison jobs, to halt when a shutdown begins.
     pub fn jobs(&self) -> Arc<Jobs> {
         self.jobs.clone()
@@ -567,7 +581,10 @@ impl Native {
             controls: _,
             playground,
             examples,
+            scheduler,
         } = self;
+        // Accepted calls get the grace period; what is left is cancelled.
+        scheduler.shutdown().await;
         // Workers first: their ledger and job writes need the store.
         jobs.stop().await;
         messages.drain().await;

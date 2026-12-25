@@ -7,7 +7,6 @@ use std::{
 
 use bytes::Bytes;
 use http::{HeaderMap, HeaderValue};
-use tokio::sync::Semaphore;
 use zipthink_accounting::{Charge, Ledger, RateSheet};
 use zipthink_core::{
     AttemptId, AttemptRecord, Clock, ErrorCode, Event, EventSink, Fingerprint, IdempotencyKey,
@@ -19,12 +18,12 @@ use zipthink_core::{
 };
 use zipthink_decision::{ClientOffer, NativeCause, Route, Task, negotiate_handoff};
 use zipthink_engine::{
-    Caller, CancellationToken, Keyed, MAX_CONCURRENT_CALLS, MAX_PLANNED_BYTES, Messages,
-    MessagesParts, Plan, PlanInput, Planner, SESSION_HEADER, TASK_HEADER, Unsent,
+    Caller, CancellationToken, Keyed, MAX_PLANNED_BYTES, Messages, MessagesParts, Plan, PlanInput,
+    Planner, SESSION_HEADER, TASK_HEADER, Unsent,
 };
 use zipthink_eval::jobs::{Created, JobError, JobRequest, JobStatus, Jobs};
 use zipthink_providers::Transport;
-use zipthink_runtime::Coordinator;
+use zipthink_runtime::{Class, Coordinator, Limits, Scheduler};
 
 use crate::answer::{Answer, Registration, keep_originals};
 
@@ -274,7 +273,7 @@ impl ClientBuilder {
                 (none, "unpriced".into())
             }
         };
-        let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS));
+        let scheduler = Scheduler::new(clock.clone(), Limits::default());
         let provider = connection.provider.as_str();
         let protocols: &[Protocol] = match provider {
             "openai" => &[Protocol::OpenaiChatCompletions, Protocol::OpenaiResponses],
@@ -283,7 +282,8 @@ impl ClientBuilder {
         let mut services = Vec::new();
         for &protocol in protocols {
             let parts = MessagesParts {
-                coordinator: Coordinator::new(clock.clone(), ledger.clone()),
+                coordinator: Coordinator::new(clock.clone(), ledger.clone())
+                    .with_scheduler(scheduler.clone(), Class::Live),
                 store: store.clone(),
                 capture: None,
                 transport: Some(wire.transport(&connection)?),
@@ -294,7 +294,6 @@ impl ClientBuilder {
                 registry: registry()?,
                 sink: self.events.clone(),
                 clock: clock.clone(),
-                permits: permits.clone(),
             };
             let service = match protocol {
                 Protocol::OpenaiChatCompletions => Messages::chat_completions(parts, None),
