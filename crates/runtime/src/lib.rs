@@ -10,6 +10,7 @@ mod attempt;
 mod cancel;
 mod evidence;
 mod input;
+mod output;
 mod recovery;
 mod repair;
 
@@ -18,6 +19,10 @@ pub use cancel::{RunBudget, RunSpec};
 pub use evidence::{Retained, source_texts};
 pub use input::{
     HelperAsk, Input, InputChange, InputDraft, InputOptions, InputRecord, Second, draft, plan_input,
+};
+pub use output::{
+    Accounting, Answered, HelperAttempt, NoResult, OutputResult, OutputStep, Recipient, Renderer,
+    Switches, deliver_output, half_time, renderer_body,
 };
 pub use recovery::{Outcome, Queue, Recovery, RecoveryError, RecoveryLimits, SecondCall, Step};
 pub use repair::{Blocked, RepairError, RepairOutcome, RepairStep, Settle, repair};

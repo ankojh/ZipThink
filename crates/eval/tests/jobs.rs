@@ -77,11 +77,20 @@ impl Variant for Probe {
 
 /// The first `cases` cases of the core suite, as a suite of its own.
 fn suite(directory: &Path, cases: usize) -> Suite {
+    suite_of(directory, |nth, _| nth < cases)
+}
+
+/// The core cases that `keep` takes, by position and ID.
+fn suite_of(directory: &Path, keep: impl Fn(usize, &str) -> bool) -> Suite {
     let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/suites/core");
     let manifest = fs::read(core.join("manifest.json")).unwrap();
     let mut manifest: Value = serde_json::from_slice(&manifest).unwrap();
     let listed = manifest["cases"].as_array_mut().unwrap();
-    listed.truncate(cases);
+    let mut nth = 0;
+    listed.retain(|case| {
+        nth += 1;
+        keep(nth - 1, case["case_id"].as_str().unwrap())
+    });
     fs::create_dir_all(directory.join("cases")).unwrap();
     fs::create_dir_all(directory.join("shared")).unwrap();
     for case in listed {
@@ -1248,4 +1257,60 @@ async fn test_f05_3() {
     assert_eq!(rendering.disposition, Some(Disposition::VerifiedCandidate));
     let why = status.job.cells[0].reason.as_deref();
     assert_ne!(why, Some("expansion_unverified"));
+}
+
+/// F07: `template` and `expand` are the output arms; `handoff` delivers the
+/// same content as a record, without a renderer call.
+#[tokio::test]
+async fn test_f07_3_arms() {
+    let build: Value =
+        serde_json::from_str(include_str!("../../../fixtures/decisions/build.json")).unwrap();
+    let mut conflict = build.clone();
+    conflict["status"] = json!("conflict");
+    conflict["findings"] = json!([{
+        "claim": "The log says API_BASE_URL is present and also that it is unset.",
+        "evidence": ["log:80", "log:82"]}]);
+    for (case_id, record) in [("ci-01", build), ("ci-02", conflict)] {
+        let main = said("mock-small", &record.to_string());
+        let explained = said("mock-small", "Not an explanation.");
+        let mut h = harness(1, &[&main, &main, &explained, &main, &main]).await;
+        // Only the one build case is in the suite.
+        let directory = h.directory.path().join("suite");
+        fs::remove_dir_all(&directory).unwrap();
+        h.suite = suite_of(&directory, |_, id| id == case_id);
+        // The bound of a call over the long log is above the harness's cap.
+        reconfigure(&mut h, "max_spend_usd: \"1\"", "max_spend_usd: \"10\"");
+        let limit = Limit::Cap(Usd::parse("30").unwrap());
+        h.ledger
+            .set_limit(project(), LimitScope::Project, limit)
+            .await
+            .unwrap();
+
+        let jobs = h.jobs_of(Variants::builtin());
+        let mut scored = Vec::new();
+        for arm in ["template", "expand", "handoff", "compact"] {
+            let request = h.request(&[arm], 1, Some("10"));
+            let job = jobs.create(&scope(), &key(arm), request).await.unwrap();
+            // Reading the long log is slow in a debug build.
+            jobs.run_job(job.job_id.clone()).await.unwrap();
+            let status = jobs.status(&project(), job.job_id.clone()).await.unwrap();
+            let cell = &status.job.cells[0];
+            assert_eq!(cell.state, CellState::Completed, "{arm}: {:?}", cell.reason);
+            let trials = jobs.trials(&project(), job.job_id.clone()).await.unwrap();
+            assert_eq!(
+                trials[0].rendering.is_some(),
+                matches!(arm, "template" | "expand"),
+                "{arm}"
+            );
+            let scores = jobs.scores(&project(), job.job_id).await.unwrap();
+            let score = &scores[0].deterministic;
+            scored.push((cell.attempts.len(), score.success, score.checks.clone()));
+        }
+        // Only `expand` makes a second call.
+        let calls: Vec<usize> = scored.iter().map(|s| s.0).collect();
+        assert_eq!(calls, [1, 2, 1, 1], "{case_id}");
+        // The record is scored as the `compact` record it came from is.
+        assert_eq!(scored[2].1, scored[3].1, "{case_id}");
+        assert_eq!(scored[2].2, scored[3].2, "{case_id}");
+    }
 }

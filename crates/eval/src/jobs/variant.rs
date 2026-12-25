@@ -22,7 +22,7 @@ use zipthink_providers::{
     anthropic::messages::{Request, Response, Stop, unbilled_error},
     header::HeaderMap,
 };
-use zipthink_runtime::{Attempt, Call, Kind, RunBudget};
+use zipthink_runtime::{Attempt, Call, Kind, RunBudget, half_time};
 
 use super::{JobMode, PaidDeps, TrialKey};
 use crate::{
@@ -126,6 +126,12 @@ pub trait Variant: Send + Sync {
         None
     }
 
+    /// The record an arm hands on in place of the reply, for an arm that makes
+    /// no text. It is what gets scored.
+    fn record(&self, _case: &Case, _reply: &[u8]) -> Option<String> {
+        None
+    }
+
     /// Whether the job also asks the policy's renderer model to explain that
     /// decision, once, after the main call.
     fn renders(&self) -> bool {
@@ -223,7 +229,7 @@ pub struct Variants(BTreeMap<String, Arc<dyn Variant>>);
 
 impl Variants {
     /// The built-in arms: `direct`, `brevity`, `compact`, `template`,
-    /// `expand`, `cheap`, `cleanup`, `extract`, `assisted`, `keywords`,
+    /// `expand`, `handoff`, `cheap`, `cleanup`, `extract`, `assisted`, `keywords`,
     /// `input_local` and `input_assisted`.
     pub fn builtin() -> Self {
         let mut variants = Self::default();
@@ -383,15 +389,11 @@ impl PaidCell<'_> {
         kind: Kind,
         native: &NativeEnvelope,
     ) -> Result<Reply, NoReply> {
-        let limit = self.budget.remaining() / 2;
-        let now = self.clock.now().map_err(|_| NoReply::NotSent)?;
         let clock = self.clock;
+        clock.now().map_err(|_| NoReply::NotSent)?;
         let counted = self.helpers;
-        let reply = tokio::select! {
-            biased;
-            reply = self.exchange(kind, native) => Some(reply),
-            _ = clock.sleep_until(now.monotonic + limit) => None,
-        };
+        let budget = self.budget.clone();
+        let reply = half_time(clock, &budget, self.exchange(kind, native)).await;
         let Some(reply) = reply else {
             // Dropped mid-call: the attempt stays, with its cost unknown.
             let sent = !self.budget.unresolved().is_empty();

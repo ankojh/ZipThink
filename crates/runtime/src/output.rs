@@ -1,0 +1,514 @@
+//! One compact main call, then the form of the answer the client opted into:
+//! checked text for a person, or a [`HandoffV1`] record for an agent, with no
+//! renderer call.
+//!
+//! [`deliver_output`] is a library path. Live `/v1/messages` traffic does not
+//! use it. It never changes the caller's request and never makes a fallback
+//! call: it says whether one is permitted. It logs nothing.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    future::Future,
+    sync::{Arc, Mutex},
+};
+
+use serde_json::{json, value::RawValue};
+use zipthink_accounting::{Reservation, Unbounded};
+use zipthink_core::{
+    ActionReport, BoxFuture, ByteRange, Clock, DeliveryState, ErrorCode, NativeEnvelope, Protocol,
+    Resolve, RunError, SourceCaller, SourceHandle, SourceStore, policy::Alias,
+};
+use zipthink_decision::{
+    Allowlist, ArtifactScope, Artifacts, ClientOffer, Delivered, Disposition, EXPANSION_MAX_TOKENS,
+    ExpansionRequest, FailureClass, Fallback, Grounds, HandoffV1, NativeCause, Prepared,
+    ProvisionalExpansion, Receipts, RecipientScope, RequestContext, Route, SourceLabel, Status,
+    StopClass, Task, TemplateId, ValidatedDecision, generate, negotiate_handoff, prepare, template,
+    validate, verify_render,
+};
+use zipthink_providers::{Transport, anthropic::messages::Response, header::HeaderMap};
+
+use crate::{
+    attempt::{Admit, Call, Coordinator, Kind},
+    cancel::RunBudget,
+    evidence::{Retained, source_texts},
+    recovery::{Queue, may_replace},
+    repair::{RepairError, RepairStep, Settle, repair},
+};
+
+/// Largest reply that is read.
+const MAX_REPLY: usize = 1 << 20;
+
+/// The two strategies, each off unless turned on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Switches {
+    /// Checked text for people.
+    pub output: bool,
+    /// Records for agents.
+    pub handoff: bool,
+}
+
+/// The smaller model that may explain a decision to a person.
+#[derive(Clone, Copy)]
+pub struct Renderer<'a> {
+    pub transport: &'a Transport,
+    /// A model the policy permits on that connection.
+    pub model: &'a str,
+    pub price: &'a (dyn Fn(&NativeEnvelope) -> Result<Reservation, Unbounded> + Send + Sync),
+    pub settle: &'a Settle,
+}
+
+/// The agent an envelope is for, from server-side facts only.
+#[derive(Clone, Copy)]
+pub struct Recipient<'a> {
+    /// As it will read sources: its own run, not the originating one.
+    pub caller: &'a SourceCaller,
+    /// Where it may send what it reads.
+    pub destination: &'a Alias,
+    /// The aliases of the sources it is authorized to receive.
+    pub references: &'a BTreeSet<String>,
+}
+
+#[derive(Clone, Copy)]
+pub struct OutputStep<'a> {
+    pub coordinator: &'a Coordinator,
+    pub budget: &'a RunBudget,
+    /// The caller's request. It is read, never changed.
+    pub native: &'a NativeEnvelope,
+    pub transport: &'a Transport,
+    pub headers: &'a HeaderMap,
+    pub data_class: &'a str,
+    pub origin: Option<&'a str>,
+    pub actions: &'a ActionReport,
+    pub price: &'a (dyn Fn(&NativeEnvelope) -> Result<Reservation, Unbounded> + Send + Sync),
+    pub admit: Option<&'a Queue>,
+    pub settle: &'a Settle,
+    pub switches: Switches,
+    pub task: Task,
+    pub client: ClientOffer<'a>,
+    /// The sources as the model is told of them, and as the store holds them.
+    pub labels: &'a [SourceLabel],
+    pub retained: &'a [Retained],
+    pub store: &'a dyn SourceStore,
+    /// The originating run.
+    pub caller: &'a SourceCaller,
+    /// The connection of `transport`, as sources name it.
+    pub destination: &'a Alias,
+    pub receipts: &'a Receipts,
+    pub artifacts: &'a Artifacts,
+    pub template: TemplateId,
+    pub renderer: Option<Renderer<'a>>,
+    pub recipient: Option<Recipient<'a>>,
+}
+
+/// One extra call that may have reached a provider.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HelperAttempt {
+    /// Its `usage` object as written. `None` is unknown, never zero.
+    pub usage: Option<Vec<u8>>,
+}
+
+/// What each call reported, kept apart.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Accounting {
+    /// The main call's `usage` alone, as written. `None` is unknown.
+    pub native_usage: Option<Vec<u8>>,
+    pub repair: Option<HelperAttempt>,
+    pub expansion: Option<HelperAttempt>,
+    /// No judge is asked here, so there is none.
+    pub verification: Option<HelperAttempt>,
+}
+
+/// Why nothing can be delivered.
+#[derive(Debug)]
+pub enum NoResult {
+    /// A main call with no reply to check.
+    Call(RunError),
+    /// The provider answered with this error status.
+    Status(u16),
+    /// The reply did not validate, also after any repair.
+    Invalid(FailureClass),
+    /// Not even the checked template may be shown.
+    NoSafeOutput,
+    /// Cancelled or past the deadline before the final check.
+    Stopped,
+}
+
+#[derive(Debug)]
+pub enum Answered {
+    /// Nothing was sent. Forward the original request and its response as they
+    /// are, streamed if it asks for that.
+    Native(NativeCause),
+    Text {
+        /// Only text that passed the final check.
+        text: Delivered,
+        status: Status,
+        disposition: Disposition,
+    },
+    Record(Box<HandoffV1>),
+    NoResult {
+        reason: NoResult,
+        /// Whether one direct call may still answer the run: still safe and
+        /// affordable. The caller decides whether to make it.
+        fallback_permitted: bool,
+    },
+}
+
+#[derive(Debug)]
+pub struct OutputResult {
+    pub answer: Answered,
+    /// How the main reply ended. `None` if it did not arrive whole.
+    pub stop: Option<StopClass>,
+    pub spent: Accounting,
+}
+
+/// The body of the one renderer call: the instruction and the approved fields.
+pub fn renderer_body(model: &str, request: &ExpansionRequest) -> Vec<u8> {
+    json!({
+        "model": model,
+        "max_tokens": EXPANSION_MAX_TOKENS,
+        "stream": false,
+        "system": request.system(),
+        "messages": [{"role": "user", "content": request.user()}],
+    })
+    .to_string()
+    .into_bytes()
+}
+
+/// Runs a helper call within half of the time the run has left, so that the
+/// rest of the run keeps the other half. `None` if it took longer; the dropped
+/// call keeps its hold as unresolved.
+pub async fn half_time<F: Future>(
+    clock: &dyn Clock,
+    budget: &RunBudget,
+    work: F,
+) -> Option<F::Output> {
+    let limit = budget.remaining() / 2;
+    let now = clock.now().ok()?;
+    tokio::select! {
+        biased;
+        done = work => Some(done),
+        _ = clock.sleep_until(now.monotonic + limit) => None,
+    }
+}
+
+/// Makes the answer of one admitted run, or says why the native one stands.
+pub async fn deliver_output(step: OutputStep<'_>) -> OutputResult {
+    let mut spent = Accounting::default();
+    let mut stop = None;
+    let answer = answer(step, &mut spent, &mut stop).await;
+    OutputResult {
+        answer,
+        stop,
+        spent,
+    }
+}
+
+async fn answer(
+    step: OutputStep<'_>,
+    spent: &mut Accounting,
+    stop: &mut Option<StopClass>,
+) -> Answered {
+    let budget = step.budget;
+    let route = match negotiate_handoff(step.task, &step.client) {
+        Route::Native(cause) => return Answered::Native(cause),
+        route => route,
+    };
+    let (contract, record) = match &route {
+        Route::Record(contract) if step.switches.handoff => match step.recipient {
+            Some(recipient) => (contract, Some(recipient)),
+            None => return Answered::Native(NativeCause::NoRecipient),
+        },
+        Route::Text(contract) if step.switches.output => (contract, None),
+        _ => return Answered::Native(NativeCause::Disabled),
+    };
+    let prepared = prepare(&RequestContext {
+        native: step.native,
+        client: contract,
+        task: step.task,
+        sources: step.labels,
+        structured: None,
+    });
+    let (body, profile) = match prepared {
+        Prepared::Compact { body, profile, .. } => (body, profile),
+        Prepared::Native(reason) => return Answered::Native(NativeCause::Contract(reason)),
+    };
+    let sent = unstreamed(body)
+        .and_then(|body| NativeEnvelope::parse(Protocol::AnthropicMessages, body).ok());
+    let Some(sent) = sent else {
+        let reason = zipthink_decision::NativeReason::UnsupportedRequest;
+        return Answered::Native(NativeCause::Contract(reason));
+    };
+
+    let body = match main_call(&step, &sent).await {
+        Ok(body) => body,
+        Err(reason) => return refused(&step, reason),
+    };
+    let texts = source_texts(step.store, step.caller, step.destination, step.retained).await;
+    let generated = generate(profile, &body, true, &texts);
+    spent.native_usage = generated.usage;
+    *stop = generated.stop;
+    let scope = ArtifactScope::of(step.caller);
+    let grounds = Grounds {
+        sources: &texts,
+        receipts: step.receipts,
+        artifacts: step.artifacts,
+        scope: &scope,
+    };
+    let decision = match validate(generated.outcome, &grounds, &texts) {
+        Ok(decision) => decision,
+        Err(failure) => {
+            let used = Arc::new(Mutex::new(None));
+            let (kept, settle) = (used.clone(), step.settle);
+            let observed = |id: &_, status, body: &[u8]| {
+                *kept.lock().unwrap_or_else(|e| e.into_inner()) = Some(usage_of(body));
+                settle(id, status, body)
+            };
+            let outcome = repair(
+                failure,
+                RepairStep {
+                    coordinator: step.coordinator,
+                    budget,
+                    sent: &sent,
+                    transport: step.transport,
+                    headers: step.headers,
+                    data_class: step.data_class,
+                    origin: step.origin,
+                    actions: step.actions,
+                    price: step.price,
+                    admit: step.admit,
+                    settle: &observed,
+                    profile,
+                    grounds,
+                    evidence: &texts,
+                },
+            )
+            .await;
+            let used = used.lock().unwrap_or_else(|e| e.into_inner()).take();
+            let unread = matches!(&outcome.result, Err(RepairError::Call(error))
+                if error.safe().delivery != DeliveryState::NotSent);
+            spent.repair = used
+                .or(unread.then_some(None))
+                .map(|usage| HelperAttempt { usage });
+            match outcome.result {
+                Ok(decision) => decision,
+                Err(error) => {
+                    let class = match &error {
+                        RepairError::Blocked(_, f) | RepairError::Exhausted(f) => f.class,
+                        _ => FailureClass::Repairable,
+                    };
+                    return Answered::NoResult {
+                        reason: NoResult::Invalid(class),
+                        fallback_permitted: outcome.fallback_permitted,
+                    };
+                }
+            }
+        }
+    };
+    if stopped(budget) {
+        return refused(&step, NoResult::Stopped);
+    }
+
+    if let Some(recipient) = record {
+        let envelope = envelope(&step, &decision, recipient).await;
+        if stopped(budget) {
+            return refused(&step, NoResult::Stopped);
+        }
+        budget.commit();
+        return Answered::Record(Box::new(envelope));
+    }
+
+    let Some(template) = template(decision.task(), step.template) else {
+        return refused(&step, NoResult::NoSafeOutput);
+    };
+    let expansion = match step.renderer {
+        Some(renderer) => expand(&step, renderer, &decision, spent).await,
+        None => None,
+    };
+    let fallback = Fallback {
+        template: &template,
+        artifacts: step.artifacts,
+        scope: &scope,
+    };
+    let found = verify_render(&decision, expansion.as_ref(), &fallback, None);
+    if stopped(budget) {
+        return refused(&step, NoResult::Stopped);
+    }
+    let disposition = found.output.disposition();
+    let Some(text) = found.output.delivered().cloned() else {
+        return refused(&step, NoResult::NoSafeOutput);
+    };
+    budget.commit();
+    Answered::Text {
+        text,
+        status: decision.status(),
+        disposition,
+    }
+}
+
+fn stopped(budget: &RunBudget) -> bool {
+    budget.is_cancelled() || budget.remaining().is_zero()
+}
+
+fn refused(step: &OutputStep<'_>, reason: NoResult) -> Answered {
+    Answered::NoResult {
+        reason,
+        fallback_permitted: may_replace(step.budget, step.actions)
+            && !step.budget.remaining().is_zero(),
+    }
+}
+
+/// The compact request is read whole before it is checked. The client chose
+/// buffered delivery, so a streaming request is asked for in one piece. Every
+/// other value keeps its bytes.
+fn unstreamed(body: Vec<u8>) -> Option<Vec<u8>> {
+    let mut fields: BTreeMap<String, &RawValue> = serde_json::from_slice(&body).ok()?;
+    if fields.get("stream").is_none_or(|v| v.get() != "true") {
+        return Some(body);
+    }
+    fields.insert("stream".into(), serde_json::from_str("false").ok()?);
+    serde_json::to_vec(&fields).ok()
+}
+
+fn usage_of(body: &[u8]) -> Option<Vec<u8>> {
+    Response::read(body).usage.map(|usage| usage.to_vec())
+}
+
+/// Sends the main call, reads it whole and settles it.
+async fn main_call(step: &OutputStep<'_>, sent: &NativeEnvelope) -> Result<Vec<u8>, NoResult> {
+    let bound = (step.price)(sent);
+    let queued = step
+        .admit
+        .map(|queue| move || -> BoxFuture<'_, _> { queue() });
+    let call = Call {
+        kind: Kind::Main,
+        transport: step.transport,
+        native: sent,
+        headers: step.headers,
+        data_class: step.data_class,
+        origin: step.origin,
+        bound: &bound,
+        admit: queued.as_ref().map(|admit| admit as Admit<'_>),
+    };
+    let mut attempt = step
+        .coordinator
+        .dispatch(step.budget, call)
+        .await
+        .map_err(NoResult::Call)?;
+    let body = match attempt.read_to_end(MAX_REPLY).await {
+        Ok(body) => body,
+        Err(error) => {
+            attempt.finish(None).await.map_err(NoResult::Call)?;
+            return Err(NoResult::Call(error));
+        }
+    };
+    let status = attempt.status();
+    let evidence = (step.settle)(attempt.id(), status, &body);
+    attempt.finish(evidence).await.map_err(NoResult::Call)?;
+    match status {
+        200..=299 => Ok(body),
+        _ => Err(NoResult::Status(status)),
+    }
+}
+
+/// The one renderer call. Any failure leaves the checked template.
+async fn expand(
+    step: &OutputStep<'_>,
+    renderer: Renderer<'_>,
+    decision: &ValidatedDecision,
+    spent: &mut Accounting,
+) -> Option<ProvisionalExpansion> {
+    let budget = step.budget;
+    // Nothing more is spent while a cost is unknown.
+    if !budget.unresolved().is_empty() {
+        return None;
+    }
+    let allowed = match renderer.transport.destination().renderer_fields() {
+        Some(fields) => Allowlist::only(fields.iter().map(Alias::as_str)),
+        None => Allowlist::all(),
+    };
+    let request = ExpansionRequest::new(decision, &allowed).ok()?;
+    let body = renderer_body(renderer.model, &request);
+    let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body).ok()?;
+    let bound = (renderer.price)(&native);
+    // The client's headers belong to the main connection.
+    let headers = HeaderMap::new();
+    let call = Call {
+        kind: Kind::Renderer,
+        transport: renderer.transport,
+        native: &native,
+        headers: &headers,
+        data_class: step.data_class,
+        origin: step.origin,
+        bound: &bound,
+        admit: None,
+    };
+    let exchange = async {
+        let mut attempt = step.coordinator.dispatch(budget, call).await?;
+        spent.expansion = Some(HelperAttempt::default());
+        let body = match attempt.read_to_end(MAX_REPLY).await {
+            Ok(body) => body,
+            Err(error) => {
+                attempt.finish(None).await?;
+                return Err(error);
+            }
+        };
+        let status = attempt.status();
+        spent.expansion = Some(HelperAttempt {
+            usage: usage_of(&body),
+        });
+        let evidence = (renderer.settle)(attempt.id(), status, &body);
+        attempt.finish(evidence).await?;
+        match status {
+            200..=299 => Ok(body),
+            _ => Err(RunError::new(
+                ErrorCode::UpstreamRejected,
+                budget.trace_id().clone(),
+            )),
+        }
+    };
+    let reply = half_time(&*budget.0.clock, budget, exchange).await;
+    // Dropped or failed after it may have left: its cost is unknown.
+    if spent.expansion.is_none() && !budget.unresolved().is_empty() {
+        spent.expansion = Some(HelperAttempt::default());
+    }
+    request.parse(&reply?.ok()?).ok()
+}
+
+/// The record, with a handle only for a source the recipient is authorized for
+/// and can still read once the originating run has ended.
+async fn envelope(
+    step: &OutputStep<'_>,
+    decision: &ValidatedDecision,
+    recipient: Recipient<'_>,
+) -> HandoffV1 {
+    let mut live: BTreeMap<String, SourceHandle> = BTreeMap::new();
+    // Request memory answers its own run only, so a recipient that claims to be
+    // that run is given nothing.
+    let later = recipient.caller.run != step.caller.run;
+    for source in step.retained {
+        let cited = decision.revisions().get(&source.alias) == Some(&source.revision);
+        if !later || !cited || !recipient.references.contains(&source.alias) {
+            continue;
+        }
+        let read = Resolve {
+            handle: source.handle.clone(),
+            revision: source.revision,
+            ranges: vec![ByteRange::new(0, source.bytes)],
+            destination: recipient.destination.clone(),
+        };
+        if step.store.resolve(recipient.caller, &read).await.is_ok() {
+            live.insert(source.alias.clone(), source.handle.clone());
+        }
+    }
+    let scope = RecipientScope {
+        audience: zipthink_decision::Audience::Agent,
+        project: recipient.caller.project().as_str().to_owned(),
+        principal: recipient.caller.principal().as_str().to_owned(),
+        session: recipient
+            .caller
+            .session
+            .as_ref()
+            .map(|s| s.as_str().to_owned()),
+    };
+    HandoffV1::new(decision, scope, recipient.references, &live)
+}

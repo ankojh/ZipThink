@@ -2,7 +2,7 @@
 //! Anything a client's contract might forbid, or that is not known, means the
 //! native request and reply are left alone.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use zipthink_core::capability::{Feature, NativeFeatures};
 
 use crate::{
@@ -19,7 +19,7 @@ pub enum Asked {
     Unknown,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Audience {
     #[default]

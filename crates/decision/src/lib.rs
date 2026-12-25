@@ -17,6 +17,7 @@ pub mod evidence;
 pub mod expand;
 pub mod fidelity;
 pub mod generate;
+pub mod handoff;
 pub mod profiles;
 pub mod templates;
 pub mod types;
@@ -39,6 +40,10 @@ pub use generate::{
     Binding, Candidate, Generated, Malformed, MissingContext, Outcome, PROMPT_VERSION, Place,
     Prepared, REPAIR_VERSION, RequestContext, SCHEMA_VERSION, SourceLabel, StopClass, Structured,
     TextFormat, generate, prepare, repair_request,
+};
+pub use handoff::{
+    Claim, ClientOffer, Delivery, HANDOFF_VERSION, HandoffDecision, HandoffError, HandoffV1,
+    NativeCause, Provenance, RecipientScope, Reference, ReferenceKind, Route, negotiate_handoff,
 };
 pub use profiles::{Profile, Slot, StatusRule, profile, profiles};
 pub use templates::{

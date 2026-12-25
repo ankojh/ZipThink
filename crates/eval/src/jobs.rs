@@ -30,11 +30,9 @@ use zipthink_core::{
     config::DEFAULT_DATA_CLASS,
     policy::{Alias, Mode, Storage, Usd},
 };
-use zipthink_decision::{
-    Allowlist, EXPANSION_MAX_TOKENS, ExpansionRequest, ProvisionalExpansion, ValidatedDecision,
-};
+use zipthink_decision::{Allowlist, ExpansionRequest, ProvisionalExpansion, ValidatedDecision};
 use zipthink_providers::{Ask, Transport};
-use zipthink_runtime::{Coordinator, Kind, RunSpec};
+use zipthink_runtime::{Coordinator, Kind, RunSpec, renderer_body};
 
 pub use queue::{Claim, JobQueue};
 pub use review::{
@@ -1038,7 +1036,14 @@ impl Jobs {
             Some(body) if checked => variant.rendered(case, body.bytes()),
             _ => None,
         };
-        let mut answer = answer.and_then(|body| Answer::from_message(body.bytes()));
+        let record = match &answer {
+            Some(body) if checked => variant.record(case, body.bytes()),
+            _ => None,
+        };
+        let mut answer = match record {
+            Some(record) => Some(Answer::text(record)),
+            None => answer.and_then(|body| Answer::from_message(body.bytes())),
+        };
         let mut undeliverable = false;
         if let Some(decision) = rendered {
             let mut rendering = Rendering::of(&decision, variant.renders());
@@ -1130,7 +1135,14 @@ impl Jobs {
             Some(body) if checked => variant.rendered(case, body),
             _ => None,
         };
-        let mut answer = answer.as_deref().and_then(Answer::from_message);
+        let record = match &answer {
+            Some(body) if checked => variant.record(case, body),
+            _ => None,
+        };
+        let mut answer = match record {
+            Some(record) => Some(Answer::text(record)),
+            None => answer.as_deref().and_then(Answer::from_message),
+        };
         let mut explained = None;
         let mut undeliverable = false;
         if let Some(decision) = rendered {
@@ -1281,14 +1293,7 @@ impl Jobs {
             rendering.state = RenderState::Blocked;
             "renderer_fields_denied"
         })?;
-        let body = serde_json::json!({
-            "model": model,
-            "max_tokens": EXPANSION_MAX_TOKENS,
-            "stream": false,
-            "system": request.system(),
-            "messages": [{"role": "user", "content": request.user()}],
-        });
-        let native = native(body.to_string().into_bytes())?;
+        let native = native(renderer_body(model, &request))?;
         if cell.bound(&native).is_err() {
             return Err("renderer_unpriced");
         }

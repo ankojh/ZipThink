@@ -10,6 +10,7 @@ pub mod cleanup;
 pub mod compact;
 pub mod expand;
 pub mod extract;
+pub mod handoff;
 pub mod input;
 
 use std::{collections::BTreeSet, sync::Arc};
@@ -528,6 +529,7 @@ pub(crate) fn register(variants: &mut Variants) {
     variants.register(Arc::new(compact::Compact));
     variants.register(Arc::new(expand::Render { expand: false }));
     variants.register(Arc::new(expand::Render { expand: true }));
+    variants.register(Arc::new(handoff::Handoff));
     variants.register(Arc::new(Cheap));
     variants.register(Arc::new(cleanup::Cleanup));
     variants.register(Arc::new(extract::Extract));

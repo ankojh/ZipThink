@@ -27,6 +27,9 @@ const MAX_REPLY: usize = 1 << 20;
 /// What an attempt cost, from its ID, status and body.
 pub type Settle = dyn Fn(&AttemptId, u16, &[u8]) -> Option<Evidence> + Send + Sync;
 
+/// A [`Settle`] that may borrow from its caller.
+type Observer<'a> = dyn Fn(&AttemptId, u16, &[u8]) -> Option<Evidence> + Send + Sync + 'a;
+
 /// What the repair call is made and checked with.
 #[derive(Clone, Copy)]
 pub struct RepairStep<'a> {
@@ -48,7 +51,7 @@ pub struct RepairStep<'a> {
     pub admit: Option<&'a Queue>,
     /// What the second attempt cost, from its status and body. `None` keeps
     /// its hold as unresolved.
-    pub settle: &'a Settle,
+    pub settle: &'a Observer<'a>,
     pub profile: &'static Profile,
     /// The same sources, receipts and artifacts the first reply was checked
     /// against.
