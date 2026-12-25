@@ -89,6 +89,8 @@ const REJECTED: Trace = {
   run_id: "run_1",
   task_id: "task_1",
   session_id: null,
+  caller_outcome: null,
+  evaluator_result: null,
   endpoint: "v1.messages",
   created_at_unix_ms: 0,
   route: null,

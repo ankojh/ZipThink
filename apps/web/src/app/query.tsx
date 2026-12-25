@@ -4,12 +4,12 @@
 
 import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
 
-import { ApiError } from "./api";
+import { ZipThinkError } from "@zipthink/client";
 
 export type QueryState<T> =
   | { status: "loading"; data?: undefined; error?: undefined }
   | { status: "ok"; data: T; error?: undefined }
-  | { status: "error"; data?: undefined; error: ApiError };
+  | { status: "error"; data?: undefined; error: ZipThinkError };
 
 type Fetcher<T> = (signal: AbortSignal) => Promise<T>;
 
@@ -90,7 +90,7 @@ export class QueryCache {
       (error: unknown) =>
         finish({
           status: "error",
-          error: error instanceof ApiError ? error : new ApiError("failed"),
+          error: error instanceof ZipThinkError ? error : new ZipThinkError("failed"),
         }),
     );
     return entry;

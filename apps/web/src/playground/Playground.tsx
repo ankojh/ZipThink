@@ -1,6 +1,8 @@
 import { useEffect, useReducer, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
-import { ApiError, type ApiClient } from "../app/api";
+import { ZipThinkError, type Schemas } from "@zipthink/client";
+import type { BrowserClient } from "@zipthink/client/browser";
+
 import { useQuery } from "../app/query";
 import { QueryStatus } from "../app/QueryStatus";
 import { Link } from "../app/router";
@@ -8,7 +10,7 @@ import { useSession } from "../app/SessionProvider";
 import { money, reason as reasonWords } from "../traces/format";
 import type { Costs, Trace } from "../traces/types";
 import { readFiles } from "./input";
-import { answerReader } from "./sse";
+import { read } from "./sse";
 import {
   blank,
   busy,
@@ -20,23 +22,12 @@ import {
   type Result,
   type State,
   type Submission,
-  type TargetId,
 } from "./state";
 
 const ROOT = "/zipthink/v1/playground";
 const EXAMPLE_NOTE = "Built-in example. No model is called.";
 
-interface Target {
-  id: TargetId;
-  connection: string;
-  reason: string | null;
-  models: string[];
-}
-
-interface Targets {
-  targets: Target[];
-  max_tokens: number;
-}
+type Targets = Schemas["PlaygroundTargets"];
 
 const WORDS: Record<string, string> = {
   missing_credential: "its API key is not set",
@@ -54,17 +45,20 @@ const WORDS: Record<string, string> = {
 };
 
 function words(error: unknown): string {
-  if (!(error instanceof ApiError)) return "The gateway could not answer.";
+  if (!(error instanceof ZipThinkError)) return "The gateway could not answer.";
   if (error.kind === "offline") return "The gateway could not be reached.";
   if (error.reason) return WORDS[error.reason] ?? `Refused: ${error.reason.replaceAll("_", " ")}.`;
   if (error.code) return `Refused: ${error.code.replaceAll("_", " ")}.`;
   return `The provider returned an error (HTTP ${error.status}).`;
 }
 
+const UNFINISHED: [Ending, string] = ["partial", "Partial: the answer stopped before it finished."];
+
 /** How a run that threw ended. */
 function broken(error: unknown, cancelled: boolean): [Ending, string] {
   if (cancelled) return ["cancelled", "Cancelled. The answer is not complete."];
-  if (error instanceof ApiError && error.kind === "offline") {
+  if (error instanceof ZipThinkError && error.kind === "truncated") return UNFINISHED;
+  if (error instanceof ZipThinkError && error.kind === "offline") {
     return [
       "failed",
       "The connection failed, so the result is unknown. It was not sent again: check Sessions first.",
@@ -75,44 +69,37 @@ function broken(error: unknown, cancelled: boolean): [Ending, string] {
 
 /** Sends the previewed draft once and reports what comes back. */
 async function send(
-  api: ApiClient,
+  api: BrowserClient,
   body: Submission & { preview_revision: string },
   key: string,
   signal: AbortSignal,
   dispatch: (action: Action) => void,
 ): Promise<void> {
-  const hear = answerReader();
   let answer = "";
   let stopReason: string | undefined;
   let stopped = false;
   let failed = false;
   let ending: [Ending, string];
   try {
-    await api.stream(
-      `${ROOT}/runs`,
+    const events = api.runPlayground(body, {
+      idempotencyKey: key,
       signal,
-      async (piece) => {
-        const heard = hear(piece);
-        answer += heard.text;
-        stopReason = heard.stopReason ?? stopReason;
-        stopped ||= heard.stopped;
-        failed ||= heard.failed;
-        if (heard.text) dispatch({ type: "text", key, text: heard.text });
-        return !stopped && !failed;
+      onResponse: (headers) => {
+        const traceId = headers.get("x-zipthink-trace-id");
+        if (traceId) dispatch({ type: "headers", key, traceId });
       },
-      {
-        method: "POST",
-        body,
-        idempotencyKey: key,
-        onResponse: (headers) => {
-          const traceId = headers.get("x-zipthink-trace-id");
-          if (traceId) dispatch({ type: "headers", key, traceId });
-        },
-      },
-    );
+    });
+    for await (const batch of events) {
+      const heard = read(batch);
+      answer += heard.text;
+      stopReason = heard.stopReason ?? stopReason;
+      stopped ||= heard.stopped;
+      failed ||= heard.failed;
+      if (heard.text) dispatch({ type: "text", key, text: heard.text });
+    }
     if (signal.aborted) ending = broken(null, true);
     else if (failed) ending = ["failed", "The provider sent an error. The answer is not complete."];
-    else if (!stopped) ending = ["partial", "Partial: the answer stopped before it finished."];
+    else if (!stopped) ending = UNFINISHED;
     else if (stopReason === "max_tokens") ending = ["cut", "Cut off at the answer's token limit."];
     else if (stopReason === "refusal") ending = ["refused", "The model refused."];
     else if (!answer.trim()) ending = ["partial", "The answer holds no text."];
@@ -125,15 +112,14 @@ async function send(
 
 /** Reads the run's trace until its end and cost are recorded, or gives up. */
 async function follow(
-  api: ApiClient,
+  api: BrowserClient,
   traceId: string,
   signal: AbortSignal,
   found: (trace: Trace) => void,
 ) {
   for (let tries = 0; tries < 20 && !signal.aborted; tries += 1) {
     try {
-      const path = `/zipthink/v1/traces/${encodeURIComponent(traceId)}`;
-      const trace = await api.request<Trace>(path, { signal });
+      const trace = await api.getTrace(traceId, { signal });
       found(trace);
       if (trace.transport.reason_code !== null && trace.cost.pending_attempts === 0) return;
     } catch {
@@ -145,7 +131,7 @@ async function follow(
 
 export function Playground() {
   const { api } = useSession();
-  const query = useQuery<Targets>(ROOT, (signal) => api.request(ROOT, { signal }), { fresh: true });
+  const query = useQuery<Targets>(ROOT, (signal) => api.getPlayground({ signal }), { fresh: true });
   if (query.status !== "ok") return <QueryStatus error={query.error} retry={query.reload} />;
   return <Desk setup={query.data} />;
 }
@@ -205,11 +191,7 @@ function Desk({ setup }: { setup: Targets }) {
     const { version } = state;
     dispatch({ type: "preview" });
     try {
-      const answer = await api.request<Preview>(`${ROOT}/preview`, {
-        method: "POST",
-        body: sent,
-        signal: reading.current.signal,
-      });
+      const answer = await api.previewPlayground(sent, { signal: reading.current.signal });
       dispatch({ type: "previewed", version, answer, sent });
     } catch (error) {
       dispatch({ type: "refused", version, message: words(error) });
@@ -409,7 +391,7 @@ function PolicyChoice({ value, onChange }: { value: string; onChange: (id: strin
   const path = "/zipthink/v1/policies";
   const query = useQuery<{ policies?: { id: string; active: unknown; problem: unknown }[] }>(
     path,
-    (signal) => api.request(path, { signal }),
+    (signal) => api.listPolicies({ signal }),
     { fresh: true },
   );
   const usable = query.data?.policies?.filter((policy) => policy.active && !policy.problem) ?? [];

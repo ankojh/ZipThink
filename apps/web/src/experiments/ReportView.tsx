@@ -33,7 +33,7 @@ const range = (i: Interval, unit: string) =>
 export function ReportView({ id, cells }: { id: string; cells: Cell[] }) {
   const { api } = useSession();
   const path = `/zipthink/v1/reports/${encodeURIComponent(id)}`;
-  const result = useQuery<Report>(path, (signal) => api.request(path, { signal }), {
+  const result = useQuery<Report>(path, (signal) => api.getReport(id, { signal }), {
     fresh: true,
   });
   return (

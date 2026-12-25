@@ -3,17 +3,12 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
+import type { Schemas } from "@zipthink/client";
+
 import { useSession } from "./SessionProvider";
 
-export interface Bypass {
-  enabled: boolean;
-  revision: number;
-  reason_code: string | null;
-  actor: string | null;
-  durable: boolean;
-}
+export type Bypass = Schemas["Bypass"];
 
-const PATH = "/zipthink/v1/bypass";
 const EVERY_MS = 30_000;
 
 interface Value {
@@ -37,7 +32,7 @@ export function BypassProvider({ children }: { children: ReactNode }) {
     const mine = ++asked.current;
     let answer: Bypass | null = null;
     try {
-      const data = await api.request<Partial<Bypass>>(PATH);
+      const data: Partial<Bypass> = await api.getBypass();
       if (typeof data.enabled === "boolean") answer = data as Bypass;
     } catch {
       // Unknown, as for an answer that does not read.

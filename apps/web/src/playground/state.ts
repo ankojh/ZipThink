@@ -1,5 +1,7 @@
 // The playground as a pure reducer. Everything here is held in memory only.
 
+import type { Schemas } from "@zipthink/client";
+
 import type { Trace } from "../traces/types";
 import { sampleLog, SAMPLE_TEXT, type Attachment } from "./input";
 
@@ -22,29 +24,9 @@ export interface Draft {
 }
 
 /** The body of a preview, and with the preview's revision of a run. */
-export interface Submission {
-  target: TargetId;
-  messages: Turn[];
-  attachments: { name: string; text: string }[];
-  model: string;
-  policy: string | null;
-  audience: string | null;
-  stream: true;
-  cap: string | null;
-  session: string;
-}
-
-export interface Preview {
-  revision: string;
-  destination: { connection: string; origin: string };
-  model: string;
-  max_tokens: number;
-  max_cost_usd: string | null;
-  cap: string | null;
-  blocked: "cost_unknown" | "above_cap" | null;
-  audience: string;
-  plan: { revision: { policy: string; bypass: number }; bypass: boolean };
-}
+export type Submission = Schemas["PlaygroundDraft"] &
+  Required<Pick<Schemas["PlaygroundDraft"], "attachments">>;
+export type Preview = Schemas["PlaygroundPreview"];
 
 export type Ending = "final" | "partial" | "cut" | "refused" | "cancelled" | "failed";
 

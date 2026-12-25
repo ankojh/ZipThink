@@ -3,26 +3,13 @@ import { useState } from "react";
 import { useQuery } from "../app/query";
 import { QueryStatus } from "../app/QueryStatus";
 import { Link } from "../app/router";
+import type { Schemas } from "@zipthink/client";
+
 import { useSession } from "../app/SessionProvider";
 import { chatExample, curlExample, reasonText, restartSteps } from "./examples";
 
-export interface Connection {
-  alias: string;
-  auth_kind: string;
-  env_name?: string;
-  status: "ready" | "missing_credential" | "disabled";
-  reason?: string;
-  protocol?: string;
-  local?: boolean;
-}
-
-export interface Route {
-  protocol: string;
-  path: string;
-  status: Connection["status"];
-  env_name?: string;
-  reason?: string;
-}
+export type Connection = Schemas["Connection"];
+export type Route = Schemas["ProtocolRoute"];
 
 const STATUS = {
   ready: "Ready (configured locally; no provider was contacted)",
@@ -38,10 +25,10 @@ const PROTOCOLS: Record<string, string> = {
 export function ConnectionSetup() {
   const { api } = useSession();
   const connections = useQuery("connections", (signal) =>
-    api.request<{ items: Connection[] }>("/zipthink/v1/connections", { signal }),
+    api.listConnections({ signal }),
   );
   const capabilities = useQuery("capabilities", (signal) =>
-    api.request<{ protocols: Route[] }>("/zipthink/v1/capabilities", { signal }),
+    api.getCapabilities({ signal }),
   );
   const [chosen, setChosen] = useState<string | null>(null);
 

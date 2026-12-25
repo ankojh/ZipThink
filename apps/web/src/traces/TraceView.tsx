@@ -29,14 +29,14 @@ function returnTarget(search: string): string {
 export function TraceView({ id }: { id: string }) {
   const { api } = useSession();
   const path = `/zipthink/v1/traces/${encodeURIComponent(id)}`;
-  const result = useQuery<Trace>(path, (signal) => api.request(path, { signal }), {
+  const result = useQuery<Trace>(path, (signal) => api.getTrace(id, { signal }), {
     fresh: true,
   });
   const back = returnTarget(useSearch());
   const trace = result.data;
   const privacy = useQuery<Privacy>(
     "/zipthink/v1/privacy",
-    (signal) => api.request("/zipthink/v1/privacy", { signal }),
+    (signal) => api.getPrivacy({ signal }),
     { fresh: true },
   );
   const captured = trace && Object.values(trace.capture).includes("captured");

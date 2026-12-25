@@ -4,17 +4,17 @@
 import { useState } from "react";
 
 import { QueryStatus } from "../app/QueryStatus";
+import { exportPolicyPath } from "@zipthink/client/browser";
+
 import { useSession } from "../app/SessionProvider";
 import { useQuery } from "../app/query";
 import { Link } from "../app/router";
 import { DiffTable } from "./DiffTable";
 import {
-  exportPath,
   policyPath,
   problem,
   short,
   VERSION,
-  type Checked,
   type Shown,
   type Sourced,
 } from "./model";
@@ -28,7 +28,7 @@ interface Compared {
 
 export function Revisions({ id }: { id: string }) {
   const { api } = useSession();
-  const result = useQuery<Shown>(policyPath(id), (signal) => api.request(policyPath(id), { signal }), {
+  const result = useQuery<Shown>(policyPath(id), (signal) => api.getPolicy(id, { signal }), {
     fresh: true,
   });
   const [compared, setCompared] = useState<Compared>();
@@ -39,9 +39,9 @@ export function Revisions({ id }: { id: string }) {
   const wasActive = new Set(history.map((event) => event.revision));
 
   const effective = async (revision: string) => {
-    const document = await api.request(exportPath(id, revision));
-    const path = `${policyPath(id)}/validate`;
-    return (await api.request<Checked>(path, { method: "POST", body: document })).effective;
+    const document = await api.exportPolicy(id, revision);
+    const raw = { type: "application/json", text: JSON.stringify(document) };
+    return (await api.validatePolicy(id, raw)).effective;
   };
   const compare = async (revision: string) => {
     if (!active) return;
@@ -57,10 +57,7 @@ export function Revisions({ id }: { id: string }) {
   const rollBack = async (chosen: Compared) => {
     setMessage("");
     try {
-      await api.request(`${policyPath(id)}/rollback`, {
-        method: "POST",
-        body: { revision: chosen.revision, expected_active: chosen.active },
-      });
+      await api.rollbackPolicy(id, { revision: chosen.revision, expected_active: chosen.active });
       setMessage(
         `Rolled back. Strategy before: ${String(strategy(chosen.before))}. Strategy now: ${String(strategy(chosen.after))}.`,
       );
@@ -108,7 +105,7 @@ export function Revisions({ id }: { id: string }) {
                 </td>
                 <td>
                   <span className="actions">
-                    <a href={exportPath(id, item.revision)} download={`${id}.json`}>
+                    <a href={exportPolicyPath(id, item.revision)} download={`${id}.json`}>
                       Export
                     </a>
                     <Link href={`/policies/${id}?revision=${encodeURIComponent(item.revision)}`}>

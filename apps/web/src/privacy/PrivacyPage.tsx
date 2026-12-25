@@ -36,7 +36,7 @@ export function PrivacyPage() {
   const { api, state } = useSession();
   const privacy = useQuery<Privacy>(
     "/zipthink/v1/privacy",
-    (signal) => api.request("/zipthink/v1/privacy", { signal }),
+    (signal) => api.getPrivacy({ signal }),
     { fresh: true },
   );
   const project = state.phase === "signed_in" ? state.project : "";
@@ -102,7 +102,7 @@ function Selection({ canDelete }: { canDelete: boolean }) {
   const { api } = useSession();
   const runs = useQuery<RunPage>(
     "/zipthink/v1/traces",
-    (signal) => api.request("/zipthink/v1/traces", { signal }),
+    (signal) => api.listTraces({}, { signal }),
     { fresh: true },
   );
   const [selected, setSelected] = useState<string[]>([]);

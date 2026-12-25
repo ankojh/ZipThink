@@ -12,7 +12,11 @@
     "noUnusedParameters": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@zipthink/client": ["../../packages/client/src/index.ts"],
+      "@zipthink/client/browser": ["../../packages/client/src/browser.ts"]
+    }
   },
   "include": ["src"]
 }

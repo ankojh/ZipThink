@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 
-import { ApiError } from "../app/api";
+import { ZipThinkError, type Schemas } from "@zipthink/client";
 import { QueryStatus } from "../app/QueryStatus";
 import { useSession } from "../app/SessionProvider";
 import { Link, useSearch } from "../app/router";
@@ -13,10 +13,8 @@ import { DiffTable } from "./DiffTable";
 import { FieldRow } from "./FieldRow";
 import { FIELDS, GROUPS } from "./fields";
 import {
-  exportPath,
   fromDocument,
   keyOf,
-  policyPath,
   problem,
   short,
   toDocument,
@@ -50,11 +48,11 @@ export function PolicyEditor({ id }: { id: string }) {
   const wanted = new URLSearchParams(useSearch()).get("revision");
   const list = useQuery<Listed>(
     "/zipthink/v1/policies",
-    (signal) => api.request("/zipthink/v1/policies", { signal }),
+    (signal) => api.listPolicies({ signal }),
     { fresh: true },
   );
   const connections = useQuery<{ items: { alias: string }[] }>("connections", (signal) =>
-    api.request("/zipthink/v1/connections", { signal }),
+    api.listConnections({ signal }),
   );
   // `null` for a policy with no revision yet.
   const [server, setServer] = useState<Shown | null>();
@@ -65,7 +63,7 @@ export function PolicyEditor({ id }: { id: string }) {
   const [refused, setRefused] = useState<Refusal>();
   const [blocked, setBlocked] = useState<string>();
   const [status, setStatus] = useState("");
-  const [failed, setFailed] = useState<ApiError>();
+  const [failed, setFailed] = useState<ZipThinkError>();
   const [busy, setBusy] = useState(false);
   const reads = useRef(0);
   const writing = useRef(false);
@@ -75,7 +73,7 @@ export function PolicyEditor({ id }: { id: string }) {
 
   const readRevision = useCallback(
     async (revision: string) =>
-      fromDocument(await api.request<Record<string, unknown>>(exportPath(id, revision))),
+      fromDocument(await api.exportPolicy(id, revision)),
     [api, id],
   );
 
@@ -84,9 +82,9 @@ export function PolicyEditor({ id }: { id: string }) {
     const mine = ++reads.current;
     let shown: Shown | null;
     try {
-      shown = await api.request<Shown>(policyPath(id));
+      shown = await api.getPolicy(id);
     } catch (error) {
-      if (!(error instanceof ApiError)) return undefined;
+      if (!(error instanceof ZipThinkError)) return undefined;
       if (error.kind !== "not_found") {
         if (mine === reads.current) setFailed(error);
         return undefined;
@@ -114,7 +112,7 @@ export function PolicyEditor({ id }: { id: string }) {
         setEdit({ base, baseDraft, draft });
         if (from) setSaved({ key: keyOf(draft), revision: from });
       } catch (error) {
-        if (!stopped) setFailed(error instanceof ApiError ? error : new ApiError("failed"));
+        if (!stopped) setFailed(error instanceof ZipThinkError ? error : new ZipThinkError("failed"));
       }
     })();
     const again = () => {
@@ -211,7 +209,7 @@ export function PolicyEditor({ id }: { id: string }) {
   };
 
   const refuse = (error: unknown, forKey: string) => {
-    const field = error instanceof ApiError ? error.field : undefined;
+    const field = error instanceof ZipThinkError ? error.field : undefined;
     setRefused({ key: forKey, field, text: problem(error) });
   };
 
@@ -229,7 +227,7 @@ export function PolicyEditor({ id }: { id: string }) {
   };
 
   const validate = (body: { type: string; text: string }) =>
-    api.request<Checked>(`${policyPath(id)}/validate`, { method: "POST", raw: body });
+    api.validatePolicy(id, body);
   const json = (value: unknown) => ({ type: "application/json", text: JSON.stringify(value) });
 
   const check = () =>
@@ -239,7 +237,7 @@ export function PolicyEditor({ id }: { id: string }) {
         let before = list.data.installation;
         if (active) {
           try {
-            const current = await api.request(exportPath(id, active));
+            const current = await api.exportPolicy(id, active);
             before = (await validate(json(current))).effective;
           } catch {
             // The active revision no longer checks: compare with the installation,
@@ -257,11 +255,9 @@ export function PolicyEditor({ id }: { id: string }) {
   const save = () =>
     run(async () => {
       try {
-        const query = `?expected_active=${encodeURIComponent(edit.base ?? "")}`;
-        const answer = await api.request<{ revision: string }>(
-          `${policyPath(id)}/revisions${query}`,
-          { method: "POST", body: toDocument(edit.draft) },
-        );
+        const answer = await api.createPolicyRevision(id, toDocument(edit.draft) as Schemas["PolicyDocument"], {
+          expectedActive: edit.base ?? "",
+        });
         setSaved({ key, revision: answer.revision });
         setStatus("Saved as a revision. It is not active until you activate it.");
       } catch (error) {
@@ -276,12 +272,9 @@ export function PolicyEditor({ id }: { id: string }) {
   const activate = () =>
     run(async () => {
       try {
-        await api.request(`${policyPath(id)}/activate`, {
-          method: "POST",
-          body: { revision: current, expected_active: edit.base },
-        });
+        await api.activatePolicy(id, { revision: current!, expected_active: edit.base });
       } catch (error) {
-        if (error instanceof ApiError && error.reason === "promotion_not_approved") {
+        if (error instanceof ZipThinkError && error.reason === "promotion_not_approved") {
           setBlocked(problem(error));
         } else refuse(error, key);
         await read();

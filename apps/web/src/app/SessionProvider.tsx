@@ -12,7 +12,10 @@ import {
   type ReactNode,
 } from "react";
 
-import { ApiClient, ApiError } from "./api";
+import { ZipThinkError, type Schemas } from "@zipthink/client";
+import type { BrowserClient } from "@zipthink/client/browser";
+
+import { api } from "../api";
 import { QueryCache, QueryContext } from "./query";
 
 export type SessionState =
@@ -23,16 +26,10 @@ export type SessionState =
   | { phase: "signed_out"; notice?: "expired" | "signed_out" }
   | { phase: "signed_in"; project: string; expiresIn: number };
 
-interface SessionAnswer {
-  project_id: string;
-  csrf_token: string;
-  expires_in_seconds: number;
-}
-
 export interface Session {
   state: SessionState;
-  api: ApiClient;
-  /** Rejects with an `ApiError` and leaves the session as it was. */
+  api: BrowserClient;
+  /** Rejects with a `ZipThinkError` and leaves the session as it was. */
   signIn(code: string): Promise<void>;
   signOut(): Promise<void>;
   /** Reads the session again, such as after being offline. */
@@ -50,7 +47,6 @@ export function useSession(): Session {
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [api] = useState(() => new ApiClient());
   const [state, setState] = useState<SessionState>({ phase: "loading" });
   // Grows on every change of who is signed in, so that a late answer is ignored.
   const generation = useRef(0);
@@ -65,7 +61,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const open = useCallback(
-    (answer: SessionAnswer) => {
+    (answer: Schemas["Session"]) => {
       api.setCsrf(answer.csrf_token);
       setState({
         phase: "signed_in",
@@ -79,10 +75,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     const asked = generation.current;
     try {
-      const answer = await api.request<SessionAnswer>("/zipthink/v1/session", { anonymous: true });
+      const answer = await api.getSession();
       if (asked === generation.current) open(answer);
     } catch (error) {
-      if (asked !== generation.current || !(error instanceof ApiError)) return;
+      if (asked !== generation.current || !(error instanceof ZipThinkError)) return;
       const kind = error.kind;
       if (kind === "unauthenticated") {
         api.reset();
@@ -122,11 +118,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(
     async (code: string) => {
-      const answer = await api.request<SessionAnswer>("/zipthink/v1/session", {
-        method: "POST",
-        body: { code },
-        anonymous: true,
-      });
+      const answer = await api.signIn(code);
       generation.current += 1;
       open(answer);
     },
@@ -135,9 +127,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     try {
-      await api.request("/zipthink/v1/session", { method: "DELETE" });
+      await api.signOut();
     } catch (error) {
-      if (!(error instanceof ApiError && error.kind === "unauthenticated")) throw error;
+      if (!(error instanceof ZipThinkError && error.kind === "unauthenticated")) throw error;
     }
     end("signed_out");
   }, [api, end]);

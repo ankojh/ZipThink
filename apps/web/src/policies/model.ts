@@ -2,7 +2,8 @@
 // is not the same as false, zero or an empty list. Nothing here merges layers:
 // effective values are the server's.
 
-import { ApiError } from "../app/api";
+import { ZipThinkError, type Schemas } from "@zipthink/client";
+
 import { FIELDS, type Path } from "./fields";
 
 export type Value = string | boolean | string[];
@@ -11,44 +12,14 @@ export type Draft = Partial<Record<Path, Value>>;
 /** The policy document version this page can edit. */
 export const VERSION = 1;
 
-export interface Sourced {
-  field: string;
-  value: unknown;
-  layer: string;
-}
+export type Sourced = Schemas["Sourced"];
+export type Checked = Schemas["PolicyChecked"];
+export type Revision = Schemas["PolicyRevision"];
+export type Shown = Schemas["Policy"];
+export type Listed = Schemas["PolicyList"];
 
-export interface Checked {
-  revision: string;
-  needs_approval?: boolean;
-  effective: Sourced[];
-  document: Record<string, unknown>;
-}
-
-export interface Revision {
-  revision: string;
-  actor: string;
-  reason_code: string;
-  created_at_unix_ms: number;
-}
-
-export interface Shown {
-  version: number;
-  active: string | null;
-  problem: unknown;
-  revisions: Revision[];
-  history: { audit_id: string; action: string; revision: string }[];
-}
-
-export interface Listed {
-  version: number;
-  installation: Sourced[];
-  policies: { id: string; active: string | null; problem: unknown }[];
-}
-
+/** The cache key of one policy. */
 export const policyPath = (id: string) => `/zipthink/v1/policies/${encodeURIComponent(id)}`;
-
-export const exportPath = (id: string, revision: string) =>
-  `${policyPath(id)}/export?revision=${encodeURIComponent(revision)}`;
 
 export function fromDocument(document: Record<string, unknown>): Draft {
   const draft: Draft = {};
@@ -103,7 +74,7 @@ const REASONS: Record<string, string> = {
 
 /** A refused or failed call, in words and without any response text. */
 export function problem(error: unknown): string {
-  if (!(error instanceof ApiError)) return "The gateway could not answer.";
+  if (!(error instanceof ZipThinkError)) return "The gateway could not answer.";
   if (error.kind === "offline") {
     return "The connection failed, so the result is unknown. Reload to see the state.";
   }

@@ -25,6 +25,7 @@ function run(name: string, session: string, task: string, more: Partial<Run> = {
       policy_revision: "sha256:aa",
       policy_mode: "observe",
       reason: "caller_requested",
+      alternatives: [],
     },
     transport: { delivery: "completed", reason_code: "completed_transport" },
     success: "unknown",

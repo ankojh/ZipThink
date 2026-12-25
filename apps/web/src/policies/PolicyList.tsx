@@ -11,7 +11,7 @@ export function PolicyList() {
   const { api } = useSession();
   const list = useQuery<Listed>(
     "/zipthink/v1/policies",
-    (signal) => api.request("/zipthink/v1/policies", { signal }),
+    (signal) => api.listPolicies({ signal }),
     { fresh: true },
   );
   const [name, setName] = useState("");
@@ -88,10 +88,7 @@ function BypassSwitch() {
     setBusy(true);
     setMessage("");
     try {
-      await api.request("/zipthink/v1/bypass", {
-        method: "PUT",
-        body: { enabled: !isOn(bypass), reason_code: reason, revision: bypass.revision },
-      });
+      await api.setBypass({ enabled: !isOn(bypass), reason_code: reason, revision: bypass.revision });
     } catch (error) {
       setMessage(problem(error));
     }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { ApiError } from "../app/api";
+import type { ZipThinkError } from "@zipthink/client";
 import { QueryStatus } from "../app/QueryStatus";
 import { useSession } from "../app/SessionProvider";
 import { Link } from "../app/router";
@@ -14,7 +14,7 @@ import { usd, why } from "./words";
 export function JobProgress({ id }: { id: string }) {
   const { api } = useSession();
   const [status, setStatus] = useState<Status>();
-  const [error, setError] = useState<ApiError>();
+  const [error, setError] = useState<ZipThinkError>();
   const [requested, setRequested] = useState(false);
   const [refused, setRefused] = useState(false);
   const follower = useRef<ReturnType<typeof followJob>>(null);
@@ -29,8 +29,7 @@ export function JobProgress({ id }: { id: string }) {
     setRequested(true);
     setRefused(false);
     try {
-      const path = `/zipthink/v1/compare/${encodeURIComponent(id)}/cancel`;
-      follower.current?.offer(await api.request<Status>(path, { method: "POST" }));
+      follower.current?.offer(await api.cancelComparison(id));
     } catch {
       setRequested(false);
       setRefused(true);

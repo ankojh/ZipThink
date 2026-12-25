@@ -1,6 +1,8 @@
 // The runs list and its place in history. The URL holds only the filters, the
 // opaque cursor and the trace ID of the row last opened.
 
+import type { TraceQuery } from "@zipthink/client";
+
 import { useSession } from "../app/SessionProvider";
 import { useQuery } from "../app/query";
 import { useSearch } from "../app/router";
@@ -65,7 +67,10 @@ export function useSessions() {
   const { api } = useSession();
   const place = readPlace(useSearch());
   const path = `/zipthink/v1/traces${query({ filters: place.filters, cursor: place.cursor })}`;
-  const result = useQuery<RunPage>(path, (signal) => api.request(path, { signal }), {
+  const result = useQuery<RunPage>(path, (signal) => {
+    const filters = { ...place.filters, cursor: place.cursor } as TraceQuery;
+    return api.listTraces(filters, { signal });
+  }, {
     fresh: true,
   });
   return { place, result };

@@ -1,14 +1,11 @@
 import { useState } from "react";
 
+import type { Schemas } from "@zipthink/client";
+
 import { useSession } from "../app/SessionProvider";
 import { problem } from "./model";
 
-interface Plan {
-  /** `null` if nothing could run the sample. */
-  selected: { strategy: string } | null;
-  primary_reason: string;
-  candidates: { strategy: string; reasons: string[] }[];
-}
+type Plan = Schemas["Plan"];
 
 // Synthetic, and kept in memory only: never in browser storage or the address.
 const SAMPLE = JSON.stringify(
@@ -36,10 +33,7 @@ export function Preview({ id, revision }: { id: string; revision: string | null 
       return;
     }
     try {
-      const plan = await api.request<Plan>("/zipthink/v1/preview", {
-        method: "POST",
-        body: { request, options: { policy: id, policy_revision: revision } },
-      });
+      const plan = await api.preview({ request: request as Schemas["PreviewRequest"]["request"], options: { policy: id, policy_revision: revision } });
       setResult({ for: asked, plan });
     } catch (error) {
       setResult({ for: asked, problem: problem(error) });

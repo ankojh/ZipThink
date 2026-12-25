@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { ApiError } from "../app/api";
+import { ZipThinkError } from "@zipthink/client";
 import { Page } from "../app/Page";
 import { useSession } from "../app/SessionProvider";
 
@@ -10,7 +10,7 @@ const NOTICES = {
 };
 
 function explain(error: unknown): string {
-  const kind = error instanceof ApiError ? error.kind : "failed";
+  const kind = error instanceof ZipThinkError ? error.kind : "failed";
   if (kind === "unauthenticated") {
     return "That code was not accepted: it is wrong, already used or expired. Press Enter in the terminal running zipthink serve for a new one.";
   }

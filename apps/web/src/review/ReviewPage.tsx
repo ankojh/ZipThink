@@ -4,7 +4,7 @@
 import { BypassLine } from "../app/bypass";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { ApiError } from "../app/api";
+import { ZipThinkError, type Schemas } from "@zipthink/client";
 import { Page } from "../app/Page";
 import { QueryStatus } from "../app/QueryStatus";
 import { useSession } from "../app/SessionProvider";
@@ -39,7 +39,7 @@ function Assignments() {
   const { api } = useSession();
   const queue = useQuery<Queue>(
     "blind-reviews",
-    (signal) => api.request("/zipthink/v1/reviews", { signal }),
+    (signal) => api.listReviews({ signal }),
     { fresh: true },
   );
   if (!queue.data) return <QueryStatus error={queue.error} retry={queue.reload} />;
@@ -76,7 +76,7 @@ function partText(part: Part): [string, string] {
 
 function Assignment({ item, number }: { item: Item; number: number }) {
   const { api } = useSession();
-  const [labels, setLabels] = useState<Record<string, string>>({});
+  const [labels, setLabels] = useState<Schemas["ReviewSubmission"]["labels"]>({});
   const [state, setState] = useState<"open" | "sending" | "recorded">("open");
   const [problem, setProblem] = useState<string>();
   const sending = useRef(false);
@@ -92,15 +92,12 @@ function Assignment({ item, number }: { item: Item; number: number }) {
     setState("sending");
     setProblem(undefined);
     try {
-      await api.request(`/zipthink/v1/reviews/${encodeURIComponent(item.id)}`, {
-        method: "POST",
-        body: { version: item.version, labels },
-      });
+      await api.submitReview(item.id, { version: item.version, labels });
       setState("recorded");
     } catch (error) {
       setState("open");
       setProblem(
-        error instanceof ApiError && error.code === "conflict"
+        error instanceof ZipThinkError && error.code === "conflict"
           ? "This assignment changed meanwhile. Reload the assignments."
           : "The review was not confirmed. Check the gateway and submit again.",
       );

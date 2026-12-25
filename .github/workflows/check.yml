@@ -49,6 +49,19 @@ jobs:
         with:
           path: ~/.npm
           key: web-${{ runner.os }}-${{ hashFiles('apps/web/.nvmrc', 'apps/web/package-lock.json') }}
+      # The typed client. The web app builds it from source, and the browser
+      # tests also pack it for a consumer.
+      - run: npm ci
+        working-directory: packages/client
+      # Fails when the generated types no longer match contracts/openapi.
+      - run: npm run check:generated
+        working-directory: packages/client
+      - run: npm run typecheck
+        working-directory: packages/client
+      - run: npm test
+        working-directory: packages/client
+      - run: npm run build
+        working-directory: packages/client
       - run: npm ci
       - run: npm run typecheck
       - run: npm test

@@ -109,11 +109,23 @@ function status(seq: number, state: Status["state"], cells: CellState[], settled
     state,
     mode: "paid",
     durable: true,
+    suite_digest: "sha256:aa",
+    seed: 0,
     repeats: 1,
     cap: "1",
     price_revision: "test-1",
     last_event_id: seq,
     cost: { settled_usd: settled, held_usd: "0", unresolved_usd: "0" },
+    counts: {
+      total: cells.length,
+      queued: 0,
+      leased: 0,
+      sent: 0,
+      completed: 0,
+      failed: 0,
+      unresolved: 0,
+      cancelled: 0,
+    },
     cells: cells.map((cell_state, cell) => ({
       cell,
       case_id: `case_${cell}`,
@@ -122,6 +134,7 @@ function status(seq: number, state: Status["state"], cells: CellState[], settled
       cache_stratum: "cold",
       state: cell_state,
       reason: null,
+      attempts: [],
     })),
   };
 }

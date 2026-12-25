@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { ApiError } from "../app/api";
+import { ZipThinkError } from "@zipthink/client";
 import { QueryStatus } from "../app/QueryStatus";
 import { useSession } from "../app/SessionProvider";
 import { useQuery } from "../app/query";
 import { navigate } from "../app/router";
-import type { Route } from "../setup/ConnectionSetup";
 import { SuitePicker } from "./SuitePicker";
 import type { Catalog, Mode } from "./types";
 import { blocked, VariantTable } from "./VariantTable";
@@ -49,7 +48,7 @@ interface Problem {
 }
 
 function problemOf(error: unknown): Problem {
-  if (!(error instanceof ApiError)) return { text: "The submission failed." };
+  if (!(error instanceof ZipThinkError)) return { text: "The submission failed." };
   const { field, reason } = error;
   if (!field) {
     return {
@@ -67,11 +66,11 @@ export function NewExperiment() {
   const { api } = useSession();
   const catalog = useQuery<Catalog>(
     "suites",
-    (signal) => api.request("/zipthink/v1/suites", { signal }),
+    (signal) => api.listSuites({ signal }),
     { fresh: true },
   );
   const capabilities = useQuery("capabilities", (signal) =>
-    api.request<{ protocols: Route[] }>("/zipthink/v1/capabilities", { signal }),
+    api.getCapabilities({ signal }),
   );
   if (catalog.status !== "ok") {
     return <QueryStatus error={catalog.error} retry={catalog.reload} />;
@@ -156,17 +155,16 @@ function Form({
     setProblem(undefined);
     key.current ??= crypto.randomUUID();
     try {
-      const created = await api.request<{ job_id: string }>("/zipthink/v1/compare", {
-        method: "POST",
-        idempotencyKey: key.current,
-        body: {
+      const created = await api.createComparison(
+        {
           suite_digest: suite.digest,
           variants: selected,
           repeats: times,
           mode,
           ...(mode === "paid" && { cap, price_revision: revision }),
         },
-      });
+        { idempotencyKey: key.current },
+      );
       if (shown.current) navigate(`/experiments/${encodeURIComponent(created.job_id)}`);
     } catch (error) {
       if (shown.current) setProblem(problemOf(error));

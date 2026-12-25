@@ -3,7 +3,7 @@
 
 import { useRef, useState } from "react";
 
-import { ApiError } from "../app/api";
+import { ZipThinkError, type Schemas } from "@zipthink/client";
 import { useSession } from "../app/SessionProvider";
 import { useAnnounceDeleted } from "./deleted";
 
@@ -24,10 +24,7 @@ export function DeleteContent({ ids, offer }: { ids: string[]; offer: boolean })
   const remove = async (id: string): Promise<Outcome> => {
     const unknown = "Not confirmed: the result is unknown. Reload to see the state.";
     try {
-      const answer = await api.request<{ access?: string; cleanup_pending?: number }>(
-        `/zipthink/v1/traces/${encodeURIComponent(id)}/content`,
-        { method: "DELETE" },
-      );
+      const answer = await api.deleteTraceContent(id);
       if (answer.access !== "denied") return { id, ok: false, text: unknown };
       announce(id);
       const pending =
@@ -36,7 +33,7 @@ export function DeleteContent({ ids, offer }: { ids: string[]; offer: boolean })
           : "Removal of stored bytes is still pending.";
       return { id, ok: true, text: `Access is removed. ${pending} Backups are not changed.` };
     } catch (error) {
-      const rejected = error instanceof ApiError && error.status >= 400 && error.status < 500;
+      const rejected = error instanceof ZipThinkError && error.status >= 400 && error.status < 500;
       return {
         id,
         ok: false,
@@ -107,10 +104,4 @@ export function DeleteContent({ ids, offer }: { ids: string[]; offer: boolean })
   );
 }
 
-export interface Privacy {
-  storage: "none" | "metadata";
-  capture: boolean;
-  content_ttl_ms: number | null;
-  cleanup_pending: number;
-  can_delete: boolean;
-}
+export type Privacy = Schemas["Privacy"];

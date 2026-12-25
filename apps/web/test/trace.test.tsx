@@ -35,6 +35,8 @@ const TRACE: Trace = {
   run_id: "run_ci",
   task_id: "task_ci",
   session_id: null,
+  caller_outcome: null,
+  evaluator_result: null,
   endpoint: "v1.messages",
   created_at_unix_ms: 0,
   route: null,
