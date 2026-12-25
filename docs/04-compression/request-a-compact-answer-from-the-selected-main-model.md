@@ -2,8 +2,8 @@
 
 The `compact` arm asks the case's own main model for a decision record
 (`contracts/v1/decision.schema.json`) in place of prose. It is compared only:
-no live route turns it on, and a record that parses is a candidate that nothing
-has verified.
+no live route turns it on, and a record that parses is only a candidate until it is
+validated.
 
 - One instruction (`prompts/decision/decision.1.md`, the profile's obligations
   and the run's source aliases) is added last in `system`. Every other byte of
@@ -33,6 +33,12 @@ fails with `answer_limit`, `answer_incomplete`, `native_action` or
 unsuccessful trial. A refusal completes with `refusal` and is scored like one of
 any other arm. A request for more context completes with `missing_context`.
 Thinking blocks are never read.
+
+A record is then [validated](validate-claims-and-repair-incomplete-records.md)
+against the case's sources. A cell fails with `answer_rejected` if the record
+states something they do not support. It completes with `claims_unverified` if a
+claim could not be checked, and the case's own checks score it like the prose of
+any other arm. No repair is sent.
 
 A broken profile is disabled by leaving `compact` out of a job; the model that
 was asked for does not change.

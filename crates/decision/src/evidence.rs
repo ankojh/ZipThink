@@ -27,7 +27,7 @@ pub struct ResolvedSource {
 
 /// The source aliases of one run, for one caller. An alias such as `log` is
 /// only a label the model was shown: it means nothing to another run.
-pub trait SourceAliases {
+pub trait SourceAliases: Sync {
     /// `None` for anything the run did not offer.
     fn resolve(&self, alias: &str) -> Option<ResolvedSource>;
 }
@@ -35,6 +35,55 @@ pub trait SourceAliases {
 impl SourceAliases for BTreeMap<String, ResolvedSource> {
     fn resolve(&self, alias: &str) -> Option<ResolvedSource> {
         self.get(alias).cloned()
+    }
+}
+
+/// The cited text of a run's sources, in one caller's scope. Anything unknown,
+/// foreign, revoked or of another revision is the same `None`.
+pub trait EvidenceText: Sync {
+    /// Lines `first..=last`, counted from 1, of `alias` at `revision`, joined
+    /// by a line break. `None` if any of them is not there.
+    fn lines(&self, alias: &str, revision: u32, first: u32, last: u32) -> Option<String>;
+}
+
+/// Source texts already read in the caller's scope, held for one request: a
+/// fixture in tests, and what a `SourceStore` adapter fills.
+#[derive(Default)]
+pub struct SourceTexts {
+    entries: BTreeMap<String, (ResolvedSource, Vec<String>)>,
+}
+
+impl SourceTexts {
+    pub fn insert(&mut self, alias: &str, handle: SourceHandle, revision: u32, text: &str) {
+        let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        let source = ResolvedSource {
+            handle,
+            revision,
+            lines: u32::try_from(lines.len()).unwrap_or(u32::MAX),
+        };
+        self.entries.insert(alias.into(), (source, lines));
+    }
+}
+
+impl fmt::Debug for SourceTexts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "SourceTexts({})", self.entries.len())
+    }
+}
+
+impl SourceAliases for SourceTexts {
+    fn resolve(&self, alias: &str) -> Option<ResolvedSource> {
+        self.entries.get(alias).map(|(source, _)| source.clone())
+    }
+}
+
+impl EvidenceText for SourceTexts {
+    fn lines(&self, alias: &str, revision: u32, first: u32, last: u32) -> Option<String> {
+        let (source, lines) = self.entries.get(alias)?;
+        let range = (first as usize).checked_sub(1)?..last as usize;
+        (source.revision == revision)
+            .then(|| lines.get(range).map(|found| found.join("\n")))
+            .flatten()
     }
 }
 
@@ -48,7 +97,7 @@ pub enum ActionKind {
 }
 
 #[derive(Clone)]
-struct Receipt {
+pub(crate) struct Receipt {
     action: ActionRef,
     kind: ActionKind,
     target: String,
@@ -94,7 +143,7 @@ impl Receipts {
 
     /// The one receipt with the claim's ID, if target and state agree. An ID
     /// recorded twice is ambiguous and backs nothing.
-    fn backing(&self, claim: &ActionClaim) -> Option<&Receipt> {
+    pub(crate) fn backing(&self, claim: &ActionClaim) -> Option<&Receipt> {
         let mut found = self
             .entries
             .iter()
@@ -109,7 +158,7 @@ impl Receipts {
 
     /// Whether the claims hold a confirmed change and the run's latest check,
     /// which passed after the latest change.
-    fn verifies(&self, claims: &[ActionClaim]) -> bool {
+    pub(crate) fn verifies(&self, claims: &[ActionClaim]) -> bool {
         let claimed = |kind| {
             claims
                 .iter()
@@ -146,7 +195,7 @@ fn refuse(path: impl Into<String>, reason: Reason) -> Result<(), DecisionError> 
     Err(DecisionError::new(path, reason))
 }
 
-fn cited(
+pub(crate) fn cited(
     field: &str,
     findings: &[Finding],
     sources: &dyn SourceAliases,
@@ -166,7 +215,10 @@ fn cited(
     Ok(())
 }
 
-fn wanted(refs: &[ContextRef], sources: &dyn SourceAliases) -> Result<(), DecisionError> {
+pub(crate) fn wanted(
+    refs: &[ContextRef],
+    sources: &dyn SourceAliases,
+) -> Result<(), DecisionError> {
     for (at, wanted) in refs.iter().enumerate() {
         let source = sources.resolve(&wanted.handle);
         if source.is_none_or(|s| s.revision != wanted.revision) {

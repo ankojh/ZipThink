@@ -3094,6 +3094,7 @@ dependencies = [
  "zipthink-accounting",
  "zipthink-context",
  "zipthink-core",
+ "zipthink-decision",
  "zipthink-fixtures",
  "zipthink-providers",
  "zipthink-store",

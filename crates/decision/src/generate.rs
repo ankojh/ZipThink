@@ -22,11 +22,15 @@ use crate::{
     evidence::SourceAliases,
     profiles::{Profile, Slot, StatusRule},
     types::{Citation, DecisionError, DecisionV1, Reason, Task},
+    validate::ValidationFailure,
 };
 
 /// Change the version, and the file, whenever the instruction changes.
 pub const PROMPT_VERSION: &str = "decision.1";
 const TEMPLATE: &str = include_str!("../../../prompts/decision/decision.1.md");
+/// Change the version, and the file, whenever the repair instruction changes.
+pub const REPAIR_VERSION: &str = "repair.1";
+const REPAIR_TEMPLATE: &str = include_str!("../../../prompts/decision/repair.1.md");
 /// The major version of `contracts/v1/decision.schema.json`.
 pub const SCHEMA_VERSION: &str = "1";
 const SCHEMA: &str = include_str!("../../../contracts/v1/decision.schema.json");
@@ -274,6 +278,55 @@ fn obligations(rule: &StatusRule) -> String {
     line
 }
 
+/// The request to ask the same model once more, after `sent` was answered by a
+/// record with a format failure. Every byte of `sent` stays. The rejected reply
+/// follows the last message's content as a document, which is data, and the
+/// instruction holds only the field path and reason. `None` unless the failure
+/// is repairable and there is a record to show.
+pub fn repair_request(failure: &ValidationFailure, sent: &[u8]) -> Option<Vec<u8>> {
+    let record = std::str::from_utf8(failure.invalid_record()?).ok()?;
+    let path = match failure.error.path.as_str() {
+        "" => "the record",
+        path => path,
+    };
+    let reason = serde_json::to_value(failure.error.reason).ok()?;
+    let instruction = REPAIR_TEMPLATE
+        .replace("{path}", path)
+        .replace("{reason}", reason.as_str()?);
+    let document = json!({"type": "document", "title": "rejected_reply", "source":
+        {"type": "text", "media_type": "text/plain", "data": record}});
+    with_document(&with_system(sent, &instruction)?, &document.to_string())
+}
+
+/// `body` with `block` last in the content of its last message, a user's.
+fn with_document(body: &[u8], block: &str) -> Option<Vec<u8>> {
+    let messages: Vec<&RawValue> =
+        serde_json::from_str(fields(body)?.get("messages")?.get()).ok()?;
+    let message = fields(messages.last()?.get().as_bytes())?;
+    if message.get("role")?.get() != r#""user""# {
+        return None;
+    }
+    let content = message.get("content")?.get();
+    let start = offset(body, content);
+    let end = start + content.len();
+    match content.as_bytes().first()? {
+        b'"' => {
+            let first = format!(r#"{{"type":"text","text":{content}}}"#);
+            Some(splice(
+                body,
+                start..end,
+                format!("[{first},{block}]").as_bytes(),
+            ))
+        }
+        b'[' => Some(splice(
+            body,
+            end - 1..end - 1,
+            format!(",{block}").as_bytes(),
+        )),
+        _ => None,
+    }
+}
+
 /// Where `part`, borrowed from `whole`, starts in it.
 fn offset(whole: &[u8], part: &str) -> usize {
     part.as_ptr() as usize - whole.as_ptr() as usize
@@ -347,12 +400,9 @@ pub enum StopClass {
 /// A record that parsed. Nothing has checked it against its task, sources or
 /// receipts, so only the validator of this crate reads it.
 pub struct Candidate {
-    #[allow(dead_code, reason = "read by the validator")]
     pub(crate) profile: &'static Profile,
-    #[allow(dead_code, reason = "read by the validator")]
     pub(crate) record: DecisionV1,
     /// As the model wrote it.
-    #[allow(dead_code, reason = "read by the validator")]
     pub(crate) bytes: Vec<u8>,
 }
 
@@ -367,7 +417,6 @@ pub struct Malformed {
     /// A field path and a reason, never content.
     pub error: DecisionError,
     /// The one text block, if there was one, for the validator's repair.
-    #[allow(dead_code, reason = "read by the validator")]
     pub(crate) text: Option<Vec<u8>>,
 }
 

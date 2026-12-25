@@ -409,23 +409,28 @@ impl<'a> Recovery<'a> {
     }
 }
 
-/// Why no second call may start now, or `None`.
-fn stopped(step: &Step<'_>) -> Option<Outcome> {
-    let budget = step.budget;
-    let report = step.actions;
+/// Whether another call may still replace the answer: the run is not cancelled
+/// or committed, every cost so far is known, and no tool call is open or
+/// unaccounted for.
+pub(crate) fn may_replace(budget: &RunBudget, report: &ActionReport) -> bool {
     let open = report.actions.iter().any(|action| {
         matches!(
             action.state,
             ActionState::Requested | ActionState::Unresolved
         )
     });
-    if budget.is_cancelled()
-        || budget.is_committed()
-        || !budget.is_settled()
-        || open
-        || report.unindexed > 0
-        || report.unmatched_results > 0
-    {
+    !budget.is_cancelled()
+        && !budget.is_committed()
+        && budget.is_settled()
+        && !open
+        && report.unindexed == 0
+        && report.unmatched_results == 0
+}
+
+/// Why no second call may start now, or `None`.
+fn stopped(step: &Step<'_>) -> Option<Outcome> {
+    let budget = step.budget;
+    if !may_replace(budget, step.actions) {
         Some(Outcome::Unavailable)
     } else if budget.recoveries_left() == 0
         || budget.extras_left() == 0

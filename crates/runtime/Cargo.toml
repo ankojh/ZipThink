@@ -9,6 +9,7 @@ publish.workspace = true
 zipthink-accounting = { path = "../accounting" }
 zipthink-context = { path = "../context" }
 zipthink-core = { path = "../core" }
+zipthink-decision = { path = "../decision" }
 zipthink-providers = { path = "../providers" }
 bytes = "=1.12.2"
 serde_json = "=1.0.157"

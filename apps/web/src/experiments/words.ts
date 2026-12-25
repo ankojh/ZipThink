@@ -108,6 +108,8 @@ const WHY: Record<string, string> = {
   native_action: "the model asked for an action instead of answering",
   answer_malformed: "the answer is not a valid record",
   answer_unreadable: "the answer could not be read",
+  answer_rejected: "the record states something its sources do not support",
+  claims_unverified: "the record has claims that nothing could verify",
 };
 
 export const why = (code: string | null) =>

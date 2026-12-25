@@ -218,6 +218,24 @@ pub enum Reason {
     UnavailableArtifact,
     /// An artifact's bytes are repeated in the commentary.
     ArtifactInProse,
+    /// The cited lines do not have this number.
+    Number,
+    /// The cited lines have the number with another unit.
+    Unit,
+    /// A cited line says the opposite.
+    Polarity,
+    /// A name the claim is about is not in the cited lines.
+    Subject,
+    /// The model declined.
+    Refused,
+    /// The output or context limit cut the answer.
+    Truncated,
+    /// The response or the model did not finish.
+    Incomplete,
+    /// The model asked for a tool.
+    NativeAction,
+    /// The model asked for content that was not sent.
+    MissingContext,
 }
 
 /// A field path made of contract names and indexes, and a reason. Never content.

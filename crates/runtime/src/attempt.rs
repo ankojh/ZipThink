@@ -652,8 +652,9 @@ fn retry_delay(
     kind: Kind,
     outcome: &Result<Attempt, RunError>,
 ) -> Option<Duration> {
-    // A recovery round is one send: its extra slot does not buy a second.
-    if kind == Kind::Recovery {
+    // A recovery round and a repair are one send each: the extra slot does not
+    // buy a second.
+    if matches!(kind, Kind::Recovery | Kind::Repair) {
         return None;
     }
     let delay = match outcome {

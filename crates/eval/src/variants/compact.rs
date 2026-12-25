@@ -1,14 +1,17 @@
 //! The `compact` arm: the selected main model is asked for a decision record
-//! in place of its usual prose. It is compared only; nothing delivers a record,
-//! and it is a candidate until a validator has checked it.
-
-use std::collections::BTreeMap;
+//! in place of its usual prose. It is compared only; nothing delivers a record.
+//! A cell's verdict is what the validator found, with no receipts or
+//! artifacts, and no repair is sent: a record it rejects is a paid failure.
 
 use serde_json::json;
-use zipthink_core::{ErrorCode, HandleSource, NativeEnvelope, OsHandles, Protocol, RunError};
+use zipthink_core::{
+    ErrorCode, HandleSource, NativeEnvelope, OsHandles, PrincipalId, ProjectId, Protocol, RunError,
+    RunId,
+};
 use zipthink_decision::{
-    Asked, ClientContract, Generated, NativeReason, Outcome, Place, Prepared, RequestContext,
-    ResolvedSource, SourceLabel, Task, generate, prepare, profile,
+    ArtifactScope, Artifacts, Asked, ClientContract, FailureClass, Generated, Grounds,
+    NativeReason, Place, Prepared, Reason, Receipts, RequestContext, SourceLabel, SourceTexts,
+    Task, generate, prepare, profile, validate,
 };
 use zipthink_fixtures::Scenario;
 
@@ -79,8 +82,8 @@ fn native_reason(reason: NativeReason) -> &'static str {
 }
 
 /// The case's part IDs as the aliases the model cites, with where each sits in
-/// [`crate::variants::original_request`] and how many lines it has.
-fn sources(case: &Case) -> Vec<(SourceLabel, u32)> {
+/// [`crate::variants::original_request`] and its text.
+fn sources(case: &Case) -> Vec<(SourceLabel, &str)> {
     let (mut system, mut message) = (0, 0);
     let mut found = Vec::new();
     for turn in &case.spec().public.messages {
@@ -112,35 +115,67 @@ fn sources(case: &Case) -> Vec<(SourceLabel, u32)> {
                 revision: REVISION,
                 place,
             };
-            let lines = text.map_or(0, |t| t.lines().count());
-            found.push((label, u32::try_from(lines).unwrap_or(u32::MAX)));
+            found.push((label, text.unwrap_or_default()));
         }
     }
     found
+}
+
+/// The case's sources as a validator reads them.
+fn texts(case: &Case) -> Option<SourceTexts> {
+    let mut texts = SourceTexts::default();
+    for (label, text) in sources(case) {
+        texts.insert(&label.alias, OsHandles.handle()?, label.revision, text);
+    }
+    Some(texts)
 }
 
 /// Reads the reply of a compact request of `case`, for a validator. `None` if
 /// its task has no profile or no handle can be issued.
 pub fn read(case: &Case, reply: &[u8]) -> Option<Generated> {
     let (task, _) = contract(case);
-    let aliases: BTreeMap<String, ResolvedSource> = sources(case)
-        .into_iter()
-        .map(|(label, lines)| {
-            let source = ResolvedSource {
-                handle: OsHandles.handle()?,
-                revision: label.revision,
-                lines,
-            };
-            Some((label.alias, source))
-        })
-        .collect::<Option<_>>()?;
     // The job read the whole body before it got here.
     Some(generate(
         profile(task, PROFILE_VERSION)?,
         reply,
         true,
-        &aliases,
+        &texts(case)?,
     ))
+}
+
+/// The cell's verdict on a reply: the reason noted on a completed cell, or the
+/// one it failed with.
+fn judge(case: &Case, reply: &[u8]) -> Option<Result<Option<&'static str>, &'static str>> {
+    let outcome = read(case, reply)?.outcome;
+    // A job has no actions or artifacts of its own.
+    let scope = ArtifactScope {
+        project: ProjectId::new("eval").ok()?,
+        principal: PrincipalId::new("eval").ok()?,
+        run: RunId::new("eval").ok()?,
+    };
+    let receipts = Receipts::new(scope.project.clone(), None);
+    let artifacts = Artifacts::new(scope.clone());
+    let texts = texts(case)?;
+    let grounds = Grounds {
+        sources: &texts,
+        receipts: &receipts,
+        artifacts: &artifacts,
+        scope: &scope,
+    };
+    Some(match validate(outcome, &grounds, &texts) {
+        Ok(decision) if decision.fully_supported() => Ok(None),
+        Ok(_) => Ok(Some(UNVERIFIED)),
+        Err(failure) => match (failure.class, failure.error.reason) {
+            (FailureClass::MissingContext, _) => Ok(Some("missing_context")),
+            (FailureClass::Rejected, _) => Err(REJECTED),
+            // Scored like a refusal of any other arm: a case may call for one.
+            (_, Reason::Refused) => Ok(Some("refusal")),
+            (_, Reason::Truncated) => Err(LIMIT),
+            (_, Reason::Incomplete) => Err(INCOMPLETE),
+            (_, Reason::NativeAction) => Err(ACTION),
+            _ => Err(MALFORMED),
+        },
+    })
 }
 
 /// Whether the model answered and the answer is not what was asked for. Its
@@ -155,7 +190,12 @@ const LIMIT: &str = "answer_limit";
 const INCOMPLETE: &str = "answer_incomplete";
 const ACTION: &str = "native_action";
 const MALFORMED: &str = "answer_malformed";
-const WRONG_ANSWERS: [&str; 4] = [LIMIT, INCOMPLETE, ACTION, MALFORMED];
+const REJECTED: &str = "answer_rejected";
+/// A completed cell whose record states something nothing has verified. The
+/// case's own checks still decide its score, as they do for prose, which
+/// nobody verifies either.
+const UNVERIFIED: &str = "claims_unverified";
+const WRONG_ANSWERS: [&str; 5] = [LIMIT, INCOMPLETE, ACTION, MALFORMED, REJECTED];
 
 pub(super) struct Compact;
 
@@ -197,18 +237,7 @@ impl Variant for Compact {
     }
 
     fn verdict(&self, case: &Case, reply: &[u8]) -> Result<Option<&'static str>, &'static str> {
-        let generated = read(case, reply).ok_or("answer_unreadable")?;
-        match generated.outcome {
-            // Dropped until a validator takes it over.
-            Outcome::Candidate(_) => Ok(None),
-            Outcome::MissingContext(_) => Ok(Some("missing_context")),
-            // Scored like a refusal of any other arm: a case may call for one.
-            Outcome::Refusal => Ok(Some("refusal")),
-            Outcome::Limit => Err(LIMIT),
-            Outcome::Incomplete => Err(INCOMPLETE),
-            Outcome::NativeAction => Err(ACTION),
-            Outcome::Malformed(_) => Err(MALFORMED),
-        }
+        judge(case, reply).unwrap_or(Err("answer_unreadable"))
     }
 
     /// A well-formed record that claims nothing.
