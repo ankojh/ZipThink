@@ -1,0 +1,8 @@
+{
+  "short_input": {"original": "evidence: build 7 failed", "short": "why? build 7 failed", "wrapped": "{\"task\":\"why\",\"labels\":[\"s1\"],\"schema\":{},\"evidence\":\"build 7 failed\"}"},
+  "stable_prefix": {"original": "system: answer from the log only. |log: 1234567890 1234567890.", "prefix_bytes": 34},
+  "invalidated_prefix": {"proposal": "system: be brief. answer from the log only. |log: 1234567890."},
+  "two_tokenizers": {"text": "the same forty bytes under two counters.", "samples_a": [[100, 25], [200, 60]], "samples_b": [[100, 50]]},
+  "expensive_renderer": {"body": "explain: status failed", "output_tokens": 30},
+  "uncertain_output": {"low": 5, "high": 400, "max_output_tokens": 200}
+}
