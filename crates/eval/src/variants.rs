@@ -7,6 +7,7 @@
 
 pub mod brief;
 pub mod cleanup;
+pub mod compact;
 pub mod extract;
 pub mod input;
 
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use zipthink_context::{ByteCount, Changes, Context, Grant, Profile, VerifiedEnvelope, verify};
 use zipthink_core::{ErrorCode, NativeEnvelope, Protocol, RunError, RunId, TraceId};
+use zipthink_decision::Binding;
 
 use crate::{
     cases::{ProviderInput, ProviderPart, Speaker},
@@ -319,6 +321,11 @@ pub struct Trial {
     pub observed_cache: CacheSeen,
     /// Why the answer ended, such as `finished` or `truncated`.
     pub stop: Option<String>,
+    /// The size of the request that was sent.
+    pub request_bytes: Option<u64>,
+    /// What a compact arm asked for. `None` for every other arm, and if the
+    /// request stayed native: the cell's reason says why.
+    pub contract: Option<Binding>,
 }
 
 /// Whether a cell may be compared with its baseline.
@@ -382,7 +389,7 @@ pub fn pairings(cells: &[JobCell], trials: &[Trial]) -> Vec<Pairing> {
             let verdict = match direct {
                 _ if !baselines => Verdict::NoBaseline,
                 Some(direct)
-                    if cell.state == CellState::Completed
+                    if (cell.state == CellState::Completed || compact::wrong_answer(cell))
                         && direct.state == CellState::Completed =>
                 {
                     match (trial(cell.ordinal), trial(direct.ordinal)) {
@@ -512,6 +519,7 @@ fn index_under(original: &[u8], grant: &Grant) -> Option<Context> {
 pub(crate) fn register(variants: &mut Variants) {
     variants.register(Arc::new(Direct));
     variants.register(Arc::new(Brevity));
+    variants.register(Arc::new(compact::Compact));
     variants.register(Arc::new(Cheap));
     variants.register(Arc::new(cleanup::Cleanup));
     variants.register(Arc::new(extract::Extract));

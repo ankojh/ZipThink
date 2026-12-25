@@ -16,6 +16,7 @@ use zipthink_core::{
     config::DEFAULT_DATA_CLASS,
     policy::{Alias, Usd},
 };
+use zipthink_decision::Binding;
 use zipthink_fixtures::Scenario;
 use zipthink_providers::{
     anthropic::messages::{Request, Response, Stop, unbilled_error},
@@ -58,6 +59,16 @@ pub struct HelperPlan {
     pub accept: Accept,
 }
 
+/// The request of one trial, and what the arm did to make it.
+pub struct Armed {
+    pub sent: Vec<u8>,
+    /// Why the arm left the original as it is, if it did so on purpose. A
+    /// completed cell keeps that as its reason.
+    pub note: Option<&'static str>,
+    /// Set if the reply must pass [`Variant::verdict`]; kept with the trial.
+    pub contract: Option<Binding>,
+}
+
 /// One arm of a comparison. Each cell is one call of one of the two `run`
 /// methods; neither may repeat a call that may have been sent.
 pub trait Variant: Send + Sync {
@@ -86,6 +97,27 @@ pub trait Variant: Send + Sync {
         controls: &Controls,
     ) -> Result<(Vec<u8>, Option<&'static str>), RunError> {
         Ok((self.prepare(original, controls)?, None))
+    }
+
+    /// [`Variant::arm`] for an arm that also needs to know the case.
+    fn arm_for(
+        &self,
+        original: &[u8],
+        controls: &Controls,
+        _case: &Case,
+    ) -> Result<Armed, RunError> {
+        let (sent, note) = self.arm(original, controls)?;
+        Ok(Armed {
+            sent,
+            note,
+            contract: None,
+        })
+    }
+
+    /// Whether the reply to a request with a [`Armed::contract`] holds what was
+    /// asked for. An error fails the cell, which keeps its cost and usage.
+    fn verdict(&self, _case: &Case, _reply: &[u8]) -> Result<Option<&'static str>, &'static str> {
+        Ok(None)
     }
 
     /// For an arm that calls a helper first, the version of its instruction,
@@ -178,8 +210,8 @@ pub(crate) fn variant_error(code: ErrorCode) -> RunError {
 pub struct Variants(BTreeMap<String, Arc<dyn Variant>>);
 
 impl Variants {
-    /// The built-in arms: `direct`, `brevity`, `cheap`, `cleanup`, `extract`,
-    /// `assisted`, `keywords`, `input_local` and `input_assisted`.
+    /// The built-in arms: `direct`, `brevity`, `compact`, `cheap`, `cleanup`,
+    /// `extract`, `assisted`, `keywords`, `input_local` and `input_assisted`.
     pub fn builtin() -> Self {
         let mut variants = Self::default();
         crate::variants::register(&mut variants);

@@ -19,6 +19,7 @@ use zipthink_eval::{
         SuiteSource, TrialKey, Variant, Variants,
     },
     schedule::schedule,
+    score::Answer,
     variants::{
         BREVITY_INSTRUCTION, CacheSeen, Controls, Group, Models, Verdict, differences,
         original_request, pairings,
@@ -981,4 +982,80 @@ async fn test_e08_3() {
     for raw in ["API_BASE_URL", "npm test", "source map"] {
         assert!(!metadata.contains(raw), "{raw}");
     }
+}
+
+#[tokio::test]
+async fn test_f02_3() {
+    let body = json!({"type": "message", "role": "assistant", "model": "mock-small",
+        "content": [{"type": "thinking", "thinking": "PRIVATE-THOUGHT", "signature": "s"},
+            {"type": "text", "text": "not a record"}],
+        "stop_reason": "end_turn", "usage": {"input_tokens": 100, "output_tokens": 10}});
+    let answer = Answer::from_message(body.to_string().as_bytes()).unwrap();
+    assert_eq!(answer.text, "not a record");
+
+    let step = format!(
+        r#""response":{{"chunks":[{{"text":{}}}]}}"#,
+        json!(body.to_string())
+    );
+    let h = harness(1, &[&step, &step, &step]).await;
+    h.script.record_requests();
+    let jobs = h.jobs_of(Variants::builtin());
+    let request = h.request(&["direct", "brevity", "compact"], 1, Some("1"));
+    let job = jobs.create(&scope(), &key("a"), request).await.unwrap();
+    within(jobs.run_job(job.job_id.clone())).await.unwrap();
+    let status = jobs.status(&project(), job.job_id.clone()).await.unwrap();
+    let trials = jobs.trials(&project(), job.job_id.clone()).await.unwrap();
+
+    assert_eq!(h.script.sends(), 3);
+    let cell = |arm: &str| {
+        let found = status.job.cells.iter().find(|c| c.variant_id == arm);
+        found.unwrap()
+    };
+    assert_eq!(cell("brevity").state, CellState::Completed);
+    let failed = cell("compact");
+    assert_eq!(failed.state, CellState::Failed);
+    assert_eq!(failed.reason.as_deref(), Some("answer_malformed"));
+    assert_eq!(failed.attempts.len(), 1);
+    // Every call is billed: 100 input at $2 and 10 output at $5 per million.
+    assert_eq!(status.cost.settled.nanos(), 3 * 250_000);
+    // The comparison counts the wrong answer as a paid failure.
+    let report = jobs.report(&project(), job.job_id).await.unwrap();
+    let row = report
+        .trials
+        .iter()
+        .find(|t| t.policy == "compact")
+        .unwrap();
+    assert_eq!(row.success, Some(false));
+    assert_eq!(row.spend.unwrap().known.nanos(), 250_000);
+    assert_eq!(row.verdict, Some(Verdict::Comparable));
+
+    let [one, two, _] = &trials[..] else {
+        panic!("three trials: {}", trials.len());
+    };
+    assert_eq!(one.spec.model, two.spec.model);
+    assert!(one.request_bytes > Some(0) && two.request_bytes > Some(0));
+    let contracts: Vec<_> = trials.iter().filter_map(|t| t.contract.as_ref()).collect();
+    assert_eq!(contracts.len(), 1);
+    assert_eq!(contracts[0].prompt_version, "decision.1");
+    assert_eq!(contracts[0].schema_version, "1");
+    assert_eq!(contracts[0].profile_version, 1);
+    let requests = h.script.requests();
+    let sent: Vec<Value> = requests
+        .iter()
+        .map(|r| serde_json::from_slice(&r.body).unwrap())
+        .collect();
+    assert_eq!(sent[0]["model"], sent[1]["model"]);
+    // Only the compact request has the instruction in `system`.
+    let compact = sent.iter().filter(|s| !s["system"].is_null()).count();
+    assert_eq!(compact, 1);
+
+    // The offline arm answers with a record from its own script.
+    let request = h.request(&["compact"], 1, None);
+    let job = jobs.create(&scope(), &key("b"), request).await.unwrap();
+    within(jobs.run_job(job.job_id.clone())).await.unwrap();
+    let cells = jobs.status(&project(), job.job_id).await.unwrap().job.cells;
+    assert_eq!(
+        (cells[0].state, &cells[0].reason),
+        (CellState::Completed, &None)
+    );
 }

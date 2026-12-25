@@ -12,6 +12,7 @@ use zipthink_accounting::DispatchGate;
 use zipthink_core::{
     AttemptId, BoxFuture, Clock, JobId, PrincipalId, ProjectId, StoreError, TraceId,
 };
+use zipthink_decision::Binding;
 use zipthink_store::{SqliteStore, store_error};
 
 use super::{
@@ -26,12 +27,13 @@ use crate::{
     },
 };
 
-const SCHEMA: [&str; 5] = [
+const SCHEMA: [&str; 6] = [
     include_str!("../../../../migrations/0006_jobs.sql"),
     include_str!("../../../../migrations/0007_job_trials.sql"),
     include_str!("../../../../migrations/0008_scores.sql"),
     include_str!("../../../../migrations/0010_job_helpers.sql"),
     include_str!("../../../../migrations/0011_job_input_stages.sql"),
+    include_str!("../../../../migrations/0012_job_trial_contract.sql"),
 ];
 
 type Write<'c, T> = BoxFuture<'c, Result<T, StoreError>>;
@@ -203,9 +205,20 @@ impl JobQueue {
         spec: TrialSpec,
         differences: Vec<String>,
         input: Option<InputStages>,
+        request: (usize, Option<Binding>),
     ) -> Result<(), StoreError> {
-        self.write(move |c| Box::pin(record_trial(c, claim, group, spec, differences, input)))
-            .await
+        self.write(move |c| {
+            Box::pin(record_trial(
+                c,
+                claim,
+                group,
+                spec,
+                differences,
+                input,
+                request,
+            ))
+        })
+        .await
     }
 
     pub(super) async fn record_helped(
@@ -214,8 +227,9 @@ impl JobQueue {
         differences: Option<Vec<String>>,
         snapshot: Option<String>,
         input: Option<InputStages>,
+        bytes: Option<usize>,
     ) -> Result<(), StoreError> {
-        self.write(move |c| Box::pin(record_helped(c, claim, differences, snapshot, input)))
+        self.write(move |c| Box::pin(record_helped(c, claim, differences, snapshot, input, bytes)))
             .await
     }
 
@@ -556,12 +570,18 @@ async fn record_trial(
     spec: TrialSpec,
     differences: Vec<String>,
     input: Option<InputStages>,
+    (bytes, contract): (usize, Option<Binding>),
 ) -> Result<(), StoreError> {
+    let contract = contract
+        .map(|binding| serde_json::to_string(&binding))
+        .transpose()
+        .map_err(|_| StoreError::Unavailable)?;
     let json = |list: &[String]| serde_json::to_string(list).map_err(|_| StoreError::Unavailable);
     sqlx::query(
         "INSERT OR REPLACE INTO job_trials (job_id, ordinal, variant_group, spec_digest, \
-         case_digest, model, tools, differences, helper_model, helper_encoder, input_stages) \
-         SELECT job_id, ordinal, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 FROM job_cells \
+         case_digest, model, tools, differences, helper_model, helper_encoder, input_stages, \
+         request_bytes, answer_contract) \
+         SELECT job_id, ordinal, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14 FROM job_cells \
          WHERE job_id = ?1 AND ordinal = ?2 AND generation = ?3 AND state = 'leased'",
     )
     .bind(claim.job.as_str())
@@ -576,6 +596,8 @@ async fn record_trial(
     .bind(spec.helper.as_ref().and_then(|h| h.model.as_deref()))
     .bind(spec.helper.as_ref().map(|h| h.encoder.as_str()))
     .bind(stages_json(input)?)
+    .bind(i64::try_from(bytes).map_err(|_| StoreError::Unavailable)?)
+    .bind(contract)
     .execute(c)
     .await
     .map_err(store_error)?;
@@ -597,7 +619,12 @@ async fn record_helped(
     differences: Option<Vec<String>>,
     snapshot: Option<String>,
     input: Option<InputStages>,
+    bytes: Option<usize>,
 ) -> Result<(), StoreError> {
+    let bytes = bytes
+        .map(i64::try_from)
+        .transpose()
+        .map_err(|_| StoreError::Unavailable)?;
     let differences = differences
         .map(|list| serde_json::to_string(&list))
         .transpose()
@@ -605,7 +632,8 @@ async fn record_helped(
     sqlx::query(
         "UPDATE job_trials SET differences = COALESCE(?4, differences), \
          helper_snapshot = COALESCE(?5, helper_snapshot), \
-         input_stages = COALESCE(?6, input_stages) \
+         input_stages = COALESCE(?6, input_stages), \
+         request_bytes = COALESCE(?7, request_bytes) \
          WHERE job_id = ?1 AND ordinal = ?2 AND EXISTS (SELECT 1 FROM job_cells \
          WHERE job_id = ?1 AND ordinal = ?2 AND generation = ?3)",
     )
@@ -615,6 +643,7 @@ async fn record_helped(
     .bind(differences)
     .bind(snapshot)
     .bind(stages_json(input)?)
+    .bind(bytes)
     .execute(c)
     .await
     .map_err(store_error)?;
@@ -655,7 +684,7 @@ async fn trials(
         "SELECT t.ordinal, t.variant_group, t.spec_digest, t.case_digest, t.model, t.tools, \
          t.differences, t.observed_model, t.observed_cache, t.stop, c.cache_stratum, \
          t.helper_model, t.helper_encoder, t.helper_snapshot, \
-         t.input_stages \
+         t.input_stages, t.request_bytes, t.answer_contract \
          FROM job_trials t JOIN job_cells c ON c.job_id = t.job_id AND c.ordinal = t.ordinal \
          WHERE t.job_id = ?1 ORDER BY t.ordinal",
     )
@@ -701,6 +730,14 @@ async fn trials(
                 _ => return Err(StoreError::Unavailable),
             },
             stop: get(&row, "stop")?,
+            request_bytes: get::<Option<i64>>(&row, "request_bytes")?
+                .map(u64::try_from)
+                .transpose()
+                .map_err(|_| StoreError::Unavailable)?,
+            contract: get::<Option<String>>(&row, "answer_contract")?
+                .map(|text| serde_json::from_str(&text))
+                .transpose()
+                .map_err(|_| StoreError::Unavailable)?,
         });
     }
     Ok(trials)

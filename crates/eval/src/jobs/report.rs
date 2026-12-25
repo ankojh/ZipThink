@@ -10,7 +10,7 @@ use super::{CellState, JobError, JobEvent, JobMode, Jobs};
 use crate::{
     metrics::{self, Amount, Outcome, ReportInput, ReportV1, Settlement, Spend, Times, Tokens},
     score::ScoreStage,
-    variants::{CacheSeen, Group, pairings},
+    variants::{CacheSeen, Group, compact::wrong_answer, pairings},
 };
 
 impl Jobs {
@@ -80,6 +80,13 @@ impl Jobs {
                 settlements.push(settlement(attempt.as_str(), cell.ordinal, charge));
             }
         }
+        // An answer that is not what was asked for has no score and no success.
+        let wrong = record.cells.iter().filter(|c| wrong_answer(c));
+        let wrong = wrong.map(|c| Outcome {
+            ordinal: c.ordinal,
+            success: Some(false),
+            critical_failure: false,
+        });
         let outcomes = scores
             .iter()
             .filter(|s| s.score.stage == ScoreStage::FinalOutput)
@@ -88,6 +95,7 @@ impl Jobs {
                 success: s.score.success,
                 critical_failure: s.score.critical_failure(),
             })
+            .chain(wrong)
             .collect();
         let judge = match record.mode {
             JobMode::Offline => Default::default(),

@@ -38,7 +38,7 @@ pub use review::{
     RubricCheck, TrialScore,
 };
 pub(crate) use variant::variant_error;
-pub use variant::{Accept, Accepted, HelperPlan, HelperRoute, PaidCell, Variant, Variants};
+pub use variant::{Accept, Accepted, Armed, HelperPlan, HelperRoute, PaidCell, Variant, Variants};
 
 use queue::{CellEnd, Inserted, NewJob};
 use review::{Judging, SeenAnswers};
@@ -872,17 +872,18 @@ impl Jobs {
             cache_stratum: claim.stratum,
             variant_id: claim.variant_id.clone(),
         };
-        let (request, note) = self.prepare(claim, variant.as_ref(), case).await?;
+        let (request, note, checked) = self.prepare(claim, variant.as_ref(), case).await?;
         let rubric = suite.rubric_version();
         let (end, judging) = match claim.mode {
             JobMode::Offline => {
                 let variant = variant.as_ref();
-                self.offline_trial(claim, variant, (case, rubric), &trial, request)
+                self.offline_trial(claim, variant, (case, rubric), &trial, (request, checked))
                     .await
             }
             JobMode::Paid => {
                 let variant = variant.as_ref();
-                self.paid_trial(claim, variant, (case, rubric), &trial, request, token)
+                let sent = (request, checked);
+                self.paid_trial(claim, variant, (case, rubric), &trial, sent, token)
                     .await
             }
         }?;
@@ -900,15 +901,20 @@ impl Jobs {
         claim: &Claim,
         variant: &dyn Variant,
         case: &Case,
-    ) -> Result<(NativeEnvelope, Option<&'static str>), &'static str> {
+    ) -> Result<(NativeEnvelope, Option<&'static str>, bool), &'static str> {
         let queue = &self.parts.queue;
         let project = self.parts.project.clone();
         let controls = queue.controls(project, claim.job.clone()).await;
         let controls = controls.map_err(|_| "controls_missing")?;
         let input = case.provider_input();
         let original = original_request(&input, &controls);
-        let arm = variant.arm(&original, &controls);
-        let (sent, note) = arm.map_err(|error| reason(&error))?;
+        let arm = variant.arm_for(&original, &controls, case);
+        let Armed {
+            sent,
+            note,
+            contract,
+        } = arm.map_err(|error| reason(&error))?;
+        let checked = contract.is_some();
         let differences = differences(&original, &sent);
         let native = NativeEnvelope::parse(Protocol::AnthropicMessages, sent)
             .map_err(|_| "request_unreadable")?;
@@ -938,7 +944,14 @@ impl Jobs {
         let allowed = group.allows(&differences);
         let stages = variant.stages(&original);
         queue
-            .record_trial(claim.clone(), group, spec, differences, stages)
+            .record_trial(
+                claim.clone(),
+                group,
+                spec,
+                differences,
+                stages,
+                (native.bytes().len(), contract),
+            )
             .await
             .map_err(|_| "store_unavailable")?;
         if !allowed {
@@ -951,7 +964,7 @@ impl Jobs {
                 return Err("model_not_authorized");
             }
         }
-        Ok((native, note))
+        Ok((native, note, checked))
     }
 
     async fn offline_trial(
@@ -960,7 +973,7 @@ impl Jobs {
         variant: &dyn Variant,
         (case, rubric): (&Case, &str),
         trial: &TrialKey,
-        request: NativeEnvelope,
+        (request, checked): (NativeEnvelope, bool),
     ) -> Result<(CellEnd, Option<Judging>), &'static str> {
         let script = variant.script(case).ok_or("variant_unavailable")?;
         let mut replay = ReplayContext::new(case, ReplayMode::Offline(script), Arc::new(NoEvents))
@@ -977,6 +990,7 @@ impl Jobs {
             Some(Err(reason)) => (request, Some(reason), None, None),
             None => (request, None, None, None),
         };
+        let bytes = request.bytes().len();
         replay.set_request(request);
         let lease = self.lease_ms(JobMode::Offline);
         match self.parts.queue.record_sent(claim.clone(), lease).await {
@@ -987,13 +1001,18 @@ impl Jobs {
         }
         if differences.is_some() {
             let queue = &self.parts.queue;
-            let recorded = queue.record_helped(claim.clone(), differences, None, stages);
+            let recorded =
+                queue.record_helped(claim.clone(), differences, None, stages, Some(bytes));
             recorded.await.map_err(|_| "store_unavailable")?;
         }
         self.changed();
         let run = variant.run_offline(trial, &mut replay).await;
         run.map_err(|error| reason(&error))?;
         let answer = replay.take_answer();
+        let note = match &answer {
+            Some(body) if checked => variant.verdict(case, body.bytes())?,
+            _ => note,
+        };
         let answer = answer.and_then(|body| Answer::from_message(body.bytes()));
         let judging = match answer {
             // No offline runner makes a helper call.
@@ -1012,7 +1031,7 @@ impl Jobs {
         variant: &dyn Variant,
         (case, rubric): (&Case, &str),
         trial: &TrialKey,
-        request: NativeEnvelope,
+        (request, checked): (NativeEnvelope, bool),
         token: &CancellationToken,
     ) -> Result<(CellEnd, Option<Judging>), &'static str> {
         let paid = self.parts.paid.as_ref().ok_or("paid_not_available")?;
@@ -1053,6 +1072,12 @@ impl Jobs {
         };
         let run = variant.run_paid(trial, &mut cell).await;
         let answer = cell.answer.take();
+        let verdict = match &answer {
+            Some(body) if checked => variant.verdict(case, body),
+            _ => Ok(None),
+        };
+        // An answer that is not what was asked for is not scored.
+        let answer = answer.filter(|_| verdict.is_ok());
         let judging = match answer.as_deref().and_then(Answer::from_message) {
             Some(answer) => {
                 let run = Some(run_id);
@@ -1068,6 +1093,7 @@ impl Jobs {
         }
         run.map_err(|error| reason(&error))?;
         observed.map_err(|_| "store_unavailable")?;
+        let note = note.or(verdict?);
         Ok((CellEnd::Completed(note), judging))
     }
 
@@ -1137,7 +1163,7 @@ impl Jobs {
 
         let (reply, snapshot) = cell.ask(&native).await?;
         let queue = &self.parts.queue;
-        let stored = queue.record_helped(claim.clone(), None, snapshot, None);
+        let stored = queue.record_helped(claim.clone(), None, snapshot, None, None);
         stored.await.map_err(|_| "store_unavailable")?;
         let accepted = (plan.accept)(&reply)?;
         self.apply(claim, variant, cell, &original, accepted).await
@@ -1157,9 +1183,10 @@ impl Jobs {
         if !variant.group().allows(&differences) {
             return Err("invariant_failed");
         }
+        let bytes = Some(sent.len());
         let sent = self::native(sent)?;
         let queue = &self.parts.queue;
-        let stored = queue.record_helped(claim.clone(), Some(differences), None, stages);
+        let stored = queue.record_helped(claim.clone(), Some(differences), None, stages, bytes);
         stored.await.map_err(|_| "store_unavailable")?;
         cell.request = sent;
         Ok(note)

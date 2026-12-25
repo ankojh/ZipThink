@@ -36,7 +36,7 @@ const WHY: Record<string, string> = {
   role_changed: "a change claimed another role for its text, so it was undone",
   trust_changed: "a change claimed another trust level for its text, so it was undone",
   destination_changed: "a change claimed other destinations for its text, so it was undone",
-  cached_prefix: "a change would break a cached prefix, so it was undone",
+  cached_prefix: "a change would break a cached prefix, so it was not made",
   not_editable: "a change touched text that may not change, so it was undone",
   split_line_ending: "a change split a line ending, so it was undone",
   replacement_invalid: "a replacement cannot be read, so it was undone",
@@ -95,6 +95,19 @@ const WHY: Record<string, string> = {
   out_of_order: "the brief moves sources out of order, so the original was sent",
   duplicate_clause: "the brief repeats an item, so the original was sent",
   missing_source: "the brief leaves a passage out, so the original was sent",
+  strict_schema: "the client needs a fixed schema, so the original was sent",
+  json_only: "the client needs JSON only, so the original was sent",
+  executable_output: "the client runs the answer, so the original was sent",
+  tools: "the request uses tools, so the original was sent",
+  unknown_contract: "what the client can read is not known, so the original was sent",
+  unsupported_version: "the client reads no known record version, so the original was sent",
+  missing_context: "the model asked for more context",
+  refusal: "the model refused",
+  answer_limit: "the answer hit a length limit",
+  answer_incomplete: "the answer did not finish",
+  native_action: "the model asked for an action instead of answering",
+  answer_malformed: "the answer is not a valid record",
+  answer_unreadable: "the answer could not be read",
 };
 
 export const why = (code: string | null) =>
