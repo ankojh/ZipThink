@@ -1,0 +1,12 @@
+{
+  "sdk_contract_version": "1",
+  "run_contract_version": "1",
+  "handoff_version": "1",
+  "features": { "default": [], "optional": ["http"] },
+  "error_codes": [
+    "malformed_request", "invalid_id", "unauthenticated", "denied", "not_found", "conflict",
+    "too_large", "unsupported_version", "unsupported", "budget_exceeded", "capacity", "cancelled",
+    "deadline", "upstream_rejected", "upstream_rate_limited", "upstream_unavailable", "transport",
+    "store_unavailable", "internal"
+  ]
+}

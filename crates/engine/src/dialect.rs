@@ -3,7 +3,7 @@
 //! usage and tool calls are read. Admission, spending, sending, recording and
 //! capture are the same for all of them.
 
-use axum::http::HeaderMap;
+use http::HeaderMap;
 use zipthink_accounting::{Basis, Measurement};
 use zipthink_core::{
     ActionLog, ErrorCode, NativeEnvelope, Protocol, TraceId, Trust, capability::Registry,

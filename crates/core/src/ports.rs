@@ -13,7 +13,7 @@ use crate::{
     envelope::NativeEnvelope,
     error::{DeliveryState, ErrorCode, RunError, Stage},
     events::Route,
-    id::{AttemptId, ProjectId, ReasonCode, RunId, TaskId, TraceId},
+    id::{AttemptId, ProjectId, ReasonCode, RunId, TaskId, TraceId, UpstreamRequestId},
     record::{
         Admission, Admitted, AttemptRecord, AttemptState, PageRequest, RunRecord, SessionRecord,
         TaskRecord,
@@ -29,10 +29,58 @@ pub trait Provider: Send + Sync {
     /// Sends the request's native bytes at most once and buffers the response.
     /// Retries belong to the coordinator. Dropping the future cancels the wait,
     /// but does not prove that nothing was sent.
-    ///
-    /// A streaming method can be added later with a default that returns
-    /// `unsupported`, leaving existing implementations valid.
     fn send(&self, request: RunRequest) -> BoxFuture<'_, Result<NativeEnvelope, RunError>>;
+
+    /// [`Provider::send`] with the response body pulled a chunk at a time.
+    /// Implement it to stream; as it is, the whole answer is one chunk.
+    fn open(&self, request: RunRequest) -> BoxFuture<'_, Result<ProviderReply, RunError>> {
+        let sent = self.send(request);
+        Box::pin(async move { Ok(ProviderReply::whole(sent.await?)) })
+    }
+}
+
+/// The body of one provider response. The next chunk is made only when it is
+/// asked for, which is the backpressure. Dropping it cancels the response.
+pub trait ProviderChunks: Send {
+    /// `None` once the body is complete. A failure is final.
+    fn next(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, RunError>>;
+}
+
+/// A response head and its body. `Debug` shows no body.
+pub struct ProviderReply {
+    pub status: u16,
+    pub request_id: Option<UpstreamRequestId>,
+    pub chunks: Box<dyn ProviderChunks>,
+}
+
+impl ProviderReply {
+    /// A buffered response. Without [`NativeEnvelope::upstream`] it is a 200.
+    pub fn whole(response: NativeEnvelope) -> Self {
+        let upstream = response.upstream();
+        Self {
+            status: upstream.map_or(200, |upstream| upstream.status),
+            request_id: upstream.and_then(|upstream| upstream.request_id.clone()),
+            chunks: Box::new(Whole(Some(response.bytes().to_vec()))),
+        }
+    }
+}
+
+impl fmt::Debug for ProviderReply {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProviderReply")
+            .field("status", &self.status)
+            .field("request_id", &self.request_id)
+            .finish_non_exhaustive()
+    }
+}
+
+struct Whole(Option<Vec<u8>>);
+
+impl ProviderChunks for Whole {
+    fn next(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, RunError>> {
+        let chunk = self.0.take();
+        Box::pin(async move { Ok(chunk) })
+    }
 }
 
 /// Durable or in-memory event storage.

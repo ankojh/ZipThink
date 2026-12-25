@@ -5,12 +5,18 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+default = ["server"]
+# The loopback HTTP server, `MockServer`.
+server = ["dep:http-body-util", "dep:hyper", "dep:hyper-util"]
+
 [dependencies]
 zipthink-core = { path = "../core" }
 bytes = "=1.12.2"
-http-body-util = "=0.1.5"
-hyper = { version = "=1.13.1", features = ["http1", "server"] }
-hyper-util = { version = "=0.1.22", features = ["tokio"] }
+http = "=1.6.0"
+http-body-util = { version = "=0.1.5", optional = true }
+hyper = { version = "=1.13.1", features = ["http1", "server"], optional = true }
+hyper-util = { version = "=0.1.22", features = ["tokio"], optional = true }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["raw_value"] }
 tokio = { version = "=1.55.0", features = ["net", "rt", "time"] }

@@ -28,6 +28,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
+      # The workspace build unifies features, so the SDK is also checked alone.
+      - run: cargo clippy --locked -p zipthink-sdk --no-default-features -- -D warnings
 
   web:
     runs-on: ubuntu-24.04

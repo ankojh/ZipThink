@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/cli", "crates/fixtures", "crates/test-support", "crates/server", "crates/providers", "crates/store", "crates/accounting", "crates/runtime", "crates/eval", "crates/context", "crates/decision", "crates/planner"]
+members = ["crates/core", "crates/engine", "crates/cli", "crates/fixtures", "crates/test-support", "crates/server", "crates/providers", "crates/store", "crates/accounting", "crates/runtime", "crates/eval", "crates/context", "crates/decision", "crates/planner", "crates/zipthink-sdk"]
 
 [workspace.package]
 version = "0.1.0"

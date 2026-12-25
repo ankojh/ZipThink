@@ -1,6 +1,8 @@
 # Connect approved provider destinations
 
-`zipthink-providers` is the only way a request leaves ZipThink. A connection in
+`zipthink-providers` is the only way a request leaves the gateway. (An application that
+[embeds ZipThink](../06-integrations/publish-the-embedded-rust-interface.md) may send through its own provider
+instead, under the same checks of the connection and policy.) A connection in
 the settings file fixes the origin, models, data classes, auth kind and the
 server variable that holds the key. Clients cannot choose a URL or path, and
 their keys, cookies and `X-ZipThink-*` headers are never forwarded.

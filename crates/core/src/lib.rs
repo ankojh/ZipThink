@@ -40,8 +40,8 @@ pub use id::{
 pub use limits::{Balance, Denial, Limit, LimitScope};
 pub use policy::{ActivePolicy, EffectivePolicy, Layer, PartialPolicy, PolicyV1, compile_policy};
 pub use ports::{
-    BoxFuture, Clock, ClockError, Event, EventKind, EventSink, Moment, Provider, RunStore,
-    SinkError, Store, StoreError,
+    BoxFuture, Clock, ClockError, Event, EventKind, EventSink, Moment, Provider, ProviderChunks,
+    ProviderReply, RunStore, SinkError, Store, StoreError,
 };
 pub use record::{
     Admission, Admitted, AttemptRecord, AttemptState, Cursor, Fingerprint, IdempotencyKey,

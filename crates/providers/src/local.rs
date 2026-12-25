@@ -11,18 +11,24 @@ use std::{
     io::Read,
     os::unix::fs::MetadataExt,
     sync::{Arc, Mutex, PoisonError},
-    time::{Duration, SystemTime},
+    time::SystemTime,
 };
 
-use reqwest::{Client, StatusCode, Url, header::HeaderName, header::HeaderValue};
+#[cfg(feature = "http")]
+use http::header::{HeaderName, HeaderValue};
+#[cfg(feature = "http")]
+use reqwest::{Client, StatusCode, Url};
+#[cfg(feature = "http")]
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use zipthink_core::{ErrorCode, config::LocalProfile};
 
 /// How long the runtime has to report its properties.
-const PROPS_TIMEOUT: Duration = Duration::from_secs(2);
+#[cfg(feature = "http")]
+const PROPS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 /// The most of its properties that is read. They include the chat template.
+#[cfg(feature = "http")]
 const PROPS_LIMIT: usize = 1 << 20;
 
 /// The request fields a local runtime is sent. `llama-server` takes many more,
@@ -166,8 +172,17 @@ fn hash(file: &mut File) -> std::io::Result<String> {
     Ok(format!("sha256:{hex}"))
 }
 
+/// The model file alone, read off the async threads.
+pub(crate) async fn approved(profile: &Arc<LocalProfile>, file: &ModelFile) -> Result<(), Unready> {
+    let (approved, model) = (profile.clone(), file.clone());
+    tokio::task::spawn_blocking(move || model.check(&approved))
+        .await
+        .unwrap_or(Err(Unready::ModelFileUnreadable))
+}
+
 /// The model file, then the runtime at `base`, asked on the connection's own
 /// client, which follows no redirect and uses no proxy.
+#[cfg(feature = "http")]
 pub(crate) async fn ready(
     profile: &Arc<LocalProfile>,
     file: &ModelFile,
@@ -175,10 +190,7 @@ pub(crate) async fn ready(
     base: &Url,
     credential: Option<(HeaderName, HeaderValue)>,
 ) -> Result<(), Unready> {
-    let (approved, model) = (profile.clone(), file.clone());
-    tokio::task::spawn_blocking(move || model.check(&approved))
-        .await
-        .unwrap_or(Err(Unready::ModelFileUnreadable))?;
+    approved(profile, file).await?;
 
     let mut url = base.clone();
     url.set_path("/props");
@@ -218,6 +230,7 @@ pub(crate) async fn ready(
 }
 
 /// The parts of `llama-server`'s `GET /props` that are compared.
+#[cfg(feature = "http")]
 #[derive(Deserialize)]
 struct Properties {
     build_info: String,
@@ -225,6 +238,7 @@ struct Properties {
     default_generation_settings: Settings,
 }
 
+#[cfg(feature = "http")]
 #[derive(Deserialize)]
 struct Settings {
     /// The context of one slot.

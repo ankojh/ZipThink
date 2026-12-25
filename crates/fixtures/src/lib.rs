@@ -11,6 +11,7 @@ mod price;
 mod provider;
 mod scenario;
 mod script;
+#[cfg(feature = "server")]
 mod server;
 mod tools;
 
@@ -24,6 +25,7 @@ pub use script::{
     Broken, DispatchRecord, DispatchState, Exchange, Head, MockEvent, MockEventKind,
     RecordedRequest, Script, ScriptError, ScriptErrorKind,
 };
+#[cfg(feature = "server")]
 pub use server::{MAX_REQUEST_BYTES, MockServer};
 pub use tools::{
     DivergenceKind, MatchedCall, RecordedResult, RecordedTool, ReplayDiverged, ToolReplay,

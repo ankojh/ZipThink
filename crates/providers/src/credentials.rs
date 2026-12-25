@@ -2,7 +2,8 @@
 
 use std::{collections::BTreeSet, ffi::OsString, fmt, sync::Arc};
 
-use reqwest::header::{AUTHORIZATION, HeaderName, HeaderValue};
+#[cfg(feature = "http")]
+use http::header::{AUTHORIZATION, HeaderName, HeaderValue};
 use zipthink_core::{
     ErrorCode, Protocol, RetryClass, RunError, Stage, TraceId,
     config::{
@@ -144,7 +145,8 @@ pub struct Ask<'a> {
 pub struct Destination {
     id: ConnectionId,
     provider: Alias,
-    origin: Endpoint,
+    /// Missing only for an injected provider.
+    origin: Option<Endpoint>,
     auth: AuthKind,
     env: Option<String>,
     models: BTreeSet<Alias>,
@@ -156,6 +158,16 @@ pub struct Destination {
 
 impl Destination {
     pub fn new(connection: &Connection) -> Result<Self, Refusal> {
+        let destination = Self::injected(connection)?;
+        match destination.origin {
+            Some(_) => Ok(destination),
+            None => Err(Refusal::NoOrigin),
+        }
+    }
+
+    /// [`Destination::new`] for an injected provider, whose connection may name
+    /// no origin.
+    pub fn injected(connection: &Connection) -> Result<Self, Refusal> {
         if !matches!(
             connection.provider.as_str(),
             MOCK_PROVIDER | "anthropic" | "openai" | LOCAL_PROVIDER
@@ -171,7 +183,7 @@ impl Destination {
         Ok(Self {
             id: ConnectionId(connection.alias.clone()),
             provider: connection.provider.clone(),
-            origin: connection.base_url.clone().ok_or(Refusal::NoOrigin)?,
+            origin: connection.base_url.clone(),
             auth: connection.auth,
             env: connection.env.clone(),
             models: connection.models.clone(),
@@ -186,8 +198,8 @@ impl Destination {
         &self.id
     }
 
-    pub fn origin(&self) -> &Endpoint {
-        &self.origin
+    pub fn origin(&self) -> Option<&Endpoint> {
+        self.origin.as_ref()
     }
 
     /// The approved runtime and model, of a local connection only.
@@ -221,7 +233,7 @@ impl Destination {
         };
         if ask
             .origin
-            .is_some_and(|text| Endpoint::parse(text).as_ref() != Some(&self.origin))
+            .is_some_and(|text| self.origin.is_none() || Endpoint::parse(text) != self.origin)
         {
             return Err(Refusal::OriginMismatch);
         }
@@ -236,7 +248,7 @@ impl Destination {
             return Err(Refusal::ConnectionNotAllowed);
         }
         // Whatever the call is for: a helper or a fallback is asked the same.
-        if policy.local_only && !stays_local(self.provider.as_str(), Some(&self.origin)) {
+        if policy.local_only && !stays_local(self.provider.as_str(), self.origin.as_ref()) {
             return Err(Refusal::LocalOnly);
         }
         Ok(path)
@@ -244,6 +256,7 @@ impl Destination {
 
     /// Reads the credential and forms its header. Call only after
     /// [`Destination::permit`].
+    #[cfg(feature = "http")]
     pub(crate) fn credential(
         &self,
         lookup: &SecretLookup,

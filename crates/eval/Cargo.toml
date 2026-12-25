@@ -20,12 +20,15 @@ zipthink-accounting = { path = "../accounting" }
 zipthink-context = { path = "../context" }
 zipthink-core = { path = "../core" }
 zipthink-decision = { path = "../decision" }
-zipthink-fixtures = { path = "../fixtures" }
-zipthink-providers = { path = "../providers" }
+zipthink-fixtures = { path = "../fixtures", default-features = false }
+zipthink-providers = { path = "../providers", default-features = false }
 zipthink-runtime = { path = "../runtime" }
 zipthink-store = { path = "../store" }
 
 [dev-dependencies]
+# The tests send over the network wire.
+zipthink-providers = { path = "../providers" }
+zipthink-fixtures = { path = "../fixtures" }
 jsonschema = { version = "=0.67.0", default-features = false }
 tokio = { version = "=1.55.0", features = ["macros", "rt-multi-thread"] }
 zipthink-test-support = { path = "../test-support" }

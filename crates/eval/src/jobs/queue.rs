@@ -27,7 +27,10 @@ use crate::{
     },
 };
 
-const SCHEMA: [&str; 7] = [
+const SCHEMA: [&str; 8] = [
+    // A job's record names the traces of its attempts, so their tables must
+    // exist, though nothing fills them here.
+    include_str!("../../../../migrations/0001_core.sql"),
     include_str!("../../../../migrations/0006_jobs.sql"),
     include_str!("../../../../migrations/0007_job_trials.sql"),
     include_str!("../../../../migrations/0008_scores.sql"),

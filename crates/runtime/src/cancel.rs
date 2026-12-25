@@ -10,7 +10,7 @@ use std::{
 use zipthink_accounting::DispatchGate;
 use zipthink_core::{
     AttemptId, Clock, DeliveryState, ErrorCode, JobId, PolicyV1, ProjectId, RetryClass, RunError,
-    RunId, Stage, TraceId, policy::Mode,
+    RunId, RunRequest, Stage, TraceId, policy::Mode,
 };
 use zipthink_providers::CancellationToken;
 
@@ -43,6 +43,8 @@ pub(crate) struct State {
     /// The main call's cost, held before a helper spends.
     pub main_hold: Option<Guard>,
     pub gate: Option<DispatchGate>,
+    /// The admitted run, for an injected provider.
+    pub request: Option<Arc<RunRequest>>,
 }
 
 pub(crate) struct Shared {
@@ -95,6 +97,7 @@ impl RunBudget {
             open: 0,
             main_hold: None,
             gate: None,
+            request: None,
         };
         Ok(Self(Arc::new(Shared {
             spec,
@@ -104,6 +107,13 @@ impl RunBudget {
             cancel: parent.child_token(),
             state: Mutex::new(state),
         })))
+    }
+
+    /// Keeps the admitted run, which an injected provider is given. Without
+    /// it, a budget's calls through one are refused as not sent.
+    pub fn with_request(self, request: RunRequest) -> Self {
+        self.0.state().request = Some(Arc::new(request));
+        self
     }
 
     /// Runs `gate` in the ledger transaction that records each later dispatch

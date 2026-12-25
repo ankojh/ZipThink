@@ -84,7 +84,7 @@ impl fmt::Debug for LoginCode {
 }
 
 /// The signed-in browser of this installation.
-pub(crate) const BROWSER_PRINCIPAL: &str = "prn_local_browser";
+use zipthink_engine::{BROWSER_PRINCIPAL, Caller};
 
 /// The project API key is unusable. The key is not repeated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +118,16 @@ pub struct Identity {
     /// Stable across sign-ins, one per kind of client.
     pub principal: PrincipalId,
     pub client: Client,
+}
+
+impl Identity {
+    /// Who the engine acts for.
+    pub(crate) fn caller(&self) -> Caller {
+        Caller {
+            principal: self.principal.clone(),
+            project: self.project.clone(),
+        }
+    }
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for Identity {

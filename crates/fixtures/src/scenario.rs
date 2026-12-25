@@ -5,7 +5,7 @@ use std::{
     fmt,
 };
 
-use hyper::header::{HeaderName, HeaderValue};
+use http::header::{HeaderName, HeaderValue};
 use serde::Deserialize;
 use zipthink_core::Usage;
 

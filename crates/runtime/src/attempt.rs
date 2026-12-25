@@ -574,8 +574,9 @@ impl Coordinator {
         if stopped.is_some() {
             token.cancel();
         }
+        let run = shared.state().request.clone();
         let sent = {
-            let send = call.transport.send_once(request, &token);
+            let send = call.transport.send_run(request, run.as_deref(), &token);
             tokio::pin!(send);
             tokio::select! {
                 biased;
@@ -619,6 +620,11 @@ impl Coordinator {
                 }))
             }
         }
+    }
+
+    /// Attempts are recorded by the ledger: without one, nothing may name one.
+    pub fn has_ledger(&self) -> bool {
+        self.ledger.is_some()
     }
 
     /// The ledger, unless the run keeps nothing.

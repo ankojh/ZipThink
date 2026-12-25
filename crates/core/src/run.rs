@@ -165,6 +165,16 @@ pub struct RunRequest {
     run_id: RunId,
     trace_id: TraceId,
     native: NativeEnvelope,
+    headers: ProtocolHeaders,
+}
+
+#[derive(Clone, Default)]
+struct ProtocolHeaders(Vec<(String, String)>);
+
+impl fmt::Debug for ProtocolHeaders {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "<{} redacted>", self.0.len())
+    }
 }
 
 impl RunRequest {
@@ -197,7 +207,21 @@ impl RunRequest {
             run_id,
             trace_id,
             native,
+            headers: ProtocolHeaders::default(),
         })
+    }
+
+    /// The same run with what one call of it sends: its body and the protocol
+    /// headers that go with it, such as `anthropic-version`. No credential.
+    pub fn for_call(mut self, native: NativeEnvelope, headers: Vec<(String, String)>) -> Self {
+        self.native = native;
+        self.headers = ProtocolHeaders(headers);
+        self
+    }
+
+    /// See [`RunRequest::for_call`]. Empty for a run that was only admitted.
+    pub fn protocol_headers(&self) -> &[(String, String)] {
+        &self.headers.0
     }
 
     /// Replaces the random run ID, for deterministic harnesses.

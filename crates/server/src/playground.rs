@@ -30,15 +30,12 @@ use zipthink_providers::{Refusal, SecretLookup, Transport};
 use zipthink_runtime::Coordinator;
 use zipthink_store::ContentStore;
 
-use crate::{
-    auth::Identity,
-    controls::{Controls, POLICY},
-    error::LocalError,
-    messages::{
-        Accepted, Keyed, MAX_CONCURRENT_CALLS, Messages, MessagesParts, SESSION_HEADER, Unsent,
-    },
-    preview::{Plan, PlanInput, Planner},
+use zipthink_engine::{
+    Accepted, Controls, Keyed, MAX_CONCURRENT_CALLS, Messages, MessagesParts, POLICY, Plan,
+    PlanInput, Planner, SESSION_HEADER, Unsent,
 };
+
+use crate::{auth::Identity, error::LocalError, messages::respond};
 
 /// The answer limit of every playground request.
 const MAX_TOKENS: u64 = 1024;
@@ -170,7 +167,7 @@ impl Playground {
     }
 
     fn permit(&self, identity: &Identity, trace: &TraceId) -> Result<(), RunError> {
-        match self.controls.permits_run(identity) {
+        match self.controls.permits_run(&identity.caller()) {
             true => Ok(()),
             false => Err(RunError::new(ErrorCode::Denied, trace.clone())
                 .with_field("operation", "run_not_allowed")),
@@ -596,7 +593,7 @@ async fn run(
         fingerprint: Fingerprint::of(&[b"playground", &submitted]),
     };
     let sent = prepared.messages.send(
-        identity,
+        identity.caller(),
         trace.clone(),
         prepared.headers,
         prepared.accepted,
@@ -605,7 +602,8 @@ async fn run(
     match sent.await {
         // The provider refusing the gateway's credential must not read to the
         // browser as the end of its session.
-        Ok(mut response) => {
+        Ok(reply) => {
+            let mut response = respond(reply);
             if response.status() == StatusCode::UNAUTHORIZED {
                 *response.status_mut() = StatusCode::BAD_GATEWAY;
             }

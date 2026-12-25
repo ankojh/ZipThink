@@ -1,6 +1,6 @@
 # Rust workspace and web build
 
-The repository has a Cargo workspace (`crates/core` is `zipthink-core`, `crates/cli` is `zipthink-cli`, binary `zipthink`) and a React app in `apps/web`. A clean checkout builds both without a `.env` file or provider key.
+The repository has a Cargo workspace (`crates/core` is `zipthink-core`, `crates/cli` is `zipthink-cli`, binary `zipthink`; `crates/engine` is the service without HTTP, `crates/server` its HTTP routes, `crates/zipthink-sdk` the [embedded interface](../06-integrations/publish-the-embedded-rust-interface.md)) and a React app in `apps/web`. A clean checkout builds both without a `.env` file or provider key.
 
 Versions are pinned in `rust-toolchain.toml` (Rust), `apps/web/.nvmrc` (Node) and `apps/web/package.json` (npm and packages). Commit both lockfiles. `.github/workflows/check.yml` runs the Rust and web jobs below with read-only permissions.
 

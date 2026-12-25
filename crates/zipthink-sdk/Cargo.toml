@@ -1,0 +1,48 @@
+[package]
+name = "zipthink-sdk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# The network adapter. Without it no HTTP client is compiled.
+http = ["zipthink-providers/http"]
+
+[dependencies]
+bytes = "=1.12.2"
+http = "=1.6.0"
+tokio = { version = "=1.55.0", features = ["macros", "rt", "sync", "time"] }
+zipthink-accounting = { path = "../accounting" }
+zipthink-context = { path = "../context" }
+zipthink-core = { path = "../core" }
+zipthink-decision = { path = "../decision" }
+zipthink-engine = { path = "../engine" }
+zipthink-eval = { path = "../eval" }
+# For its system clock only; its server is off.
+zipthink-fixtures = { path = "../fixtures", default-features = false }
+zipthink-providers = { path = "../providers", default-features = false }
+zipthink-runtime = { path = "../runtime" }
+zipthink-store = { path = "../store" }
+
+[dev-dependencies]
+zipthink-fixtures = { path = "../fixtures" }
+zipthink-providers = { path = "../providers" }
+serde_json = "=1.0.157"
+tempfile = "=3.27.0"
+tokio = { version = "=1.55.0", features = ["macros", "rt-multi-thread", "time"] }
+zipthink-server = { path = "../server" }
+zipthink-test-support = { path = "../test-support" }
+
+[[example]]
+name = "memory_only"
+path = "../../examples/embedded/memory_only.rs"
+
+[[example]]
+name = "scoped_sources"
+path = "../../examples/embedded/scoped_sources.rs"
+
+[[example]]
+name = "restricted_connection"
+path = "../../examples/embedded/restricted_connection.rs"

@@ -3029,6 +3029,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "zipthink-engine"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "zipthink-accounting",
+ "zipthink-context",
+ "zipthink-core",
+ "zipthink-planner",
+ "zipthink-providers",
+ "zipthink-runtime",
+ "zipthink-store",
+]
+
+[[package]]
 name = "zipthink-eval"
 version = "0.1.0"
 dependencies = [
@@ -3055,6 +3074,7 @@ name = "zipthink-fixtures"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "http",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -3081,6 +3101,7 @@ name = "zipthink-providers"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "http",
  "rcgen",
  "reqwest",
  "rustls",
@@ -3116,6 +3137,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "zipthink-sdk"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zipthink-accounting",
+ "zipthink-context",
+ "zipthink-core",
+ "zipthink-decision",
+ "zipthink-engine",
+ "zipthink-eval",
+ "zipthink-fixtures",
+ "zipthink-providers",
+ "zipthink-runtime",
+ "zipthink-server",
+ "zipthink-store",
+ "zipthink-test-support",
+]
+
+[[package]]
 name = "zipthink-server"
 version = "0.1.0"
 dependencies = [
@@ -3137,6 +3181,7 @@ dependencies = [
  "zipthink-accounting",
  "zipthink-context",
  "zipthink-core",
+ "zipthink-engine",
  "zipthink-eval",
  "zipthink-fixtures",
  "zipthink-planner",

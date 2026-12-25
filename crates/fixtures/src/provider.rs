@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use zipthink_core::{
-    BoxFuture, Clock, DeliveryState, ErrorCode, NativeEnvelope, Protocol, Provider, RunError,
-    RunRequest, Stage, TraceId, Upstream, UpstreamRequestId,
+    BoxFuture, Clock, DeliveryState, ErrorCode, NativeEnvelope, Protocol, Provider, ProviderChunks,
+    ProviderReply, RunError, RunRequest, Stage, TraceId, Upstream, UpstreamRequestId,
 };
 
-use crate::script::{Broken, Script};
+use crate::script::{Broken, Exchange, Head, Script};
 
 /// The route a protocol is dispatched to.
 pub fn protocol_path(protocol: Protocol) -> Option<&'static str> {
@@ -17,7 +17,8 @@ pub fn protocol_path(protocol: Protocol) -> Option<&'static str> {
     }
 }
 
-/// The in-process mock. It buffers each response, as [`Provider::send`] does.
+/// The in-process mock. [`Provider::send`] buffers the response;
+/// [`Provider::open`] gives it in the scripted chunks.
 #[derive(Clone)]
 pub struct MockProvider {
     script: Arc<Script>,
@@ -29,7 +30,7 @@ impl MockProvider {
         Self { script, clock }
     }
 
-    async fn exchange(&self, request: RunRequest) -> Result<NativeEnvelope, RunError> {
+    async fn start(&self, request: &RunRequest) -> Result<(Exchange, Head), RunError> {
         let trace = request.trace_id().clone();
         let protocol = request.native().protocol();
         let path = protocol_path(protocol).ok_or_else(|| {
@@ -48,6 +49,13 @@ impl MockProvider {
                     .with_field(place, e.kind.as_str())
             })?;
         let head = exchange.head().await.map_err(|e| broken(e, &trace))?;
+        Ok((exchange, head))
+    }
+
+    async fn exchange(&self, request: RunRequest) -> Result<NativeEnvelope, RunError> {
+        let trace = request.trace_id().clone();
+        let protocol = request.native().protocol();
+        let (mut exchange, head) = self.start(&request).await?;
         let mut body = Vec::new();
         while let Some(chunk) = exchange.next_chunk().await.map_err(|e| broken(e, &trace))? {
             body.extend(chunk);
@@ -81,5 +89,33 @@ fn broken(broken: Broken, trace: &TraceId) -> RunError {
 impl Provider for MockProvider {
     fn send(&self, request: RunRequest) -> BoxFuture<'_, Result<NativeEnvelope, RunError>> {
         Box::pin(self.exchange(request))
+    }
+
+    fn open(&self, request: RunRequest) -> BoxFuture<'_, Result<ProviderReply, RunError>> {
+        Box::pin(async move {
+            let (exchange, head) = self.start(&request).await?;
+            Ok(ProviderReply {
+                status: head.status,
+                request_id: UpstreamRequestId::new(head.request_id).ok(),
+                chunks: Box::new(Scripted {
+                    exchange,
+                    trace: request.trace_id().clone(),
+                }),
+            })
+        })
+    }
+}
+
+struct Scripted {
+    exchange: Exchange,
+    trace: TraceId,
+}
+
+impl ProviderChunks for Scripted {
+    fn next(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, RunError>> {
+        Box::pin(async move {
+            let chunk = self.exchange.next_chunk().await;
+            chunk.map_err(|e| broken(e, &self.trace))
+        })
     }
 }

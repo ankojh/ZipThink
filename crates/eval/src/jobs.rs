@@ -1109,12 +1109,13 @@ impl Jobs {
         admit(case.spec(), &mode).map_err(|_| "case_denied")?;
         let label = format!("{}/{}", claim.job.as_str(), claim.ordinal);
         let spec = self.admit_run(paid.runs.as_ref(), claim, &label).await;
-        let spec = spec.map_err(|e| reason(&e))?;
+        let (spec, admitted) = spec.map_err(|e| reason(&e))?;
         let run_id = spec.run.clone();
         let budget = paid
             .coordinator
             .budget(spec, paid.policy.clone(), token)
-            .map_err(|e| reason(&e))?;
+            .map_err(|e| reason(&e))?
+            .with_request(admitted);
         let lease = self.lease_ms(JobMode::Paid);
         budget.gate_dispatch(self.parts.queue.dispatch_gate(claim.clone(), lease));
         let mut cell = PaidCell {
@@ -1388,7 +1389,7 @@ impl Jobs {
         runs: &dyn RunStore,
         claim: &Claim,
         label: &str,
-    ) -> Result<RunSpec, RunError> {
+    ) -> Result<(RunSpec, RunRequest), RunError> {
         let trace = TraceId::generate().map_err(|_| {
             let trace = TraceId::new("trc_00000000000000000000000000000000");
             RunError::new(ErrorCode::Internal, trace.expect("a valid ID"))
@@ -1406,12 +1407,13 @@ impl Jobs {
         runs.admit(Admission::new(&run, endpoint, None, fingerprint))
             .await
             .map_err(|error| error.into_run_error(trace.clone()))?;
-        Ok(RunSpec {
+        let spec = RunSpec {
             project: self.parts.project.clone(),
             run: run.run_id().clone(),
             job: Some(claim.job.clone()),
             trace,
-        })
+        };
+        Ok((spec, run))
     }
 }
 

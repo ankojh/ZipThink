@@ -9,6 +9,7 @@ publish.workspace = true
 zipthink-accounting = { path = "../accounting" }
 zipthink-context = { path = "../context" }
 zipthink-core = { path = "../core" }
+zipthink-engine = { path = "../engine" }
 zipthink-eval = { path = "../eval" }
 zipthink-planner = { path = "../planner" }
 zipthink-providers = { path = "../providers" }

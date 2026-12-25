@@ -516,7 +516,7 @@ impl Jobs {
             None => {
                 let label = format!("score/{}/{}", claim.job.as_str(), claim.ordinal);
                 let runs = capture.runs.as_ref();
-                self.admit_run(runs, claim, &label).await.ok()?.run
+                self.admit_run(runs, claim, &label).await.ok()?.0.run
             }
         };
         let body = json!({ "text": text }).to_string().into_bytes();
@@ -664,7 +664,7 @@ impl Jobs {
             return;
         }
         let label = format!("judge/{}/{}", claim.job.as_str(), claim.ordinal);
-        let Ok(spec) = self.admit_run(paid.runs.as_ref(), claim, &label).await else {
+        let Ok((spec, admitted)) = self.admit_run(paid.runs.as_ref(), claim, &label).await else {
             return;
         };
         let (job, run) = (claim.job.clone(), spec.run.clone());
@@ -697,7 +697,7 @@ impl Jobs {
             deps: paid,
             clock: self.parts.clock.as_ref(),
             case,
-            budget,
+            budget: budget.with_request(admitted),
             request: native.clone(),
             seen: Seen::default(),
             answer: None,
