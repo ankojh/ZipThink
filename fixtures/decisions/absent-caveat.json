@@ -1,0 +1,21 @@
+{
+  "version": "1",
+  "task": "explain_ci_failure",
+  "status": "diagnosed",
+  "findings": [
+    {
+      "claim": "The test process stopped because API_BASE_URL was unset.",
+      "evidence": [
+        "log:81-83"
+      ]
+    }
+  ],
+  "exceptions": [],
+  "recommendations": [
+    "Set API_BASE_URL in the CI test environment and run the tests again."
+  ],
+  "actions_taken": [],
+  "unknowns": [],
+  "needs_context": [],
+  "artifacts": []
+}

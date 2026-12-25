@@ -1,0 +1,30 @@
+{
+  "version": "1",
+  "task": "explain_ci_failure",
+  "status": "diagnosed",
+  "findings": [
+    {
+      "claim": "The test process stopped because API_BASE_URL was unset.",
+      "evidence": [
+        "log:81-83"
+      ]
+    }
+  ],
+  "exceptions": [],
+  "recommendations": [
+    "Set API_BASE_URL in the CI test environment and run the tests again."
+  ],
+  "actions_taken": [],
+  "unknowns": [
+    "The result of a new test run is unknown."
+  ],
+  "needs_context": [],
+  "artifacts": [
+    {
+      "ref": "art_0000000000000000000000000000000000000000000000000000000000000000",
+      "media_type": "text/x-diff",
+      "length": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}

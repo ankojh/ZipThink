@@ -1,2 +1,4 @@
 # Frozen evaluation suites are digested byte for byte. Never convert line endings.
 fixtures/suites/** -text
+# A test patch with CRLF line ends.
+fixtures/decisions/valid.patch -text

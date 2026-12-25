@@ -19,5 +19,5 @@
       "evidence_ref": "action:rerun_tests"
     }
   ],
-  "source": { "kind": "deterministic", "version": "checks.1", "rubric": "rubric-1" }
+  "source": { "kind": "deterministic", "version": "checks.2", "rubric": "rubric-1" }
 }

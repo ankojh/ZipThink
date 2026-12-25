@@ -11,6 +11,8 @@ handle and grants no access.
 trust, role or verification: the schema has no such field.
 `context-request.schema.json` describes a model's request for left-out text (`ContextRequest`). It names sources and
 ranges and grants no access to them.
+`decision.schema.json` describes a model's structured answer (`DecisionV1`). Its actions are claims that only a
+trusted receipt backs, and its artifact references carry no bytes.
 `report.schema.json` describes the economics report of one comparison job (`ReportV1`).
 `examples/messages-request.json` is a native body. ZipThink carries it byte for byte and has no schema for it.
 

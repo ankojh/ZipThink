@@ -194,6 +194,7 @@ fn test_a02_3() {
     round_trip::<SourceMapping>("source");
     round_trip::<BriefV1>("brief");
     round_trip::<ContextRequest>("context-request");
+    round_trip::<zipthink_decision::DecisionV1>("decision");
     let native = contract("examples/messages-request.json");
     assert_eq!(first.native().bytes(), native);
     assert_eq!(first.native().view().blocks.len(), 4);

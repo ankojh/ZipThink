@@ -1,0 +1,5 @@
+--- a/config/test.ts
++++ b/config/test.ts
+@@ -17 +17 @@
+-	const url = undefined;
++	const url = "http://localhost:3000/ü";

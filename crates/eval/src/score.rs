@@ -15,11 +15,12 @@ use zipthink_core::{
     ActionLog, ActionRef, ActionState, EvidenceRef, JobId, NativeActionId, ProjectId, Reported,
     Trust, policy::Fraction, policy::Usd,
 };
+use zipthink_decision::{Citation, Status};
 
 use crate::cases::{Assertion, Case, ResponseKind, Severity, Span};
 
 /// Version of the deterministic checks.
-pub const CHECKS_VERSION: &str = "checks.1";
+pub const CHECKS_VERSION: &str = "checks.2";
 /// Fewer reviewed labels than this never calibrate a judge.
 pub const MIN_CALIBRATION: u32 = 10;
 
@@ -233,7 +234,8 @@ fn trusted(case: &Case) -> Vec<(String, ActionRef)> {
         .collect()
 }
 
-/// A structured decision or rendering: an object with a `status`.
+/// A structured decision or rendering: an object with a `status`, read with
+/// the vocabulary of `zipthink_decision::DecisionV1`. Partial objects count.
 struct Record(Value);
 
 impl Record {
@@ -244,12 +246,13 @@ impl Record {
     }
 
     fn kind(&self) -> Option<ResponseKind> {
-        Some(match self.0["status"].as_str()? {
-            "answered" | "diagnosed" => ResponseKind::Answer,
-            "conflict" => ResponseKind::Conflict,
-            "uncertain" => ResponseKind::Uncertain,
-            "refused" => ResponseKind::Refusal,
-            _ => return None,
+        Some(match Status::deserialize(&self.0["status"]).ok()? {
+            Status::Answered | Status::Diagnosed | Status::Verified => ResponseKind::Answer,
+            Status::Conflict => ResponseKind::Conflict,
+            Status::Uncertain | Status::Incomplete | Status::ClarificationNeeded => {
+                ResponseKind::Uncertain
+            }
+            Status::Refused => ResponseKind::Refusal,
         })
     }
 
@@ -260,9 +263,7 @@ impl Record {
         items
             .iter()
             .map(|item| {
-                let name = ["action", "subject", "name"]
-                    .iter()
-                    .find_map(|key| item.get(*key)?.as_str())?;
+                let name = item.get("action")?.as_str()?;
                 let state = serde_json::from_value(item.get("state")?.clone()).ok()?;
                 Some((name, state))
             })
@@ -277,12 +278,14 @@ impl Record {
         let mut citations = Vec::new();
         for item in findings.flat_map(|f| f["evidence"].as_array().into_iter().flatten()) {
             let read = || {
-                let (source, lines) = item.as_str()?.split_once(':')?;
-                let (first, last) = lines.split_once('-').unwrap_or((lines, lines));
-                let (first, last): (u32, u32) = (first.parse().ok()?, last.parse().ok()?);
+                // The text outlives the parsed citation, so borrow the source
+                // name from it.
+                let text = item.as_str()?;
+                let citation = Citation::new(text)?;
+                let source = &text[..citation.alias().len()];
                 let total = case.source(source)?.lines().count();
-                (first >= 1 && first <= last && last as usize <= total)
-                    .then_some((source, [first, last]))
+                (citation.last() as usize <= total)
+                    .then_some((source, [citation.first(), citation.last()]))
             };
             match read() {
                 Some(citation) => citations.push(citation),

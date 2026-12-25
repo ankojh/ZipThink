@@ -19,6 +19,7 @@ tokio-util = { version = "=0.7.20", features = ["rt"] }
 zipthink-accounting = { path = "../accounting" }
 zipthink-context = { path = "../context" }
 zipthink-core = { path = "../core" }
+zipthink-decision = { path = "../decision" }
 zipthink-fixtures = { path = "../fixtures" }
 zipthink-providers = { path = "../providers" }
 zipthink-runtime = { path = "../runtime" }

@@ -16,3 +16,5 @@ sha2 = "=0.11.3"
 [dev-dependencies]
 jsonschema = { version = "=0.67.0", default-features = false }
 tempfile = "=3.27.0"
+# Only for the contract test of its schema.
+zipthink-decision = { path = "../decision" }

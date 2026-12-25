@@ -3013,6 +3013,19 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "zipthink-decision",
+]
+
+[[package]]
+name = "zipthink-decision"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "sha2",
+ "zipthink-core",
 ]
 
 [[package]]
@@ -3029,6 +3042,7 @@ dependencies = [
  "zipthink-accounting",
  "zipthink-context",
  "zipthink-core",
+ "zipthink-decision",
  "zipthink-fixtures",
  "zipthink-providers",
  "zipthink-runtime",
