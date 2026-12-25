@@ -1,0 +1,18 @@
+Status: diagnosed, not verified.
+Confirmation is absent: no fix is verified.
+
+What was found
+- Unverified claim: The test process stopped because API_BASE_URL was unset. [log:81-83]
+
+Proposed next steps
+- Proposed: Set API_BASE_URL in the CI test environment and run the tests again.
+
+Completed actions
+- Completed (confirmed by a trusted result): apply patch
+
+Actions not completed
+- Failed (reported by a trusted result): npm test
+- Requested, no result; not known to have run: npm run lint
+
+Remaining uncertainty
+- Open: The result of a new test run is unknown.

@@ -5,7 +5,7 @@
 //! checks its shape and bounds; [`Profile::check`] checks it against its task,
 //! the run's sources, trusted receipts and stored artifacts. [`validate`] adds
 //! what the cited text shows about each claim, and alone makes a
-//! [`ValidatedDecision`]. [`prepare`] asks the selected model
+//! [`ValidatedDecision`], which [`render`] turns into text. [`prepare`] asks the selected model
 //! for a record and [`generate`] reads how that call ended. This crate does no
 //! I/O, makes no model call and keeps everything in the memory of one request.
 
@@ -14,6 +14,7 @@ pub mod client;
 pub mod evidence;
 pub mod generate;
 pub mod profiles;
+pub mod templates;
 pub mod types;
 pub mod validate;
 
@@ -28,6 +29,11 @@ pub use generate::{
     TextFormat, generate, prepare, repair_request,
 };
 pub use profiles::{Profile, Slot, StatusRule, profile, profiles};
+pub use templates::{
+    Form, Heading, Item, LATEST_REVISION, Part, RenderError, RenderPlan, Rendered, Section,
+    Template, TemplateId, Value, browser_html, escape_text, plain_text, render, render_with,
+    template,
+};
 pub use types::{
     ActionClaim, Citation, DecisionError, DecisionV1, Finding, MAX_RECORD_BYTES, Reason, Status,
     Task,

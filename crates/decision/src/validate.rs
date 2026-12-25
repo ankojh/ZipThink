@@ -16,11 +16,12 @@ use std::{collections::BTreeMap, collections::HashSet, fmt};
 
 use serde::Serialize;
 use serde_json::Value;
+use zipthink_core::ContextRef;
 
 use crate::{
     evidence::{EvidenceText, Grounds, cited, wanted},
     generate::{MissingContext, Outcome},
-    profiles::{Profile, Slot},
+    profiles::{Profile, Slot, StatusRule},
     types::{
         ActionClaim, Citation, DecisionError, DecisionV1, Finding, MAX_RECORD_BYTES, Reason,
         Status, Task,
@@ -173,6 +174,18 @@ impl ValidatedDecision {
 
     pub fn artifacts(&self) -> &[crate::ArtifactLink] {
         &self.record.artifacts
+    }
+
+    /// Empty for every decision [`validate`] makes today: a reply that asks for
+    /// context is a [`FailureClass::MissingContext`] failure.
+    pub fn needs_context(&self) -> &[ContextRef] {
+        &self.record.needs_context
+    }
+
+    /// The obligations the record was checked against: those of the status it
+    /// stated, which [`ValidatedDecision::status`] may have lowered.
+    pub(crate) fn obligations(&self) -> Option<&'static StatusRule> {
+        self.profile.rule(self.record.status)
     }
 
     /// The revision of each cited source that the claims were checked against.

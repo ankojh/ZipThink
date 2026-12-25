@@ -1,10 +1,9 @@
 //! F03: what a reply must pass to be a validated decision.
 
+mod common;
+
+use common::{Run, succeeded};
 use serde_json::{Value, json};
-use zipthink_core::{
-    ActionLog, ActionRef, EvidenceRef, NativeActionId, PrincipalId, ProjectId, Reported, RunId,
-    SourceHandle, Trust,
-};
 use zipthink_decision::*;
 
 const MISSING_ARRAY: &str = include_str!("../../../fixtures/decisions/invalid/missing-array.json");
@@ -18,65 +17,6 @@ const LOG: &str = "Running tests.\n\
     The retry limit is 1,000 ms.\n\
     The cache was not enabled.\n\
     Unrelated: the disk was checked.";
-
-struct Run {
-    sources: SourceTexts,
-    receipts: Receipts,
-    artifacts: Artifacts,
-    scope: ArtifactScope,
-}
-
-impl Run {
-    fn new() -> Self {
-        let scope = ArtifactScope {
-            project: ProjectId::new("prj_test").unwrap(),
-            principal: PrincipalId::new("prn_test").unwrap(),
-            run: RunId::new("run_test").unwrap(),
-        };
-        let mut sources = SourceTexts::default();
-        sources.insert("log", SourceHandle::new("src_fixture"), 1, LOG);
-        Self {
-            sources,
-            receipts: Receipts::new(scope.project.clone(), None),
-            artifacts: Artifacts::new(scope.clone()),
-            scope,
-        }
-    }
-
-    fn reply(&self, text: &str, stop: &str) -> Result<ValidatedDecision, ValidationFailure> {
-        let body = json!({"type": "message", "role": "assistant", "stop_reason": stop,
-            "content": [{"type": "text", "text": text}],
-            "usage": {"input_tokens": 10, "output_tokens": 10}});
-        let profile = profile(Task::ExplainCiFailure, 1).unwrap();
-        let generated = generate(profile, body.to_string().as_bytes(), true, &self.sources);
-        let grounds = Grounds {
-            sources: &self.sources,
-            receipts: &self.receipts,
-            artifacts: &self.artifacts,
-            scope: &self.scope,
-        };
-        validate(generated.outcome, &grounds, &self.sources)
-    }
-
-    fn record(&self, record: &Value) -> Result<ValidatedDecision, ValidationFailure> {
-        self.reply(&record.to_string(), "end_turn")
-    }
-}
-
-fn succeeded(id: &str, turn: u32) -> ActionRef {
-    let mut log = ActionLog::new(ProjectId::new("prj_test").unwrap(), None);
-    let id = NativeActionId::new(id).unwrap();
-    log.request(turn, id.clone());
-    let evidence = EvidenceRef::new("evd_1").unwrap();
-    log.result(
-        turn + 1,
-        &id,
-        Reported::Success,
-        Trust::TrustedExecutor,
-        evidence,
-    );
-    log.actions().next().unwrap().clone()
-}
 
 fn record(changes: Value) -> Value {
     let mut record = json!({"version": "1", "task": "explain_ci_failure", "status": "diagnosed",
@@ -111,7 +51,7 @@ fn fails(
 #[test]
 fn test_f03_1() {
     use FailureClass::*;
-    let run = Run::new();
+    let run = Run::new(LOG);
 
     fails(
         run.reply(MISSING_ARRAY, "end_turn"),
@@ -162,7 +102,7 @@ fn test_f03_1() {
 #[test]
 fn test_f03_2() {
     use FailureClass::Rejected;
-    let mut run = Run::new();
+    let mut run = Run::new(LOG);
 
     let quoted = run.record(&record(json!({}))).unwrap();
     assert!(quoted.fully_supported());

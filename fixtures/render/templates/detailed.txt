@@ -1,0 +1,16 @@
+Status: diagnosed, not verified.
+Confirmation is absent: no fix is verified.
+
+What was found
+"Source states" means the cited lines say this, not that it is true. An "Unverified claim" was not shown to be in them.
+- Unverified claim: The test process stopped because API_BASE_URL was unset. [log:81-83]
+
+Proposed next steps
+Suggestions only. Listing a step does not mean it was carried out.
+- Proposed: Set API_BASE_URL in the CI test environment and run the tests again.
+
+Remaining uncertainty
+These questions are not settled.
+- Open: The result of a new test run is unknown.
+
+Cited source: log, revision 1
