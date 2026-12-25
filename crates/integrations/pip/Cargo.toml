@@ -1,0 +1,19 @@
+[package]
+name = "zipthink-pip"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sha2 = "=0.11.3"
+tokio = { version = "=1.55.0", features = ["sync", "macros"] }
+zipthink-core = { path = "../../core" }
+
+[dev-dependencies]
+jsonschema = { version = "=0.67.0", default-features = false }
+zipthink-sdk = { path = "../../zipthink-sdk" }
+zipthink-fixtures = { path = "../../fixtures", default-features = false }
+tokio = { version = "=1.55.0", features = ["macros", "rt"] }

@@ -14,8 +14,8 @@ use zipthink_store::{History, OpenHistoryError, TraceDetail};
 use crate::native::DATA_DIRECTORY;
 
 pub fn run(path: &Path, id: &str, as_json: bool) -> ExitCode {
-    match read(path, id) {
-        Ok(detail) => {
+    match load(path).and_then(|config| read(path, id, &config)) {
+        Ok((detail, _)) => {
             if as_json {
                 println!("{}", json!(detail));
             } else {
@@ -37,11 +37,15 @@ pub fn run(path: &Path, id: &str, as_json: bool) -> ExitCode {
 /// An exit code, a stable code and what to do.
 type Failure = (u8, &'static str, &'static str);
 
-fn read(path: &Path, id: &str) -> Result<TraceDetail, Failure> {
-    let config = InstallationConfig::load(path).map_err(|_| {
+fn load(path: &Path) -> Result<InstallationConfig, Failure> {
+    InstallationConfig::load(path).map_err(|_| {
         let help = "the configuration cannot be loaded; see zipthink doctor --offline";
         (2, "invalid_config", help)
-    })?;
+    })
+}
+
+type Snapshot = (TraceDetail, Vec<(u64, zipthink_core::Event)>);
+fn read(path: &Path, id: &str, config: &InstallationConfig) -> Result<Snapshot, Failure> {
     if config.effective_policy().policy().storage == Storage::None {
         let help = "storage is none, so no history is kept; use metadata or capture storage";
         return Err((2, "no_storage", help));
@@ -74,7 +78,9 @@ fn read(path: &Path, id: &str) -> Result<TraceDetail, Failure> {
                 }
                 OpenHistoryError::Unavailable => unavailable,
             })?;
-        let detail = history.trace(&config.project, &trace, now.unix_ms).await;
+        let detail = history
+            .trace_events(&config.project, &trace, now.unix_ms)
+            .await;
         history.close().await;
         detail.map_err(|error| match error {
             StoreError::NotFound => missing,
@@ -164,4 +170,62 @@ fn text(trace: &Value) -> String {
         .iter()
         .map(|line| format!("{}\n", line.trim_end()))
         .collect()
+}
+
+pub fn export(args: &[std::ffi::OsString]) -> ExitCode {
+    match export_lines(args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err((exit, code)) => {
+            eprintln!("{code}");
+            ExitCode::from(exit)
+        }
+    }
+}
+
+fn export_lines(args: &[std::ffi::OsString]) -> Result<(), (u8, &'static str)> {
+    use std::io::Write;
+    use zipthink_pip::Grant;
+    let invalid = (2, "invalid_arguments");
+    let mut args = args.iter();
+    let id = args
+        .next()
+        .and_then(|v| v.to_str())
+        .filter(|v| !v.starts_with('-'))
+        .ok_or(invalid)?;
+    let mut path = None;
+    let mut after = None;
+    while let Some(arg) = args.next() {
+        let value = args.next().ok_or(invalid)?;
+        match arg.to_str() {
+            Some("--config") if path.is_none() => path = Some(std::path::PathBuf::from(value)),
+            Some("--after") if after.is_none() => {
+                after = Some(value.to_str().ok_or((2, "invalid_cursor"))?)
+            }
+            _ => return Err(invalid),
+        }
+    }
+    let path = path
+        .or_else(|| zipthink_core::config::default_config_path(&crate::env))
+        .and_then(|p| std::path::absolute(p).ok())
+        .ok_or((2, "invalid_config"))?;
+    let config = load(&path).map_err(|(exit, code, _)| (exit, code))?;
+    let grant = Grant::from_config(&config).map_err(|code| (2, code))?;
+    let (detail, events) = read(&path, id, &config).map_err(|(exit, code, _)| (exit, code))?;
+    let lines = grant
+        .export(&detail.summary.run_id, &events, &detail.attempts, after)
+        .map_err(|code| (2, code))?;
+    let current = load(&path).map_err(|(exit, code, _)| (exit, code))?;
+    if current.project != config.project || current.export_grant != config.export_grant {
+        return Err((2, "export_not_granted"));
+    }
+    let mut stdout = std::io::stdout().lock();
+    for line in lines {
+        if let Err(error) = stdout.write_all(line.jsonl().as_bytes()) {
+            if error.kind() == std::io::ErrorKind::BrokenPipe {
+                return Ok(());
+            }
+            return Err((1, "write_failed"));
+        }
+    }
+    Ok(())
 }
