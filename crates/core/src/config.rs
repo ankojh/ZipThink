@@ -65,6 +65,7 @@ pub const CAPABILITY_DOCUMENTS: &[Document<'static>] = embedded![
     "config/capabilities/fixtures/mock-tool-loop.json",
     "config/capabilities/fixtures/mock-signed-tool-loop.json",
     "config/capabilities/fixtures/mock-chat-text.json",
+    "config/capabilities/fixtures/mock-responses-text.json",
 ];
 
 /// The registry compiled into the binary.
@@ -202,6 +203,9 @@ pub struct Connection {
     pub api_version: Option<String>,
     /// `metered` when the key is omitted.
     pub accounting: AccountBasis,
+    /// The provider may keep responses of this connection, and they may be
+    /// continued. Without it, only stateless requests are sent.
+    pub allow_stored_responses: bool,
 }
 
 impl Connection {
@@ -388,6 +392,7 @@ fn known_path(path: &[Step]) -> String {
         "connections.renderer_fields",
         "connections.api_version",
         "connections.accounting",
+        "connections.allow_stored_responses",
         "evaluation",
         "evaluation.main_model",
         "evaluation.cheap_model",
@@ -704,6 +709,7 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         "renderer_fields",
         "api_version",
         "accounting",
+        "allow_stored_responses",
     ];
     let section = Section::new(path, node, &keys)?;
     let provider = section.alias("provider")?;
@@ -783,6 +789,17 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         None => None,
     };
 
+    let allow_stored_responses = match section.get("allow_stored_responses") {
+        None => false,
+        Some(Node::Bool(allowed)) => *allowed,
+        Some(_) => {
+            return Err(error(
+                section.field("allow_stored_responses"),
+                "not_a_boolean",
+            ));
+        }
+    };
+
     Ok(Connection {
         alias: section.alias("alias")?,
         provider,
@@ -794,6 +811,7 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         renderer_fields,
         api_version,
         accounting,
+        allow_stored_responses,
     })
 }
 

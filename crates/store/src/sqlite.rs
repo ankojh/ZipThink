@@ -94,7 +94,7 @@ type Job = Box<dyn for<'c> FnOnce(&'c mut SqliteConnection) -> BoxFuture<'c, boo
 
 /// [`RunStore`] in a private SQLite database.
 pub struct SqliteStore {
-    clock: Arc<dyn Clock>,
+    pub(crate) clock: Arc<dyn Clock>,
     queue: mpsc::Sender<Job>,
     writer: JoinHandle<()>,
     readers: SqlitePool,

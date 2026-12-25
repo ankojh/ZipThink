@@ -37,7 +37,7 @@ struct Connection {
     auth_kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     env_name: Option<String>,
-    /// Set if the connection serves Chat Completions and not Messages.
+    /// Set if the connection serves Chat Completions and Responses, not Messages.
     #[serde(skip_serializing_if = "Option::is_none")]
     protocol: Option<Protocol>,
     status: Status,
@@ -194,13 +194,6 @@ fn connection(config: &InstallationConfig, found: ConnectionReadiness) -> Connec
 }
 
 fn protocols(config: &InstallationConfig, native_open: bool) -> Vec<Route> {
-    let no_route = |protocol, path| Route {
-        protocol,
-        path,
-        status: Status::Disabled,
-        env_name: None,
-        reason: Some("no_route_yet"),
-    };
     let served = |protocol, path| Route {
         protocol,
         path,
@@ -212,16 +205,20 @@ fn protocols(config: &InstallationConfig, native_open: bool) -> Vec<Route> {
         env_name: config.api_key_env.clone(),
         reason: (!native_open).then_some("project_key_unset"),
     };
-    let chat = match config.openai {
-        Some(_) => served("openai_chat_completions", "/v1/chat/completions"),
+    // Both OpenAI protocols go to the connection `openai` names.
+    let openai = |protocol, path| match config.openai {
+        Some(_) => served(protocol, path),
         None => Route {
+            protocol,
+            path,
+            status: Status::Disabled,
+            env_name: None,
             reason: Some("no_openai_connection"),
-            ..no_route("openai_chat_completions", "/v1/chat/completions")
         },
     };
     vec![
         served("anthropic_messages", "/v1/messages"),
-        chat,
-        no_route("openai_responses", "/v1/responses"),
+        openai("openai_chat_completions", "/v1/chat/completions"),
+        openai("openai_responses", "/v1/responses"),
     ]
 }

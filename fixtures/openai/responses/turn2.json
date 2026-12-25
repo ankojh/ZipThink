@@ -1,0 +1,6 @@
+{"model":"mock-small","max_output_tokens":64,"previous_response_id":"resp_1",
+  "input":[
+    {"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"gAAAA-opaque+/==","x_future":{"keep":[1,2]}},
+    {"type":"function_call_output","call_id":"call_1","output":"API_BASE_URL is unset"},
+    {"type":"custom_tool_call_output","call_id":"call_2","output":"config/test.ts:17"}
+  ]}

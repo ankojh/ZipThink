@@ -14,7 +14,8 @@ use std::{
 use axum::body::{Body, Bytes};
 use hyper::body::Frame;
 use tokio::sync::mpsc;
-use zipthink_core::{Clock, ErrorCode};
+use zipthink_core::{BoxFuture, Clock, ErrorCode};
+use zipthink_providers::openai::responses::Kept;
 use zipthink_runtime::{Attempt, RunBudget};
 
 use crate::dialect::Observe;
@@ -96,13 +97,15 @@ pub(crate) struct Relayed {
 }
 
 /// Reads the attempt to its end, or until the client leaves. Each chunk is
-/// passed on unchanged; the observer only sees it.
+/// passed on unchanged; the observer only sees it. What a later turn may
+/// continue is handed to `keep` before the client can see the response ended.
 pub(crate) async fn pump(
     attempt: &mut Attempt,
     budget: &RunBudget,
     observer: &mut dyn Observe,
     sender: &mut Sender,
     clock: &dyn Clock,
+    keep: &(dyn Fn(Kept) -> BoxFuture<'static, ()> + Send + Sync),
 ) -> Relayed {
     let mut relayed = Relayed {
         ended: Ended::Eof,
@@ -127,6 +130,9 @@ pub(crate) async fn pump(
         };
         if observer.read(&chunk) && relayed.first_useful.is_none() {
             relayed.first_useful = clock.now().ok().map(|now| now.unix_ms);
+        }
+        if let Some(kept) = observer.take_kept() {
+            keep(kept).await;
         }
         // A client that stops reading is still bound by the deadline.
         match budget.wait(sender.chunks.send(chunk)).await {

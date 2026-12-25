@@ -24,7 +24,7 @@ use zipthink_server::{
     Controls, ControlsParts, MAX_CONCURRENT_CALLS, Messages, MessagesParts, Planner, Playground,
     PlaygroundParts, Policies, SelectedTarget, allowance_routes, chat_routes, compare_routes,
     content_routes, control_api, messages_routes, playground_routes, privacy_routes,
-    reports_routes, reviews_routes, trace_routes,
+    reports_routes, responses_routes, reviews_routes, trace_routes,
 };
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 
@@ -41,17 +41,22 @@ const MOCK_SCENARIO: &str = r#"{"version":1,"name":"built-in-mock","repeat":true
     "headers":{"content-type":"application/json"},
     "chunks":[{"text":"{\"id\":\"msg_mock\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"mock-small\",\"content\":[{\"type\":\"text\",\"text\":\"This is the built-in ZipThink mock. No model was called.\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":10,\"output_tokens\":12}}"}]}}]}"#;
 
-/// What the built-in mock answers to every chat completion, without streaming.
-const MOCK_CHAT_SCENARIO: &str = r#"{"version":1,"name":"built-in-mock-chat","repeat":true,"steps":[{
-    "id":"reply","method":"POST","path":"/v1/chat/completions","response":{
+/// What the built-in mock answers to every OpenAI request, without streaming.
+const MOCK_OPENAI_SCENARIO: &str = r#"{"version":1,"name":"built-in-mock-openai","repeat":true,"steps":[{
+    "id":"reply","method":"POST","path":"/v1/chat/completions","required":false,"response":{
     "headers":{"content-type":"application/json"},
-    "chunks":[{"text":"{\"id\":\"chatcmpl-mock\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"mock-small\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"This is the built-in ZipThink mock. No model was called.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":12,\"total_tokens\":22}}"}]}}]}"#;
+    "chunks":[{"text":"{\"id\":\"chatcmpl-mock\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"mock-small\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"This is the built-in ZipThink mock. No model was called.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":12,\"total_tokens\":22}}"}]}},{
+    "id":"responses","method":"POST","path":"/v1/responses","required":false,"response":{
+    "headers":{"content-type":"application/json"},
+    "chunks":[{"text":"{\"id\":\"resp_mock\",\"object\":\"response\",\"status\":\"completed\",\"model\":\"mock-small\",\"output\":[{\"id\":\"msg_mock\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"This is the built-in ZipThink mock. No model was called.\",\"annotations\":[]}]}],\"usage\":{\"input_tokens\":10,\"output_tokens\":12,\"total_tokens\":22}}"}]}}]}"#;
 
 pub struct Native {
     messages: Arc<Messages>,
     /// The Chat Completions route, if `openai` names a connection.
     chat: Option<Arc<Messages>>,
-    chat_mock: Option<MockServer>,
+    /// The Responses route of the same connection.
+    responses: Option<Arc<Messages>>,
+    openai_mock: Option<MockServer>,
     jobs: Arc<Jobs>,
     content: Option<Arc<ContentStore>>,
     store: Option<Arc<SqliteStore>>,
@@ -310,19 +315,23 @@ pub async fn open(
     };
     // Its own connection, transport and prices; everything else is shared.
     let openai = config.openai.as_ref();
-    let (chat, chat_mock) = match openai.and_then(|alias| config.connection(alias.as_str())) {
-        None => (None, None),
-        Some(named) => {
-            let mut named = named.clone();
-            let mock = built_in_address(&mut named, MOCK_CHAT_SCENARIO, clock.clone()).await?;
+    let (chat, responses, openai_mock) = match openai
+        .and_then(|alias| config.connection(alias.as_str()))
+    {
+        None => (None, None, None),
+        Some(configured) => {
+            let mut named = configured.clone();
+            let mock = built_in_address(&mut named, MOCK_OPENAI_SCENARIO, clock.clone()).await?;
             let (price_connection, sheet) = price_sheet(&named);
-            let parts = MessagesParts {
+            let prices =
+                RateSheet::parse(sheet).map_err(|_| "a built-in price sheet is invalid")?;
+            let openai_parts = || MessagesParts {
                 coordinator: Coordinator::new(clock.clone(), ledger.clone()),
                 store: parts.store.clone(),
                 capture: parts.capture.clone(),
                 transport: Transport::new(&named, environment_lookup()).ok(),
                 provider: named.provider.as_str().into(),
-                prices: RateSheet::parse(sheet).map_err(|_| "a built-in price sheet is invalid")?,
+                prices: prices.clone(),
                 price_connection: price_connection.into(),
                 policy: parts.policy.clone(),
                 registry: parts.registry.clone(),
@@ -330,8 +339,14 @@ pub async fn open(
                 clock: clock.clone(),
                 permits: parts.permits.clone(),
             };
-            let chat = Messages::chat_completions(parts, Some(controls.clone()));
-            (Some(chat), mock)
+            let chat = Messages::chat_completions(openai_parts(), Some(controls.clone()));
+            let responses = Messages::responses(
+                openai_parts(),
+                Some(controls.clone()),
+                configured,
+                store.clone(),
+            );
+            (Some(chat), Some(responses), mock)
         }
     };
     let messages = Messages::controlled(parts, controls.clone());
@@ -360,7 +375,8 @@ pub async fn open(
     Ok(Native {
         messages,
         chat,
-        chat_mock,
+        responses,
+        openai_mock,
         jobs,
         content,
         store,
@@ -496,7 +512,9 @@ impl Native {
 
     /// Routes for the gateway's native router.
     pub fn native_routes(&self) -> Router {
-        messages_routes(self.messages.clone()).merge(chat_routes(self.chat.clone()))
+        messages_routes(self.messages.clone())
+            .merge(chat_routes(self.chat.clone()))
+            .merge(responses_routes(self.responses.clone()))
     }
 
     /// Routes for the gateway's control router.
@@ -528,7 +546,8 @@ impl Native {
         let Self {
             messages,
             chat,
-            chat_mock,
+            responses,
+            openai_mock,
             jobs,
             content,
             store,
@@ -542,17 +561,17 @@ impl Native {
         // Workers first: their ledger and job writes need the store.
         jobs.stop().await;
         messages.drain().await;
-        if let Some(chat) = &chat {
-            chat.drain().await;
+        for route in chat.iter().chain(&responses) {
+            route.drain().await;
         }
-        drop(chat_mock);
+        drop(openai_mock);
         playground.drain().await;
         drop((mock, examples));
         if let Some(cleanup) = cleanup {
             cleanup.abort();
             let _ = cleanup.await;
         }
-        drop((messages, chat, playground, jobs, content));
+        drop((messages, chat, responses, playground, jobs, content));
         if let Some(store) = store.and_then(Arc::into_inner) {
             store.close().await;
         }

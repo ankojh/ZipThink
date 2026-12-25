@@ -10,6 +10,7 @@ pub mod history;
 mod memory;
 mod policies;
 mod redact;
+mod responses;
 pub mod sources;
 pub mod sqlite;
 
@@ -24,6 +25,7 @@ pub use history::{
 };
 pub use memory::MemoryStore;
 pub use policies::{ActivePointer, POLICY_LIST_LIMIT, PolicyEvent, PolicyRevision};
+pub use responses::ResponseOwner;
 pub use sources::{SessionSources, check_content_key};
 pub use sqlite::{MIGRATOR, OpenError, SqliteStore, store_error};
 

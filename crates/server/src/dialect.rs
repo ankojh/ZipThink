@@ -13,6 +13,7 @@ use zipthink_providers::anthropic::{
     messages::{Request, Response as Answer, Stop, unbilled_error},
     stream::{Observer, StreamCall},
 };
+use zipthink_providers::openai::responses::Kept;
 
 /// One native protocol. A new one implements this and mounts its own route.
 pub(crate) trait Dialect: Send + Sync {
@@ -77,6 +78,10 @@ pub(crate) struct Facts {
     pub bound_at: &'static [&'static str],
     /// The location its usage is priced at if the answer names none.
     pub priced_at: String,
+    /// The provider is asked to keep the response.
+    pub stores: bool,
+    /// The stored response this request continues.
+    pub previous: Option<String>,
 }
 
 /// What a whole, non-streaming response says.
@@ -87,12 +92,20 @@ pub(crate) struct Whole {
     pub is_error: bool,
     /// The body is an answer of this protocol.
     pub is_answer: bool,
+    /// The body says that the provider's work failed.
+    pub failed: bool,
+    /// What a later turn may continue, if the request asked to store it.
+    pub kept: Option<Kept>,
 }
 
 /// A streamed answer, read a chunk at a time from a copy of the bytes.
 pub(crate) trait Observe: Send {
     /// Whether this chunk carried part of the answer.
     fn read(&mut self, chunk: &[u8]) -> bool;
+    /// Once, when a terminal event names a response that can be continued.
+    fn take_kept(&mut self) -> Option<Kept> {
+        None
+    }
     /// The stream said that it ended, and everything in it was read.
     fn is_complete(&self) -> bool;
     fn has_error(&self) -> bool;
@@ -158,6 +171,8 @@ impl Dialect for Messages {
             fast: facts.fast,
             bound_at: locations(geo),
             priced_at: geo.unwrap_or("global").to_owned(),
+            stores: false,
+            previous: None,
         })
     }
 
@@ -169,6 +184,8 @@ impl Dialect for Messages {
             stop: answer.stop,
             is_error: answer.is_error,
             is_answer: answer.is_message,
+            failed: false,
+            kept: None,
         }
     }
 

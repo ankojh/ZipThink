@@ -29,16 +29,19 @@ use zipthink_core::{
     RunRequest, RunStore, Scope, SessionId, Stage, StoreError, TaskId, TraceId,
     capability::{NativeFeatures, Registry},
     changes::Answer as SentAnswer,
-    config::DEFAULT_DATA_CLASS,
+    config::{Connection, DEFAULT_DATA_CLASS},
     events::Route,
     policy::{EffectivePolicy, PartialPolicy, Storage, Usd},
 };
-use zipthink_providers::{CancellationToken, SendRequest, Transport, anthropic::messages::Stop};
+use zipthink_providers::{
+    CancellationToken, SendRequest, Transport, anthropic::messages::Stop,
+    openai::responses::MAX_INPUT_TOKENS,
+};
 use zipthink_runtime::{
     Attempt, Call, Coordinator, Input, InputOptions, InputRecord, Kind, Permit, RunBudget, RunSpec,
     plan_input,
 };
-use zipthink_store::{ContentStage, ContentStore, MAX_ITEM_BYTES};
+use zipthink_store::{ContentStage, ContentStore, MAX_ITEM_BYTES, SqliteStore};
 
 use crate::{
     auth::{BROWSER_PRINCIPAL, Identity},
@@ -48,6 +51,7 @@ use crate::{
     dialect::{self, Dialect, Facts, Served, Whole},
     error::LocalError,
     relay::{self, Ended, Relayed, Sender},
+    responses::{Continuation, Responses},
 };
 
 /// Where the route is mounted.
@@ -96,6 +100,8 @@ pub struct Messages {
     local_input: bool,
     /// Set by [`Messages::controlled`].
     controls: Option<Arc<Controls>>,
+    /// Set by [`Messages::responses`].
+    continuation: Option<Arc<Continuation>>,
 }
 
 /// A request that may be sent.
@@ -162,7 +168,7 @@ struct Handles {
 
 impl Messages {
     pub fn new(parts: MessagesParts) -> Arc<Self> {
-        Self::build(parts, &dialect::Messages, false, None)
+        Self::build(parts, &dialect::Messages, false, None, None)
     }
 
     /// The same send path for `/v1/chat/completions`, on the OpenAI connection.
@@ -174,7 +180,23 @@ impl Messages {
         if let Some(controls) = &controls {
             parts.coordinator = parts.coordinator.with_switch(controls.switch());
         }
-        Self::build(parts, &ChatCompletions, false, controls)
+        Self::build(parts, &ChatCompletions, false, controls, None)
+    }
+
+    /// The same send path for `/v1/responses`, on the OpenAI connection, with
+    /// `store` to remember who may continue a response. `connection` is as
+    /// configured, before any built-in mock gave it an address.
+    pub fn responses(
+        mut parts: MessagesParts,
+        controls: Option<Arc<Controls>>,
+        connection: &Connection,
+        store: Option<Arc<SqliteStore>>,
+    ) -> Arc<Self> {
+        if let Some(controls) = &controls {
+            parts.coordinator = parts.coordinator.with_switch(controls.switch());
+        }
+        let continuation = Continuation::new(connection, store);
+        Self::build(parts, &Responses, false, controls, Some(continuation))
     }
 
     /// The route as `serve` runs it: `X-ZipThink-*` headers are checked and
@@ -182,7 +204,7 @@ impl Messages {
     /// holds for every send. The body still goes as it came.
     pub fn controlled(mut parts: MessagesParts, controls: Arc<Controls>) -> Arc<Self> {
         parts.coordinator = parts.coordinator.with_switch(controls.switch());
-        Self::build(parts, &dialect::Messages, false, Some(controls))
+        Self::build(parts, &dialect::Messages, false, Some(controls), None)
     }
 
     /// Sends what [`InputOptions::local`] makes of each request: one main call
@@ -190,7 +212,7 @@ impl Messages {
     /// it comes. Live use is not approved, so nothing in ZipThink calls this:
     /// no setting and nothing a client sends can turn it on.
     pub fn with_local_input(parts: MessagesParts) -> Arc<Self> {
-        Self::build(parts, &dialect::Messages, true, None)
+        Self::build(parts, &dialect::Messages, true, None, None)
     }
 
     fn build(
@@ -198,6 +220,7 @@ impl Messages {
         dialect: &'static dyn Dialect,
         local_input: bool,
         controls: Option<Arc<Controls>>,
+        continuation: Option<Continuation>,
     ) -> Arc<Self> {
         let mut policy = parts.policy.clone();
         // One client request is one upstream call: no retry and no helper.
@@ -209,6 +232,7 @@ impl Messages {
             tasks: TaskTracker::new(),
             local_input,
             controls,
+            continuation: continuation.map(Arc::new),
         })
     }
 
@@ -299,6 +323,17 @@ impl Messages {
             .dialect
             .request(&native, headers, connection)
             .map_err(|(code, field, reason)| refuse(code, field, reason))?;
+        // Without one, nothing that needs a check of storage or ownership goes.
+        match &self.continuation {
+            Some(continuation) => continuation
+                .permit(&facts, policy.storage)
+                .map_err(|(code, field, reason)| refuse(code, field, reason))?,
+            None if facts.stores || facts.previous.is_some() => {
+                let code = ErrorCode::Unsupported;
+                return Err(refuse(code, "store", "continuation_not_available"));
+            }
+            None => {}
+        }
         let transport = self.parts.transport.as_ref().ok_or_else(|| {
             let code = ErrorCode::Unsupported;
             refuse(code, "connections.base_url", "required_to_send")
@@ -504,7 +539,7 @@ impl Messages {
         identity: Identity,
         trace: TraceId,
         headers: HeaderMap,
-        accepted: Accepted,
+        mut accepted: Accepted,
         keyed: Option<Keyed>,
         cancel: CancellationToken,
     ) -> Result<Response, Unsent> {
@@ -514,6 +549,26 @@ impl Messages {
             project: identity.project,
             operations: BTreeSet::from([Operation::Run]),
         };
+        // Ownership is checked on every continuation, a repeated one too,
+        // before anything is recorded, reserved or sent.
+        if let (Some(continuation), Some(previous)) =
+            (&self.continuation, accepted.facts.previous.as_deref())
+        {
+            let history = continuation.history(&scope, previous, &accepted.model);
+            let history = history.await;
+            let history = history.map_err(|(code, why)| {
+                RunError::new(code, trace.clone())
+                    .with_field("previous_response_id", why)
+                    .with_delivery(DeliveryState::NotSent)
+            })?;
+            // The history is billed as input again. Unreported, or counted by
+            // another model, it is bounded only by what the model takes.
+            let written = accepted.facts.max_input_tokens;
+            let input = written.zip(history).map_or(MAX_INPUT_TOKENS, |(a, b)| {
+                a.saturating_add(b).min(MAX_INPUT_TOKENS)
+            });
+            accepted.facts.max_input_tokens = Some(input);
+        }
         let header = RunHeader {
             session_id: accepted.handles.session.clone(),
             task_id: accepted.handles.task.clone(),
@@ -704,11 +759,20 @@ impl Messages {
         };
 
         let answer = self.dialect.answer(&body);
+        // Kept before the caller can learn the ID and continue from it.
+        if let (Some(continuation), Some(kept), 200..=299) =
+            (&self.continuation, answer.kept.clone(), status)
+            && accepted.facts.stores
+        {
+            let model = accepted.model.clone();
+            continuation.keep(run.scope(), model, kept).await;
+        }
         let evidence = self.evidence(&attempt, &accepted, &answer);
         // A failed write keeps the hold; the provider's answer still stands.
         let _ = attempt.finish(evidence).await;
 
         let (kind, outcome) = match status {
+            200..=299 if answer.failed => (EventKind::Failed, "upstream_error"),
             200..=299 if answer.is_answer => (EventKind::Delivered, outcome(answer.stop)),
             200..=299 => (EventKind::Delivered, "unknown_outcome"),
             _ => (EventKind::Failed, "upstream_error"),
@@ -751,6 +815,18 @@ impl Messages {
         } = stream;
         let capture = self.parts.capture.is_some() && accepted.policy.capture_content;
         let mut observer = self.dialect.observer(capture.then_some(MAX_ITEM_BYTES));
+        let continuation = self.continuation.clone();
+        let continuation = continuation.filter(|_| accepted.facts.stores);
+        let (scope, model) = (run.scope().clone(), accepted.model.clone());
+        let keep = move |kept| -> BoxFuture<'static, ()> {
+            let (continuation, scope) = (continuation.clone(), scope.clone());
+            let model = model.clone();
+            Box::pin(async move {
+                if let Some(continuation) = continuation {
+                    continuation.keep(&scope, model, kept).await;
+                }
+            })
+        };
         let Relayed {
             ended,
             first_useful,
@@ -761,6 +837,7 @@ impl Messages {
             &mut *observer,
             &mut sender,
             &*self.parts.clock,
+            &keep,
         )
         .await;
 

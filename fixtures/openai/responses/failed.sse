@@ -1,0 +1,21 @@
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_failed","object":"response","model":"mock-small","store":true,"status":"in_progress","output":[]},"sequence_number":0}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_3","delta":"All fixed.","sequence_number":1}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_3","text":"All fixed.","sequence_number":2}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_3","part":{"type":"output_text","text":"All fixed.","annotations":[]},"sequence_number":3}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":{"id":"msg_3","type":"message","role":"assistant","content":[{"type":"output_text","text":"All fixed.","annotations":[]}]},"sequence_number":4}
+
+event: response.failed
+data: {"type":"response.failed","response":{"id":"resp_failed","object":"response","model":"mock-small","store":true,"status":"failed","output":[],"error":{"code":"server_error","message":"failed"},"usage":null},"sequence_number":5}
+
+event: error
+data: {"type":"error","code":"server_error","message":"late","param":null,"sequence_number":6}
+

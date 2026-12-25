@@ -14,8 +14,8 @@ use std::{
 use tokio::signal::unix::{SignalKind, signal};
 use zipthink_core::{Clock, InstallationConfig, builtin_registry};
 use zipthink_server::{
-    Access, Authenticator, CHAT_PATH, Gateway, MESSAGES_BODY_LIMIT, MESSAGES_PATH, Shutdown,
-    SystemClock, asset_routes, connection_routes,
+    Access, Authenticator, CHAT_PATH, Gateway, MESSAGES_BODY_LIMIT, MESSAGES_PATH, RESPONSES_PATH,
+    Shutdown, SystemClock, asset_routes, connection_routes,
 };
 
 use crate::native::{self, Native};
@@ -181,6 +181,7 @@ async fn serve(
         .route_body_limit(MESSAGES_PATH, MESSAGES_BODY_LIMIT)
         // Images arrive inline here too.
         .route_body_limit(CHAT_PATH, MESSAGES_BODY_LIMIT)
+        .route_body_limit(RESPONSES_PATH, MESSAGES_BODY_LIMIT)
         .serve(listener, shutdown)
         .await;
     native.close().await;

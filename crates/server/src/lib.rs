@@ -23,6 +23,7 @@ mod preview;
 mod privacy;
 mod relay;
 mod reports;
+mod responses;
 mod reviews;
 mod router;
 mod traces;
@@ -50,6 +51,7 @@ pub use preview::{
 };
 pub use privacy::{content_routes, privacy_routes};
 pub use reports::reports_routes;
+pub use responses::{RESPONSES_PATH, responses_routes};
 pub use reviews::reviews_routes;
 pub use router::{Access, Gateway, MAX_REQUEST_BYTES, TRACE_HEADER};
 pub use traces::{MAX_PAGE_LIMIT, trace_routes};

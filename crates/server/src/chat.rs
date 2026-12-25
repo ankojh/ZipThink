@@ -71,6 +71,8 @@ impl Dialect for ChatCompletions {
             fast: false,
             bound_at: &["global"],
             priced_at: "global".into(),
+            stores: false,
+            previous: None,
         })
     }
 
@@ -82,6 +84,8 @@ impl Dialect for ChatCompletions {
             stop: answer.stop,
             is_error: answer.is_error,
             is_answer: answer.is_completion,
+            failed: false,
+            kept: None,
         }
     }
 

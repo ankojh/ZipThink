@@ -13,9 +13,9 @@ use crate::sse::Frames;
 /// The largest input any priced model accepts. A longer prompt is rejected
 /// before it is billed.
 /// <https://developers.openai.com/api/docs/models/gpt-6.2-sol>
-const MAX_INPUT_TOKENS: u64 = 922_000;
+pub(super) const MAX_INPUT_TOKENS: u64 = 922_000;
 /// Message and tool framing that no byte of the body stands for.
-const FRAMING_TOKENS: u64 = 1_000;
+pub(super) const FRAMING_TOKENS: u64 = 1_000;
 /// The documented request fields whose cost the bounds cover. A paid request
 /// may hold no other one.
 const BOUNDED_KEYS: &[&str] = &[
@@ -52,7 +52,7 @@ const BOUNDED_KEYS: &[&str] = &[
     "verbosity",
 ];
 /// Most choices, and most tool calls, of one answer that are followed.
-const MAX_ITEMS: usize = 1024;
+pub(super) const MAX_ITEMS: usize = 1024;
 
 /// The facts of a request that decide what it can cost.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,7 +203,7 @@ fn has_text(fields: &Value, key: &str) -> bool {
     text.is_some_and(|text| !text.is_empty())
 }
 
-fn action_id(value: &Value, key: &str) -> Option<NativeActionId> {
+pub(super) fn action_id(value: &Value, key: &str) -> Option<NativeActionId> {
     let id = value.get(key)?.as_str()?;
     NativeActionId::new(id).ok()
 }

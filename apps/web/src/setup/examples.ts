@@ -3,7 +3,6 @@
 const REASONS: Record<string, string> = {
   variable_unset: "The server variable is unset or empty",
   project_key_unset: "No project key is configured, so client requests are refused",
-  no_route_yet: "ZipThink has no route for this protocol yet",
   provider_not_supported: "This provider is not supported yet",
   unsupported_auth: "This sign-in method (such as a subscription) is not supported",
   https_required: "The address must use HTTPS",

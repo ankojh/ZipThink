@@ -254,8 +254,14 @@ impl Script {
         if self.scenario.repeat && index == steps.len() {
             index = 0;
         }
+        // Skipping optional steps may go round a repeating scenario once.
+        let mut wrapped = !self.scenario.repeat || index == 0;
         let failure = loop {
             let Some(step) = steps.get(index) else {
+                if !std::mem::replace(&mut wrapped, true) {
+                    index = 0;
+                    continue;
+                }
                 let last = steps.last().map(|step| step.id.as_str());
                 break Some(self.error(last, ScriptErrorKind::UnexpectedCall));
             };

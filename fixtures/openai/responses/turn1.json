@@ -1,0 +1,19 @@
+{
+  "model": "mock-small",
+  "max_output_tokens": 64,
+  "stream": true,
+  "tools": [
+    {
+      "type": "function",
+      "name": "read_log",
+      "parameters": {
+        "type": "object"
+      }
+    },
+    {
+      "type": "custom",
+      "name": "grep"
+    }
+  ],
+  "input": "Why did CI fail?"
+}

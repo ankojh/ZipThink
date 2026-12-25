@@ -19,6 +19,7 @@ Regenerate from the repository root with `cargo run --locked -p zipthink-core --
 | `/v1/messages` | `mock-small-2026-01-01` | text, tool_use, tool_result, tools | mock | anthropic_messages | 2023-06-01 | native_only | none | `mock_tool_loop_native_only` | [mock-tool-loop](../config/capabilities/fixtures/mock-tool-loop.json) | unverified |
 | `/v1/messages` | `mock-small-2026-01-01` | text, signed | mock | anthropic_messages | 2023-06-01 | native_only | none | `mock_signed_native_only` | [mock-signed-text](../config/capabilities/fixtures/mock-signed-text.json) | unverified |
 | `/v1/messages` | `mock-small-2026-01-01` | image | mock | anthropic_messages | 2023-06-01 | native_only | none | `mock_image_native_only` | [mock-image](../config/capabilities/fixtures/mock-image.json) | unverified |
+| `/v1/responses` | `mock-small-2026-01-01` | text | mock | openai_responses | v1 | native_only | none | `mock_responses_text_native_only` | [mock-responses-text](../config/capabilities/fixtures/mock-responses-text.json) | unverified |
 
 ## Aliases
 

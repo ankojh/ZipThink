@@ -117,8 +117,8 @@ export function ConnectionSetup() {
         ))}
         <p className="hint">
           This choice only shows setup help. The gateway sends Messages requests to the connection
-          named by <code>selected</code> in its configuration, and Chat Completions requests to the
-          one named by <code>openai</code>.
+          named by <code>selected</code> in its configuration, and Chat Completions and Responses
+          requests to the one named by <code>openai</code>.
         </p>
       </fieldset>
 

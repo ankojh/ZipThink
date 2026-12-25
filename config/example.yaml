@@ -5,8 +5,8 @@ project: mock-project
 # The connection profile that must be usable.
 selected: mock
 # The listed connection that serves OpenAI Chat Completions
-# (/v1/chat/completions). It is separate from `selected`; unset, that route
-# refuses every request.
+# (/v1/chat/completions) and Responses (/v1/responses). It is separate from
+# `selected`; unset, those routes refuse every request.
 # openai: gpt
 server:
   listen: 127.0.0.1:8787
@@ -42,6 +42,10 @@ connections:
   #   base_url: https://api.openai.com
   #   auth: {kind: bearer, env: OPENAI_API_KEY}
   #   models: [gpt-6-luna]
+  #   # Lets OpenAI store responses, so a client may continue one with
+  #   # previous_response_id. Off unless true: a Responses request must then
+  #   # say `store: false`.
+  #   allow_stored_responses: false
   # Example subscription, only for recording observed allowance windows. Nothing
   # is sent to it and no login is stored. `accounting` is metered when omitted;
   # it may be `subscription` or `local` for a provider that ZipThink never prices.
