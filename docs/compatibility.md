@@ -2,7 +2,8 @@
 
 <!-- Generated from config/capabilities/. Do not edit. -->
 
-**No live provider is verified.** Every row below rests on mock evidence only.
+**No live provider is verified.** These rows describe mock registry permissions.
+See [tested clients](client-compatibility.md) for measured results and runnable examples.
 
 A combination without a row is unsupported. So is a request with any field or block type that ZipThink does not
 recognize. `supported` allows the listed edits, `native_only` carries the original bytes unchanged, and
