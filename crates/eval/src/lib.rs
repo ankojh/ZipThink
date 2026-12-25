@@ -3,6 +3,7 @@
 //! the runtime coordinator and the ledger.
 
 pub mod cases;
+pub mod checks;
 pub mod jobs;
 pub mod metrics;
 pub mod replay;

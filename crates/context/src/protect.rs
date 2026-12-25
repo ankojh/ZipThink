@@ -126,7 +126,7 @@ const WORDS: &[(Reason, &str)] = &[
     ),
 ];
 
-static TRIGGERS: LazyLock<HashMap<&str, Reason>> = LazyLock::new(|| {
+pub(crate) static TRIGGERS: LazyLock<HashMap<&str, Reason>> = LazyLock::new(|| {
     let words = |&(reason, list): &(Reason, &'static str)| {
         list.split_whitespace().map(move |word| (word, reason))
     };
@@ -161,7 +161,7 @@ fn listed(list: &str, word: &str) -> bool {
     list.split_whitespace().any(|w| w == word)
 }
 
-fn bare(token: &str) -> &str {
+pub(crate) fn bare(token: &str) -> &str {
     token.trim_matches(|c: char| ".,;:!?()[]{}\"'`".contains(c))
 }
 
@@ -535,7 +535,7 @@ fn clause(unit: &str) -> BTreeSet<Reason> {
     found
 }
 
-fn identifier(token: &str) -> bool {
+pub(crate) fn identifier(token: &str) -> bool {
     let chars: Vec<char> = token.chars().collect();
     let inner = chars
         .windows(3)

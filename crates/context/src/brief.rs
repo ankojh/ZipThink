@@ -16,12 +16,13 @@ use zipthink_core::{
 use crate::{
     BlockId, Context, Counting, RawSpan, Source, TextSpan, map_block,
     splice::{Free, REVISION, Rejected, Splice, check, splice, unsplice},
+    verify::{Changes, EditKind},
 };
 
 /// Changes whenever the instruction, the payload, a serializer or a check does.
-pub const VERSION: &str = "brief.1";
+pub const VERSION: &str = "brief.2";
 /// The helper's instruction, the system prompt of its one call.
-pub const INSTRUCTION: &str = include_str!("../../../prompts/brief/brief.1.md");
+pub const INSTRUCTION: &str = include_str!("../../../prompts/brief/brief.2.md");
 /// A shorter span cannot pay for its own label.
 const MIN_SPAN: usize = 64;
 /// Under this much eligible text no helper call can be worth its price.
@@ -35,8 +36,8 @@ const MAX_QUOTES: usize = 1024;
 const MAX_CLAUSES: usize = 64;
 const MAX_TEXT: usize = 4096;
 /// Words the `keywords` serializer drops. No negation, condition or number.
-const FILLER: &str = "a an the of is are was were be been being that this these those it its \
-                      and then there here which has have had";
+pub(crate) const FILLER: &str = "a an the of is are was were be been being that this these those \
+                                 it its and then there here which has have had";
 
 /// How a brief is written into the body.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -138,6 +139,9 @@ pub struct BriefChange {
     pub destinations: Arc<BTreeSet<Alias>>,
     /// Where it stood in the original body.
     pub raw: RawSpan,
+    profile: Profile,
+    /// The span of the block's decoded text.
+    text: TextSpan,
     /// What stands there now, as escaped JSON string content.
     note: String,
 }
@@ -189,14 +193,51 @@ impl fmt::Debug for Candidate {
     }
 }
 
+impl Candidate {
+    /// The rewrites in the common form that
+    /// [`verify`](crate::verify::verify) takes, with what each claims.
+    pub fn proposals(&self) -> Changes {
+        let mut changes = Changes::default();
+        for change in &self.changes {
+            let kind = EditKind::Brief {
+                handle: change.handle.clone(),
+                profile: change.profile,
+            };
+            let own = crate::verify::mapping(&change.block, change.text);
+            changes.source_map.push(own.clone());
+            changes.edits.push(crate::verify::ProposedEdit {
+                block: change.block.clone(),
+                raw: change.raw,
+                replacement: change.note.clone(),
+                kind,
+                depends: vec![own],
+                role: change.role,
+                trust: change.trust,
+                destinations: change.destinations.clone(),
+            });
+        }
+        changes
+    }
+}
+
+/// The labels a clause is written with, in the order of the lists.
+pub(crate) const LABELS: [(&str, &str); 5] = [
+    ("Goal", "goal"),
+    ("Constraint", "rule"),
+    ("Evidence", "fact"),
+    ("Assumption", "guess"),
+    ("Open question", "open"),
+];
+
 /// The five lists of a draft, under the names both serializers use.
 fn lists(draft: &BriefDraft) -> [(&'static str, &'static str, &[BriefClause]); 5] {
+    let [goal, rule, fact, guess, open] = LABELS;
     [
-        ("Goal", "goal", draft.goal.as_slice()),
-        ("Constraint", "rule", &draft.constraints),
-        ("Evidence", "fact", &draft.evidence),
-        ("Assumption", "guess", &draft.assumptions),
-        ("Open question", "open", &draft.open_questions),
+        (goal.0, goal.1, draft.goal.as_slice()),
+        (rule.0, rule.1, &draft.constraints),
+        (fact.0, fact.1, &draft.evidence),
+        (guess.0, guess.1, &draft.assumptions),
+        (open.0, open.1, &draft.open_questions),
     ]
 }
 
@@ -305,6 +346,8 @@ impl Plan<'_> {
                 trust: block.trust,
                 destinations: block.destinations.clone(),
                 raw: source.raw,
+                profile,
+                text: source.span,
                 note: escape(&format!("{lead}{note}{trail}")),
             });
         }

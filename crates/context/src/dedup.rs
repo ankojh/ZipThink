@@ -24,6 +24,7 @@ pub use crate::splice::{ByteCount, Counting, REVISION};
 use crate::{
     Block, BlockId, Context, LineRange, RawSpan, Source, TextSpan,
     splice::{Free, Rejected, Splice, check, inside, retain, splice, unsplice},
+    verify::{Changes, EditKind},
 };
 
 /// Which operations run, and how their gain is measured.
@@ -128,12 +129,19 @@ pub struct Change {
     pub restoration: Restoration,
 }
 
-struct Edit {
-    at: RawSpan,
-    marker: String,
+pub(crate) struct Edit {
+    pub(crate) at: RawSpan,
+    pub(crate) marker: String,
+    pub(crate) block: BlockId,
+    /// What `at` is in the block's decoded text.
+    pub(crate) text: TextSpan,
+    pub(crate) operation: Operation,
+    pub(crate) label: u32,
+    /// The retained sample in the block's decoded text.
+    pub(crate) kept: (BlockId, TextSpan),
     /// Where the retained sample lies in the original, and how often it stood
     /// at `at`.
-    sample: RawSpan,
+    pub(crate) sample: RawSpan,
     copies: usize,
 }
 
@@ -198,6 +206,23 @@ impl Cleaned {
     /// the typed edits alone.
     pub fn expand(&self) -> Option<Vec<u8>> {
         expand(&self.body, &self.edits)
+    }
+
+    /// The applied edits in the common form that
+    /// [`verify`](crate::verify::verify) takes.
+    pub fn proposals(&self, context: &Context) -> Changes {
+        Changes::collect(
+            context,
+            self.edits.iter().map(|edit| {
+                let kind = EditKind::Marker {
+                    operation: edit.operation,
+                    label: edit.label,
+                };
+                let depends = vec![crate::verify::mapping(&edit.kept.0, edit.kept.1)];
+                let replaced = (&edit.block, edit.text, edit.at);
+                (replaced, edit.marker.clone(), kind, depends)
+            }),
+        )
     }
 
     /// Puts the text of every block with a change into `store` and records the
@@ -419,7 +444,7 @@ fn decide(
     for (number, &(from, to)) in runs.iter().enumerate() {
         let (head, tail) = (units[from], units[to - 1]);
         let ending = if lines { line_end(context, tail) } else { "" };
-        let (at, marker, copies) = if number == 0 {
+        let (at, text, marker, copies) = if number == 0 {
             let at = RawSpan {
                 start: sample.raw.end,
                 end: tail.raw.end,
@@ -441,7 +466,11 @@ fn decide(
                     format!("{end}{summary}")
                 }
             };
-            (at, marker, to - 1)
+            let text = TextSpan {
+                start: sample.text.end,
+                end: tail.text.end,
+            };
+            (at, text, marker, to - 1)
         } else {
             let at = RawSpan {
                 start: head.raw.start,
@@ -455,7 +484,11 @@ fn decide(
             };
             let here = lines_of(head.first, tail.last);
             let marker = format!("[repeat {label}: {here} {were} that {what} again]{ending}");
-            (at, marker, to - from)
+            let text = TextSpan {
+                start: head.text.start,
+                end: tail.text.end,
+            };
+            (at, text, marker, to - from)
         };
         let width = at.end - at.start;
         // A later run that its marker would not shorten stays as it is.
@@ -467,6 +500,11 @@ fn decide(
             edits.push(Edit {
                 at,
                 marker,
+                block: blocks[head.block].id.clone(),
+                text,
+                operation,
+                label,
+                kept: (blocks[sample.block].id.clone(), sample.text),
                 sample: sample.raw,
                 copies,
             });
@@ -546,9 +584,13 @@ fn expand(body: &[u8], edits: &[Edit]) -> Option<Vec<u8>> {
     })
 }
 
-/// Proposes the cleanup of one request. The result is the original whenever it
-/// would not be smaller, could not be measured or did not check out.
-pub fn clean(context: &Context, options: &Options<'_>) -> Cleaned {
+/// What both operations would write, in the order of the body, before the
+/// whole body is measured. It depends on the original and the two flags alone.
+pub(crate) fn planned(
+    context: &Context,
+    with_lines: bool,
+    with_paragraphs: bool,
+) -> (Vec<Change>, Vec<Edit>) {
     let (mut lines, paragraphs) = units(context);
     let mut changes = Vec::new();
     let mut edits = Vec::new();
@@ -568,10 +610,10 @@ pub fn clean(context: &Context, options: &Options<'_>) -> Cleaned {
             edits.extend(found);
         }
     };
-    if options.paragraphs {
+    if with_paragraphs {
         run(Operation::Paragraphs, &paragraphs, &mut claimed);
     }
-    if options.lines {
+    if with_lines {
         claimed.sort_unstable();
         lines.retain(|line| {
             let next =
@@ -584,6 +626,13 @@ pub fn clean(context: &Context, options: &Options<'_>) -> Cleaned {
     }
     edits.sort_by_key(|e| (e.at.start, e.at.end));
 
+    (changes, edits)
+}
+
+/// Proposes the cleanup of one request. The result is the original whenever it
+/// would not be smaller, could not be measured or did not check out.
+pub fn clean(context: &Context, options: &Options<'_>) -> Cleaned {
+    let (changes, edits) = planned(context, options.lines, options.paragraphs);
     let original = context.bytes();
     let counting = options.counting;
     let before = counting.count(original);

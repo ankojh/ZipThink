@@ -13,11 +13,12 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use zipthink_context::{Context, Grant, Profile};
+use zipthink_context::{ByteCount, Changes, Context, Grant, Profile, VerifiedEnvelope, verify};
 use zipthink_core::{ErrorCode, NativeEnvelope, Protocol, RunError, RunId, TraceId};
 
 use crate::{
     cases::{ProviderInput, ProviderPart, Speaker},
+    checks::input::InputCheck,
     jobs::{CellState, JobCell, JobMode, Stratum, Variant, Variants},
 };
 
@@ -480,6 +481,14 @@ impl Variant for Cheap {
 
 fn invalid() -> RunError {
     crate::jobs::variant_error(ErrorCode::Unsupported)
+}
+
+/// The body an arm may send for its proposed edits, and why anything of the
+/// original was kept instead. No proposed body reaches a send any other way.
+fn verified(context: &Context, changes: &Changes) -> (VerifiedEnvelope, Option<&'static str>) {
+    let found = verify(context, &changes.edits, &changes.source_map, &ByteCount);
+    let note = InputCheck::of(&found.report).note;
+    (found.final_envelope, note)
 }
 
 /// The index an arm edits by, under the default grant. `None` if the request

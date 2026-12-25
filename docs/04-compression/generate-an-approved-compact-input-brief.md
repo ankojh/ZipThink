@@ -12,13 +12,13 @@ yet checks that it means what it replaced.
   is refused otherwise.
 - The helper sees only the eligible passages, each under an id, as JSON data:
   no tools, no user headers, no protected text. Its instruction is
-  `prompts/brief/brief.1.md`.
+  `prompts/brief/brief.2.md`.
 - At most one helper call a cell, from the job's cap, after the main call's
   cost is held, within half of the time left. Its cost counts for the cell even
   when the brief is discarded.
 - Each item cites one id. Every id needs an item, in source order. The rewrite
   goes where its passage stood, so roles and protected text do not move.
-- The job freezes the helper model and encoder version (`brief.1`); each trial
+- The job freezes the helper model and encoder version (`brief.2`); each trial
   records the model the helper's reply named.
 - Offline jobs use a scripted helper. They spend nothing and measure no savings.
 

@@ -1,12 +1,12 @@
-//! The original request with its eligible spans rewritten by a helper. The
-//! rewrite is provisional: nothing here checks that it means what it replaced.
+//! The original request with its eligible spans rewritten by a helper. Each
+//! rewrite is verified against what it replaces before it may be sent.
 
 use zipthink_context::{ByteCount, Grant, Profile, Route, brief, plan};
 use zipthink_core::policy::Alias;
 
 use crate::{
     jobs::{HelperPlan, HelperRoute, JobMode, Variant},
-    variants::index_under,
+    variants::{index_under, verified},
 };
 
 /// The longest reply asked for. The checks take far less than it can hold.
@@ -60,7 +60,11 @@ impl Variant for Brief {
                 let context = index_under(&original, &grant).ok_or("unsupported_request")?;
                 let offered = plan(&context, &to_route(&connection))?;
                 let candidate = offered.accept(reply, profile, &ByteCount)?;
-                Ok(candidate.body)
+                let (envelope, note) = verified(&context, &candidate.proposals());
+                match (envelope.changed(), note) {
+                    (false, Some(reason)) => Err(reason),
+                    _ => Ok((envelope, note)),
+                }
             }),
         })
     }

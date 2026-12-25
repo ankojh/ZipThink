@@ -28,6 +28,7 @@ use zipthink_core::{ByteRange, PutError, SourceCaller, SourceHandle, SourceMappi
 use crate::{
     Block, BlockId, ByteCount, Context, Counting, LineRange, RawSpan, Reason, Source, TextSpan,
     splice::{Free, REVISION, Rejected, Splice, check, inside, retain, splice, unsplice},
+    verify::{Changes, EditKind},
 };
 
 /// Distinct query terms that are compared; the rest are ignored.
@@ -170,6 +171,9 @@ pub struct Report {
 
 struct Edit {
     at: RawSpan,
+    block: BlockId,
+    /// What `at` is in the block's decoded text.
+    text: TextSpan,
     note: String,
     original: Box<[u8]>,
 }
@@ -252,6 +256,18 @@ impl Selection {
     /// and the omitted bytes.
     pub fn expand(&self) -> Option<Vec<u8>> {
         expand(&self.body, &self.edits)
+    }
+
+    /// The omissions in the common form that
+    /// [`verify`](crate::verify::verify) takes.
+    pub fn proposals(&self, context: &Context) -> Changes {
+        Changes::collect(
+            context,
+            self.edits.iter().map(|edit| {
+                let replaced = (&edit.block, edit.text, edit.at);
+                (replaced, edit.note.clone(), EditKind::Omission, Vec::new())
+            }),
+        )
     }
 
     /// Puts the text of every block with an omission into `store` and records
@@ -1083,6 +1099,67 @@ fn choose(
     Ok(())
 }
 
+/// What stands for lines `first` to `last`, counted from 1.
+pub(crate) fn note(first: usize, last: usize) -> String {
+    match first == last {
+        true => format!("[left out here: 1 line, line {first}]"),
+        false => format!(
+            "[left out here: {} lines, lines {first}-{last}]",
+            last - first + 1
+        ),
+    }
+}
+
+/// One paragraph and the group it must stay with, whatever the request asks.
+pub(crate) struct LinkedUnit {
+    /// Index in the context's blocks.
+    pub(crate) block: usize,
+    pub(crate) text: TextSpan,
+    /// First and last line, from 1.
+    pub(crate) lines: LineRange,
+    pub(crate) mandatory: bool,
+    pub(crate) group: usize,
+    /// Its group holds a correction or two values of one subject.
+    pub(crate) sided: bool,
+}
+
+/// The paragraphs of a request in source order, linked as [`select`] links
+/// them. An error is why no reference of the request can be trusted.
+pub(crate) fn linked(context: &Context, free: &Free) -> Result<Vec<LinkedUnit>, &'static str> {
+    let mut units = units(context, free, &Query::of(context.blocks()));
+    let (mut joined, _) = relations(context, &mut units)?;
+    let found = units.iter().enumerate().map(|(number, unit)| {
+        let group = joined.root(number);
+        let links = &joined.links[group];
+        LinkedUnit {
+            block: unit.block,
+            text: unit.text,
+            lines: LineRange {
+                first: unit.first + 1,
+                last: unit.last + 1,
+            },
+            mandatory: unit.mandatory,
+            group,
+            sided: links.contains(&Link::Correction) || links.contains(&Link::Conflict),
+        }
+    });
+    Ok(found.collect())
+}
+
+/// Passages that refer, and what they refer to.
+type Cited = Vec<(usize, usize)>;
+
+/// Links the units and marks corrections as mandatory.
+fn relations(context: &Context, units: &mut [Unit]) -> Result<(Joined, Cited), &'static str> {
+    let mut joined = Joined::new(units.len());
+    let cited = cite(context, units, &mut joined)?;
+    let corrections = relate(context, units, &mut joined).map_err(|()| "uncertain_reference")?;
+    for number in corrections {
+        units[number].mandatory = true;
+    }
+    Ok((joined, cited))
+}
+
 /// The note and typed record for every run of omitted paragraphs.
 fn leave_out(
     context: &Context,
@@ -1122,13 +1199,7 @@ fn leave_out(
         };
         let raw = block.text.as_ref()?.raw_span(span)?;
         let (first, last) = (head.first + 1, tail.last + 1);
-        let note = match first == last {
-            true => format!("[left out here: 1 line, line {first}]"),
-            false => format!(
-                "[left out here: {} lines, lines {first}-{last}]",
-                last - first + 1
-            ),
-        };
+        let note = note(first, last);
         omissions.push(Omission {
             block: block.id.clone(),
             bytes: ByteRange::new(span.start as u64, span.end as u64),
@@ -1138,6 +1209,8 @@ fn leave_out(
         });
         edits.push(Edit {
             at: raw,
+            block: block.id.clone(),
+            text: span,
             note,
             original: context.bytes()[raw.range()].into(),
         });
@@ -1185,12 +1258,7 @@ fn apply(
     if units.iter().all(|u| u.mandatory) {
         return Err("nothing_to_select");
     }
-    let mut joined = Joined::new(units.len());
-    let cited = cite(context, &units, &mut joined)?;
-    let corrections = relate(context, &units, &mut joined).map_err(|()| "uncertain_reference")?;
-    for number in corrections {
-        units[number].mandatory = true;
-    }
+    let (mut joined, cited) = relations(context, &mut units)?;
     let lines = |u: &Unit| LineRange {
         first: u.first + 1,
         last: u.last + 1,

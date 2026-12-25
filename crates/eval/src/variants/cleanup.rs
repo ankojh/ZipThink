@@ -5,7 +5,7 @@ use zipthink_core::RunError;
 
 use crate::{
     jobs::{JobMode, Variant},
-    variants::{Controls, index},
+    variants::{Controls, index, verified},
 };
 
 /// One main call of the job's model. The cleanup runs here, so there is no
@@ -38,5 +38,9 @@ impl Variant for Cleanup {
 fn cleaned(original: &[u8]) -> Option<(Vec<u8>, Option<&'static str>)> {
     let context = index(original)?;
     let cleaned = clean(&context, &Options::default());
-    Some((cleaned.body().to_vec(), cleaned.suppressed()))
+    if !cleaned.changed() {
+        return Some((original.to_vec(), cleaned.suppressed()));
+    }
+    let (envelope, note) = verified(&context, &cleaned.proposals(&context));
+    Some((envelope.body().to_vec(), note))
 }

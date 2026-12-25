@@ -4,9 +4,10 @@
 //! lists what a later step may edit and [`Context::check_edit`] maps an edit of
 //! decoded text to raw bytes. [`sources`] keeps originals in request memory for
 //! recovery, [`dedup`] replaces exact repeats, [`extract`] leaves out the
-//! passages that do not bear on the current request and [`brief`] checks a
-//! helper's rewrite. This crate does no I/O and makes no model call; time comes
-//! only from an injected clock.
+//! passages that do not bear on the current request, [`brief`] takes a helper's
+//! rewrite and [`verify`] checks the edits of all three before anything is sent.
+//! This crate does no I/O and makes no model call; time comes only from an
+//! injected clock.
 
 pub mod blocks;
 pub mod brief;
@@ -15,6 +16,7 @@ pub mod extract;
 pub mod protect;
 pub mod sources;
 mod splice;
+pub mod verify;
 
 pub use blocks::{
     Anchors, Block, BlockId, Context, EditPolicy, Grant, Interval, LineRange, NativePath, RawSpan,
@@ -31,3 +33,7 @@ pub use extract::{
 };
 pub use protect::{Protected, Reason, protect};
 pub use sources::{CallerStore, RunSources, RunSourcesGuard, map_block};
+pub use verify::{
+    Action, BlockCheck, Changes, EditKind, Finding, ProposedEdit, RangeCheck, ValidationReport,
+    Verification, VerifiedEnvelope, verify, verify_change,
+};

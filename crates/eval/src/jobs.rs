@@ -967,7 +967,7 @@ impl Jobs {
         // The scripted helper stands in for one: no model, and nothing sent.
         let helped = variant.encoder().map(|_| scripted(variant, &request));
         let (request, note, differences) = match helped {
-            Some(Ok((helped, differences))) => (helped, None, Some(differences)),
+            Some(Ok((helped, note, differences))) => (helped, note, Some(differences)),
             Some(Err(reason)) => (request, Some(reason), None),
             None => (request, None, None),
         };
@@ -1039,7 +1039,10 @@ impl Jobs {
         };
         // Whatever stops the helper, the main call sends the original.
         let note = match variant.encoder() {
-            Some(_) => self.helped(claim, variant, &mut cell).await.err(),
+            Some(_) => self
+                .helped(claim, variant, &mut cell)
+                .await
+                .unwrap_or_else(Some),
             None => None,
         };
         let run = variant.run_paid(trial, &mut cell).await;
@@ -1064,13 +1067,14 @@ impl Jobs {
 
     /// The helper step of a cell: at most one call, decided before any send,
     /// paid from the job's cap and only once the main call's cost is held. On
-    /// success the cell's request is the helper's brief.
+    /// success the cell's request is the verified brief, with the reason if
+    /// parts of it were restored.
     async fn helped(
         &self,
         claim: &Claim,
         variant: &dyn Variant,
         cell: &mut PaidCell<'_>,
-    ) -> Result<(), &'static str> {
+    ) -> Result<Option<&'static str>, &'static str> {
         let paid = cell.deps;
         let project = self.parts.project.clone();
         let controls = self.parts.queue.controls(project, claim.job.clone()).await;
@@ -1120,7 +1124,8 @@ impl Jobs {
         let queue = &self.parts.queue;
         let stored = queue.record_helped(claim.clone(), None, snapshot);
         stored.await.map_err(|_| "store_unavailable")?;
-        let sent = (plan.accept)(&reply)?;
+        let (verified, note) = (plan.accept)(&reply)?;
+        let sent = verified.body().to_vec();
         let differences = differences(&original, &sent);
         if !variant.group().allows(&differences) {
             return Err("invariant_failed");
@@ -1129,7 +1134,7 @@ impl Jobs {
         let stored = queue.record_helped(claim.clone(), Some(differences), None);
         stored.await.map_err(|_| "store_unavailable")?;
         cell.request = sent;
-        Ok(())
+        Ok(note)
     }
 
     /// A run of the job's submitter, for a cell's attempts or captured answer.
@@ -1201,19 +1206,20 @@ fn native(body: Vec<u8>) -> Result<NativeEnvelope, &'static str> {
 fn scripted(
     variant: &dyn Variant,
     request: &NativeEnvelope,
-) -> Result<(NativeEnvelope, Vec<String>), &'static str> {
+) -> Result<(NativeEnvelope, Option<&'static str>, Vec<String>), &'static str> {
     let connection = Alias::new("scripted").ok_or("unsupported_request")?;
     let route = HelperRoute {
         connection: &connection,
         destinations: [connection.clone()].into(),
     };
     let plan = variant.helper(request.bytes(), &route)?;
-    let sent = (plan.accept)(&plan.scripted)?;
+    let (verified, note) = (plan.accept)(&plan.scripted)?;
+    let sent = verified.body().to_vec();
     let differences = differences(request.bytes(), &sent);
     if !variant.group().allows(&differences) {
         return Err("invariant_failed");
     }
-    Ok((native(sent)?, differences))
+    Ok((native(sent)?, note, differences))
 }
 
 /// Whether the sheet prices `model` at this time.

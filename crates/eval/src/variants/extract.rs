@@ -5,7 +5,7 @@ use zipthink_core::RunError;
 
 use crate::{
     jobs::{JobMode, Variant},
-    variants::{Controls, index},
+    variants::{Controls, index, verified},
 };
 
 /// One main call of the job's model. The selection runs here, so there is no
@@ -38,5 +38,9 @@ impl Variant for Extract {
 fn extracted(original: &[u8]) -> Option<(Vec<u8>, Option<&'static str>)> {
     let context = index(original)?;
     let selection = select(&context, &SelectionOptions::default());
-    Some((selection.body().to_vec(), selection.suppressed()))
+    if !selection.changed() {
+        return Some((original.to_vec(), selection.suppressed()));
+    }
+    let (envelope, note) = verified(&context, &selection.proposals(&context));
+    Some((envelope.body().to_vec(), note))
 }

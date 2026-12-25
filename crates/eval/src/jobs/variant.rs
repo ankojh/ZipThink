@@ -10,6 +10,7 @@ use std::{
 use zipthink_accounting::{
     Evidence, Limits, Measurement, Query, RateSheet, Receipt, Reservation, Tool, Unbounded,
 };
+use zipthink_context::VerifiedEnvelope;
 use zipthink_core::{
     BoxFuture, Clock, DeliveryState, ErrorCode, Measure, NativeEnvelope, RunError, Stage,
     config::DEFAULT_DATA_CLASS,
@@ -39,9 +40,11 @@ pub struct HelperRoute<'a> {
     pub destinations: BTreeSet<Alias>,
 }
 
-/// Turns a helper's reply, which is untrusted, into the body of the main call,
-/// or says why the original stays.
-pub type Accept = Box<dyn FnOnce(&str) -> Result<Vec<u8>, &'static str> + Send>;
+/// Turns a helper's reply, which is untrusted, into the verified body of the
+/// main call and why parts of it were restored, or says why the original stays.
+pub type Accept = Box<dyn FnOnce(&str) -> Result<Accepted, &'static str> + Send>;
+
+pub type Accepted = (VerifiedEnvelope, Option<&'static str>);
 
 /// One helper call an arm asks for. The job makes it: one user message, a
 /// system prompt and a bounded reply, with no tools and no headers.

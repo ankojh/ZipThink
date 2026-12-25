@@ -19,7 +19,7 @@ use zipthink_providers::anthropic::blocks::{self, BlockIndex, Kind, NativeText};
 use crate::protect::{Protected, Reason, protect};
 
 /// A half-open byte range of the native body.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RawSpan {
     pub start: usize,
     pub end: usize,
@@ -338,6 +338,13 @@ pub struct Block {
 }
 
 impl Block {
+    /// The first protected span an edit of `span` would change.
+    pub(crate) fn touched(&self, span: TextSpan) -> Option<&Protected> {
+        let next = self.protected.partition_point(|p| p.span.end <= span.start);
+        // An insertion at an edge changes nothing inside.
+        self.protected.get(next).filter(|p| p.span.start < span.end)
+    }
+
     /// The complement of the protected spans.
     fn free(&self) -> Vec<TextSpan> {
         let (Some(text), None) = (&self.text, self.exact) else {
@@ -520,6 +527,10 @@ impl Context {
         self.blocks.iter().find(|b| &b.id == id)
     }
 
+    pub(crate) fn envelope(&self) -> &NativeEnvelope {
+        &self.body
+    }
+
     /// The native bytes. Never log them.
     pub fn bytes(&self) -> &[u8] {
         self.body.bytes()
@@ -533,11 +544,7 @@ impl Context {
             return Err(reason);
         }
         let text = block.text.as_ref().ok_or(Reason::Opaque)?;
-        let touched = block.protected.iter().find(|p| {
-            // An insertion at an edge changes nothing inside.
-            p.span.start < span.end && span.start < p.span.end
-        });
-        if let Some(kept) = touched {
+        if let Some(kept) = block.touched(span) {
             return Err(*kept.reasons.first().unwrap_or(&Reason::Opaque));
         }
         let raw = text.raw_span(span).ok_or(Reason::Undecodable)?;

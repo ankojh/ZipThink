@@ -777,7 +777,7 @@ async fn test_e05_3() {
     let trial = &jobs.trials(&project(), job.job_id).await.unwrap()[0];
     let frozen = trial.spec.helper.as_ref().unwrap();
     assert_eq!(frozen.model.as_deref(), Some("mock-small"));
-    assert_eq!(frozen.encoder, "brief.1");
+    assert_eq!(frozen.encoder, "brief.2");
     assert_eq!(status.helper.as_ref(), Some(frozen));
     assert_eq!(trial.helper_snapshot.as_deref(), Some("helper-snapshot"));
     assert_eq!(trial.observed_model.as_deref(), Some("mock-small"));
