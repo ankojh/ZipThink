@@ -90,3 +90,8 @@ h4 { font-size: 1rem; margin-bottom: 0.25rem; }
 .changes button { width: 100%; text-align: left; overflow-wrap: anywhere; }
 .changes button[aria-pressed="true"] { border: 2px solid var(--accent); font-weight: 700; }
 main:has(.stages) { max-width: 72rem; }
+.policy-field { padding-block: 0.5rem; border-bottom: 1px solid var(--line); }
+.policy-field p { margin: 0.25rem 0 0; }
+textarea { font: inherit; max-width: 100%; width: 100%; }
+dialog { max-width: min(30rem, 95vw); color: CanvasText; background: Canvas; }
+.policy-field > input:not([type="checkbox"]), .policy-field > select { display: block; margin-top: 0.4rem; }

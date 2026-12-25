@@ -1002,6 +1002,12 @@ impl ContentStore {
         version.map(|v| v as u64).ok_or(ContentError::NotFound)
     }
 
+    /// How long newly captured content is kept. `None` if nothing is captured.
+    pub fn content_ttl(&self) -> Option<Duration> {
+        let settings = self.capture.as_ref()?;
+        Some(settings.ttl.min(CaptureSettings::MAX_TTL))
+    }
+
     /// Items of the project still to remove. Reads of them are already denied.
     pub async fn cleanup_pending(&self, project: &ProjectId) -> Result<u64, ContentError> {
         let count: i64 =

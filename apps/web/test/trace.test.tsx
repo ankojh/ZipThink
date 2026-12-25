@@ -88,6 +88,9 @@ test("test_h04_2: both sources and the error line are marked, and markup stays t
     if (path === "/zipthink/v1/session") {
       return reply({ project_id: "p", csrf_token: "c", expires_in_seconds: 3600 });
     }
+    // Status that the page reads for itself, and never content.
+    if (path === "/zipthink/v1/bypass") return reply({ enabled: false, revision: 0 });
+    if (path === "/zipthink/v1/privacy") return reply({ can_delete: true });
     asked.push(path);
     if (path === "/zipthink/v1/traces/trc_ci") return reply(TRACE);
     return reply({

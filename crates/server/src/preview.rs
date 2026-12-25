@@ -35,6 +35,7 @@ use zipthink_providers::anthropic::messages::Request;
 use zipthink_runtime::{Input, InputOptions, plan_input};
 
 use crate::{
+    auth::Identity,
     controls::{Controls, Overrides, POLICY},
     error::LocalError,
     messages::{MESSAGES_PATH, locations},
@@ -418,9 +419,12 @@ struct Asked<'a> {
 }
 
 /// `POST /preview`. An error names the field and never holds its value.
+/// `options.policy_revision` plans with a stored revision of `options.policy`,
+/// for a caller who may manage policies.
 pub(crate) async fn preview(
     State(controls): State<Arc<Controls>>,
     Extension(trace): Extension<TraceId>,
+    identity: Identity,
     body: Bytes,
 ) -> Result<Response, LocalError> {
     let malformed = |field: &str, reason| {
@@ -433,11 +437,20 @@ pub(crate) async fn preview(
         asked.request.get().as_bytes().to_vec(),
     )
     .map_err(|_| malformed("request", "not_a_json_object_with_unique_keys"))?;
-    let base = controls
-        .base(asked.options.policy.as_deref())
-        .map_err(|(code, reason)| {
+    let named = asked.options.policy.as_deref();
+    let base = match &asked.options.policy_revision {
+        None => controls.base(named).map_err(|(code, reason)| {
             LocalError::new(code, &trace).with_field(POLICY.option, reason)
-        })?;
+        })?,
+        Some(revision) => {
+            let policies = controls.manage(&identity, &trace)?;
+            let id = named.ok_or_else(|| malformed(POLICY.option, "required"))?;
+            match policies.stored(id, revision, &trace).await {
+                Ok(policy) => policy,
+                Err(refused) => return Ok(refused),
+            }
+        }
+    };
     let policy = asked
         .options
         .apply(&base)

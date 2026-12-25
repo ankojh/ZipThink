@@ -77,6 +77,9 @@ const DEADLINE: Name = Name {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Overrides {
     pub(crate) policy: Option<String>,
+    /// A stored revision of that policy. A preview option only: no header sets
+    /// it, so a live request cannot run one.
+    pub(crate) policy_revision: Option<String>,
     mode: Option<String>,
     strategy: Option<String>,
     max_spend_usd: Option<String>,

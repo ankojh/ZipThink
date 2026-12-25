@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 
 import { ObserveBanner } from "../setup/ObserveBanner";
 import { ProjectPicker } from "../setup/ProjectPicker";
+import { BypassLine } from "./bypass";
 import { Link, usePath } from "./router";
 import { useSession } from "./SessionProvider";
 
@@ -10,6 +11,7 @@ const SECTIONS = [
   ["/sessions", "Sessions"],
   ["/experiments", "Experiments"],
   ["/review", "Review"],
+  ["/policies", "Policies"],
   ["/settings", "Settings"],
 ] as const;
 
@@ -45,6 +47,7 @@ export function AppShell({ project, children }: { project: string; children: Rea
           Sign out
         </button>
       </header>
+      <BypassLine />
       <ObserveBanner />
       {failed && (
         <p role="alert" className="notice error">

@@ -14,6 +14,7 @@ export type QueryState<T> =
 type Fetcher<T> = (signal: AbortSignal) => Promise<T>;
 
 interface Entry {
+  fetcher: Fetcher<unknown>;
   state: QueryState<unknown>;
   listeners: Set<() => void>;
   controller: AbortController;
@@ -53,6 +54,21 @@ export class QueryCache {
     for (const listener of entry.listeners) listener();
   }
 
+  /**
+   * Drops every answer under `prefix` at once, so that nothing keeps showing it:
+   * a watched key is read again and any other is forgotten.
+   */
+  invalidate(prefix: string): void {
+    for (const [key, entry] of this.#entries) {
+      if (!key.startsWith(prefix)) continue;
+      if (entry.listeners.size > 0) this.reload(key, entry.fetcher);
+      else {
+        entry.controller.abort();
+        this.#entries.delete(key);
+      }
+    }
+  }
+
   /** Cancels everything and forgets it. */
   clear(): void {
     for (const entry of this.#entries.values()) entry.controller.abort();
@@ -60,7 +76,8 @@ export class QueryCache {
   }
 
   #load(key: string, fetcher: Fetcher<unknown>, listeners: Set<() => void>): Entry {
-    const entry: Entry = { state: LOADING, listeners, controller: new AbortController() };
+    const controller = new AbortController();
+    const entry: Entry = { fetcher, state: LOADING, listeners, controller };
     this.#entries.set(key, entry);
     const finish = (state: QueryState<unknown>) => {
       // A replaced or cleared request may not write.
@@ -82,6 +99,12 @@ export class QueryCache {
 
 export const QueryContext = createContext<QueryCache | null>(null);
 
+export function useCache(): QueryCache {
+  const cache = useContext(QueryContext);
+  if (!cache) throw new Error("useCache needs a signed-in tree");
+  return cache;
+}
+
 /**
  * `key` names everything the fetcher reads, such as the path with its filters.
  * Only usable in the signed-in tree, so the project is already part of it.
@@ -92,8 +115,7 @@ export function useQuery<T>(
   fetcher: Fetcher<T>,
   { fresh = false }: { fresh?: boolean } = {},
 ): QueryState<T> & { reload: () => void } {
-  const cache = useContext(QueryContext);
-  if (!cache) throw new Error("useQuery needs a signed-in tree");
+  const cache = useCache();
   const subscribe = useCallback(
     (listener: () => void) => cache.watch(key, fetcher, listener, fresh),
     // The key stands for the fetcher.

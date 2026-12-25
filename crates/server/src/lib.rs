@@ -43,7 +43,7 @@ pub use preview::{
     AllowableChanges, CandidateRoute, Change, MAX_PLANNED_BYTES, Plan, PlanInput, Planner,
     Projection, ProtectedCounts, Revisions, Span,
 };
-pub use privacy::content_routes;
+pub use privacy::{content_routes, privacy_routes};
 pub use reports::reports_routes;
 pub use reviews::reviews_routes;
 pub use router::{Access, Gateway, MAX_REQUEST_BYTES, TRACE_HEADER};

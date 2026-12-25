@@ -23,6 +23,8 @@ export class ApiError extends Error {
 export interface RequestOptions {
   method?: "GET" | "POST" | "PUT" | "DELETE";
   body?: unknown;
+  /** Sent as it is, for a document that the server parses, such as YAML. */
+  raw?: { type: string; text: string };
   signal?: AbortSignal;
   /** A 401 answers this call only and does not end the signed-in session. */
   anonymous?: boolean;
@@ -43,6 +45,12 @@ function failure(status: number): FailureKind {
 const stable = (value: unknown) =>
   typeof value === "string" && /^[a-z0-9_.-]{1,64}$/.test(value) ? value : undefined;
 
+/** A field may name one item of a list, such as `exact_spans[1]`. */
+const stableField = (value: unknown) => {
+  if (typeof value !== "string") return undefined;
+  return stable(value.replace(/\[\d{1,3}\]$/, "")) && value;
+};
+
 /** The code, field and reason of `{"error": SafeError}`. */
 async function refusal(response: Response): Promise<[string?, string?, string?]> {
   try {
@@ -50,7 +58,7 @@ async function refusal(response: Response): Promise<[string?, string?, string?]>
       error?: { code?: unknown; fields?: { field?: unknown; reason?: unknown }[] };
     };
     const first = error?.fields?.[0];
-    return [stable(error?.code), stable(first?.field), stable(first?.reason)];
+    return [stable(error?.code), stableField(first?.field), stable(first?.reason)];
   } catch {
     return [];
   }
@@ -82,7 +90,7 @@ export class ApiClient {
     if (url.origin !== window.location.origin || !url.pathname.startsWith(PREFIX)) {
       throw new Error("not a control route");
     }
-    const { method = "GET", body, signal, anonymous, idempotencyKey } = options;
+    const { method = "GET", body, raw, signal, anonymous, idempotencyKey } = options;
     const controller = new AbortController();
     const cancel = () => controller.abort();
     if (signal?.aborted) cancel();
@@ -90,6 +98,7 @@ export class ApiClient {
     this.#inFlight.add(controller);
     const headers: Record<string, string> = {};
     if (body !== undefined) headers["content-type"] = "application/json";
+    if (raw) headers["content-type"] = raw.type;
     if (method !== "GET" && this.#csrf) headers["x-zipthink-csrf"] = this.#csrf;
     if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
     const stopIfCancelled = () => {
@@ -103,7 +112,7 @@ export class ApiClient {
         response = await fetch(url.pathname + url.search, {
           method,
           headers,
-          body: body === undefined ? undefined : JSON.stringify(body),
+          body: raw ? raw.text : body === undefined ? undefined : JSON.stringify(body),
           credentials: "same-origin",
           cache: "no-store",
           redirect: "error",

@@ -1,6 +1,7 @@
 // Blind review. It imports nothing about experiments or reports and links to
 // none. Task and answer are untrusted text, rendered only as text.
 
+import { BypassLine } from "../app/bypass";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { ApiError } from "../app/api";
@@ -24,6 +25,7 @@ export function ReviewPage() {
         <span className="brand">ZipThink review</span>
         <Link href="/setup">Leave review</Link>
       </header>
+      <BypassLine />
       <main>
         <Page title="Blind review">
           <Assignments />

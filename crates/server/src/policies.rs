@@ -27,7 +27,10 @@ use zipthink_core::{
     Protocol, ReasonCode, RunError, StoreError, TraceId,
     capability::Registry,
     config::Connection,
-    policy::{Alias, EffectivePolicy, Mode, PartialPolicy, Storage, Strategy, compile_policy},
+    policy::{
+        Alias, EffectivePolicy, Mode, POLICY_VERSION, PartialPolicy, Storage, Strategy,
+        compile_policy,
+    },
 };
 use zipthink_store::{ActivePointer, PolicyEvent, PolicyRevision, SqliteStore};
 
@@ -235,6 +238,24 @@ impl Policies {
                         || pin(model.as_str()) == Some(listed.as_str())
                 })
             })
+    }
+
+    /// A stored revision compiled for a preview, active or not. It passes no
+    /// gate, so only the planner may see it.
+    pub(crate) async fn stored(
+        &self,
+        id: &str,
+        revision: &str,
+        trace: &TraceId,
+    ) -> Result<Arc<EffectivePolicy>, Response> {
+        let result = async {
+            policy_id(id)?;
+            let document = self.document(id, revision).await?;
+            let unprocessable = |error| Refused::Invalid(ErrorCode::Unsupported, error);
+            let document = PartialPolicy::from_json(document.as_bytes()).map_err(unprocessable)?;
+            self.compile(&document).map(Arc::new).map_err(unprocessable)
+        };
+        result.await.map_err(|refused| refusal(trace, refused))
     }
 
     fn needs_approval(effective: &EffectivePolicy) -> bool {
@@ -461,7 +482,11 @@ async fn list(
                 active,
             })
             .collect();
-        Ok(json!({ "policies": listed }))
+        Ok(json!({
+            "version": POLICY_VERSION,
+            "installation": policies.base.sources(),
+            "policies": listed,
+        }))
     };
     Ok(answer(&trace, result.await))
 }
@@ -482,6 +507,7 @@ async fn show(
         }
         let history = store.policy_history(project, &id).await?;
         Ok(json!({
+            "version": POLICY_VERSION,
             "id": id,
             "active": history.first().map(|event| &event.revision),
             "problem": policies.problem(&id),
@@ -507,12 +533,17 @@ async fn validate(
             "revision": document.revision(),
             "effective_revision": effective.revision(),
             "needs_approval": Policies::needs_approval(&effective),
+            "effective": effective.sources(),
+            // Canonical, so that an imported file becomes the draft as read here.
+            "document": serde_json::from_str::<Value>(&document.export()).ok(),
         }))
     });
     Ok(answer(&trace, result))
 }
 
-/// Stores a revision without activating it: a draft, or an import.
+/// Stores a revision without activating it: a draft, or an import. With
+/// `?expected_active=` (empty for none), a caller whose draft started from
+/// another active revision is told so before anything is stored.
 async fn create(
     State(controls): State<Arc<Controls>>,
     Extension(trace): Extension<TraceId>,
@@ -527,6 +558,13 @@ async fn create(
         policy_id(&id)?;
         let reason = reason_code(parameter(&uri, "reason_code").as_deref())?;
         let (document, effective) = policies.read(&headers, &body)?;
+        let _held = policies.changes.lock().await;
+        if let Some(expected) = parameter(&uri, "expected_active") {
+            let current = policies.refresh(&id).await?.map(|p| p.revision);
+            if current.as_deref().unwrap_or_default() != expected {
+                return Err(Refused::Stale(current));
+            }
+        }
         let created = policies
             .create(&id, &document, reason, identity.principal)
             .await?;

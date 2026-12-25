@@ -385,8 +385,26 @@ async fn test_h05_1() {
         404
     );
     assert_eq!(message(addr, Some("theirs"), false).await.0, 400);
+    // H06: a stored, inactive revision can be previewed only by who may manage
+    // policies, and no live request can name one.
+    let inactive = import(addr, "build", observing(7_000)).await;
+    let preview = json!({
+        "request": {"model": "mock-small", "max_tokens": 8,
+            "messages": [{"role": "user", "content": "hi"}]},
+        "options": {"policy": "build", "policy_revision": inactive},
+    })
+    .to_string();
+    let preview_path = "/zipthink/v1/preview";
+    let asked = call(addr, "POST", preview_path, &[], &preview).await;
+    assert_eq!(asked.0, 200, "{}", asked.1);
+    let header = [("x-zipthink-policy-revision", inactive.as_str())];
+    let live = call(addr, "POST", MESSAGES_PATH, &header, "{}").await;
+    assert_eq!(live.0, 400);
+    assert!(live.1.contains("unknown_control"), "{}", live.1);
     harness.viewer.store(true, Ordering::SeqCst);
     assert_eq!(get(addr, "").await.0, 403);
+    let asked = call(addr, "POST", preview_path, &[], &preview).await;
+    assert_eq!(asked.0, 403, "{}", asked.1);
     let second = change(addr, "activate", "build", &first, Some(&first)).await;
     assert_eq!(second.0, 403);
     assert_eq!(harness.script.sends(), 0);

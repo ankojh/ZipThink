@@ -1,4 +1,7 @@
+import type { ReactNode } from "react";
+
 import { AppShell } from "./app/AppShell";
+import { BypassProvider } from "./app/bypass";
 import { Page } from "./app/Page";
 import { Link, usePath } from "./app/router";
 import { JobProgress } from "./experiments/JobProgress";
@@ -9,6 +12,11 @@ import { SessionList } from "./sessions/SessionList";
 import { ConnectionSetup } from "./setup/ConnectionSetup";
 import { LoginView } from "./setup/LoginView";
 import { TraceView } from "./traces/TraceView";
+import { PolicyEditor } from "./policies/PolicyEditor";
+import { PolicyList } from "./policies/PolicyList";
+import { Revisions } from "./policies/Revisions";
+import { useDeletedListener } from "./privacy/deleted";
+import { PrivacyPage } from "./privacy/PrivacyPage";
 
 export function App() {
   return (
@@ -28,12 +36,17 @@ function Root() {
   const { state, refresh } = useSession();
   const path = usePath().replace(/(.)\/$/, "$1");
   if (state.phase === "signed_in") {
-    // Blind review has a layout of its own, with nothing about any experiment.
-    if (path === "/review") return <ReviewPage />;
     return (
-      <AppShell project={state.project}>
-        <Routes />
-      </AppShell>
+      <SignedIn project={state.project}>
+        {/* Blind review has a layout of its own, with nothing about any experiment. */}
+        {path === "/review" ? (
+          <ReviewPage />
+        ) : (
+          <AppShell project={state.project}>
+            <Routes />
+          </AppShell>
+        )}
+      </SignedIn>
     );
   }
   if (state.phase === "signed_out") return <LoginView notice={state.notice} />;
@@ -58,6 +71,11 @@ function Root() {
   );
 }
 
+function SignedIn({ project, children }: { project: string; children: ReactNode }) {
+  useDeletedListener(project);
+  return <BypassProvider>{children}</BypassProvider>;
+}
+
 /** The signed-in views. The server answers the same first segments with the app. */
 function Routes() {
   const path = usePath().replace(/(.)\/$/, "$1");
@@ -74,6 +92,14 @@ function Routes() {
     return (
       <Page key={path} title="Experiment">
         <JobProgress id={job} />
+      </Page>
+    );
+  }
+  const [, policy, revisions] = /^\/policies\/([a-z0-9_-]{1,64})(\/revisions)?$/.exec(path) ?? [];
+  if (policy) {
+    return (
+      <Page key={path} title={`${revisions ? "Revisions of" : "Policy"} ${policy}`}>
+        {revisions ? <Revisions id={policy} /> : <PolicyEditor id={policy} />}
       </Page>
     );
   }
@@ -109,8 +135,20 @@ function Routes() {
           <NewExperiment />
         </Page>
       );
+    case "/policies":
+      return (
+        <Page key="policies" title="Policies">
+          <PolicyList />
+        </Page>
+      );
     case "/settings":
       return <Settings />;
+    case "/settings/privacy":
+      return (
+        <Page key="privacy" title="Privacy">
+          <PrivacyPage />
+        </Page>
+      );
     default:
       return (
         <Page key="missing" title="Page not found">
@@ -132,6 +170,9 @@ function Settings() {
           zipthink serve starts; restart it after a change.
         </p>
       )}
+      <p>
+        <Link href="/settings/privacy">Privacy: what is stored, and deleting content</Link>
+      </p>
     </Page>
   );
 }

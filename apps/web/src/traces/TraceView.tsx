@@ -1,6 +1,7 @@
 import { QueryStatus } from "../app/QueryStatus";
 import { useSession } from "../app/SessionProvider";
 import { useQuery } from "../app/query";
+import { DeleteContent, type Privacy } from "../privacy/DeleteContent";
 import { Link, localPath, useSearch } from "../app/router";
 import { TraceDetail } from "../trace-detail/TraceDetail";
 import { AttemptTimeline } from "./AttemptTimeline";
@@ -33,6 +34,12 @@ export function TraceView({ id }: { id: string }) {
   });
   const back = returnTarget(useSearch());
   const trace = result.data;
+  const privacy = useQuery<Privacy>(
+    "/zipthink/v1/privacy",
+    (signal) => api.request("/zipthink/v1/privacy", { signal }),
+    { fresh: true },
+  );
+  const captured = trace && Object.values(trace.capture).includes("captured");
   return (
     <>
       <p className="pages">
@@ -51,6 +58,8 @@ export function TraceView({ id }: { id: string }) {
         // A failed reload is said even while the last answer stays up.
         (!trace || result.error) && <QueryStatus error={result.error} retry={result.reload} />
       )}
+      {/* Outside the trace, so that the outcome stays while the trace is read again. */}
+      <DeleteContent ids={[id]} offer={Boolean(captured) && privacy.data?.can_delete === true} />
       {trace && (
         <>
           <p className={`reason run ${trace.transport.delivery ?? "unrecorded"}`}>
