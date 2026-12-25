@@ -21,7 +21,7 @@ use zipthink_core::ContextRef;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    evidence::{EvidenceText, Grounds, cited, wanted},
+    evidence::{ActionKind, EvidenceText, Grounds, cited, wanted},
     generate::{MissingContext, Outcome},
     profiles::{Profile, Slot, StatusRule},
     types::{
@@ -112,6 +112,8 @@ pub struct ValidatedDecision {
     findings: Vec<Support>,
     exceptions: Vec<Support>,
     revisions: BTreeMap<String, u32>,
+    /// What each action did, by its trusted receipt.
+    kinds: Vec<ActionKind>,
 }
 
 impl fmt::Debug for ValidatedDecision {
@@ -158,6 +160,11 @@ impl ValidatedDecision {
     pub fn exceptions(&self) -> impl Iterator<Item = (&Finding, Support)> {
         let support = self.exceptions.iter().copied();
         self.record.exceptions.iter().zip(support)
+    }
+
+    /// The kind the trusted executor gave the action at `at`.
+    pub(crate) fn action_kind(&self, at: usize) -> Option<ActionKind> {
+        self.kinds.get(at).copied()
     }
 
     /// Advice. No claim check applies to it.
@@ -263,11 +270,13 @@ pub fn validate(
         found
     };
 
+    let mut kinds = Vec::new();
     for (at, claim) in record.actions_taken.iter().enumerate() {
-        if grounds.receipts.backing(claim).is_none() {
+        let Some(receipt) = grounds.receipts.backing(claim) else {
             let path = format!("actions_taken[{at}]");
             return Err(rejected(Check::Action, path, Reason::UnprovenAction));
-        }
+        };
+        kinds.push(receipt.kind);
     }
     let source = |error| failure(FailureClass::Rejected, Check::Source, error);
     cited("findings", &record.findings, grounds.sources).map_err(source)?;
@@ -321,6 +330,7 @@ pub fn validate(
         findings,
         exceptions,
         revisions,
+        kinds,
     })
 }
 
@@ -592,7 +602,7 @@ pub(crate) fn names(claim: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-fn contains_name(text: &str, name: &str) -> bool {
+pub(crate) fn contains_name(text: &str, name: &str) -> bool {
     let inside = |c: char| c.is_alphanumeric() || c == '_';
     text.match_indices(name).any(|(at, _)| {
         !text[..at].chars().next_back().is_some_and(inside)
@@ -730,7 +740,7 @@ fn quantities(text: &str) -> Vec<Quantity> {
 }
 
 /// Refutes a claim whose numbers the cited text does not have.
-fn numbers(claim: &str, evidence: &str) -> Result<(), Reason> {
+pub(crate) fn numbers(claim: &str, evidence: &str) -> Result<(), Reason> {
     let wanted = quantities(claim);
     if wanted.is_empty() {
         return Ok(());

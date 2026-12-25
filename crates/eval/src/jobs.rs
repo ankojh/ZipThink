@@ -30,7 +30,9 @@ use zipthink_core::{
     config::DEFAULT_DATA_CLASS,
     policy::{Alias, Mode, Storage, Usd},
 };
-use zipthink_decision::{Allowlist, EXPANSION_MAX_TOKENS, ExpansionRequest, ValidatedDecision};
+use zipthink_decision::{
+    Allowlist, EXPANSION_MAX_TOKENS, ExpansionRequest, ProvisionalExpansion, ValidatedDecision,
+};
 use zipthink_providers::{Ask, Transport};
 use zipthink_runtime::{Coordinator, Kind, RunSpec};
 
@@ -40,9 +42,7 @@ pub use review::{
     RubricCheck, TrialScore,
 };
 pub(crate) use variant::variant_error;
-pub use variant::{
-    Accept, Accepted, Armed, HelperPlan, HelperRoute, PaidCell, Rendered, Variant, Variants,
-};
+pub use variant::{Accept, Accepted, Armed, HelperPlan, HelperRoute, PaidCell, Variant, Variants};
 
 use queue::{CellEnd, Inserted, NewJob};
 use review::{Judging, SeenAnswers};
@@ -1039,20 +1039,25 @@ impl Jobs {
             _ => None,
         };
         let mut answer = answer.and_then(|body| Answer::from_message(body.bytes()));
-        if let Some(Rendered { decision, text }) = rendered {
+        let mut undeliverable = false;
+        if let Some(decision) = rendered {
             let mut rendering = Rendering::of(&decision, variant.renders());
+            let mut expansion = None;
             if variant.renders() {
                 // The stand-in for a renderer: no model, and nothing sent.
                 let request = ExpansionRequest::new(&decision, &Allowlist::all());
-                let expansion = request.ok().and_then(|r| expand::scripted(&r).ok());
-                if let Some(expansion) = expansion {
+                expansion = request.ok().and_then(|r| expand::scripted(&r).ok());
+                if let Some(expansion) = &expansion {
                     rendering.state = RenderState::Scripted;
                     rendering.expansion = Some(expansion.digest());
-                    note = Some(PROVISIONAL);
                 }
             }
+            let found = expand::verified(&decision, expansion.as_ref(), &mut rendering);
             self.record_rendering(claim, rendering).await?;
-            answer = Some(Answer::text(text));
+            let (text, check) = found.ok_or(expand::UNDELIVERABLE)?;
+            note = check.note.or(note);
+            undeliverable = text.is_none();
+            answer = text.map(Answer::text);
         }
         let judging = match answer {
             // No offline runner makes a helper call.
@@ -1062,6 +1067,9 @@ impl Jobs {
             }
             None => None,
         };
+        if undeliverable {
+            return Err(expand::UNDELIVERABLE);
+        }
         Ok((CellEnd::Completed(note), judging))
     }
 
@@ -1124,15 +1132,32 @@ impl Jobs {
         };
         let mut answer = answer.as_deref().and_then(Answer::from_message);
         let mut explained = None;
-        if let Some(Rendered { decision, text }) = rendered {
+        let mut undeliverable = false;
+        if let Some(decision) = rendered {
             let mut rendering = Rendering::of(&decision, variant.renders());
+            let mut expansion = None;
             // Never after a send whose own result or cost is unknown.
             if variant.renders() && run.is_ok() && budget.unresolved().is_empty() {
                 let done = self.expand(claim, &mut cell, &decision, &mut rendering);
-                explained = Some(done.await.err().unwrap_or(PROVISIONAL));
+                match done.await {
+                    Ok(made) => expansion = Some(made),
+                    Err(reason) => explained = Some(reason),
+                }
             }
+            // The expansion's text is dropped here, whether it is used or not.
+            let found = expand::verified(&decision, expansion.as_ref(), &mut rendering);
             self.record_rendering(claim, rendering).await?;
-            answer = Some(Answer::text(text));
+            match found {
+                Some((text, check)) => {
+                    explained = explained.or(check.note);
+                    undeliverable = text.is_none();
+                    answer = text.map(Answer::text);
+                }
+                None => {
+                    undeliverable = true;
+                    answer = None;
+                }
+            }
         }
         let judging = match answer {
             Some(answer) => {
@@ -1150,6 +1175,9 @@ impl Jobs {
         run.map_err(|error| reason(&error))?;
         observed.map_err(|_| "store_unavailable")?;
         let verdict = verdict?;
+        if undeliverable {
+            return Err(expand::UNDELIVERABLE);
+        }
         let note = note.or(explained).or(verdict);
         Ok((CellEnd::Completed(note), judging))
     }
@@ -1228,14 +1256,14 @@ impl Jobs {
 
     /// The one renderer call of a cell, after its main answer: at most one,
     /// to the paid connection, with only the fields it may be sent. The reply
-    /// is kept only as a digest; an error says why there is no expansion.
+    /// is stored only as a digest; an error says why there is no expansion.
     async fn expand(
         &self,
         claim: &Claim,
         cell: &mut PaidCell<'_>,
         decision: &ValidatedDecision,
         rendering: &mut Rendering,
-    ) -> Result<(), &'static str> {
+    ) -> Result<ProvisionalExpansion, &'static str> {
         let paid = cell.deps;
         let project = self.parts.project.clone();
         let controls = self.parts.queue.controls(project, claim.job.clone()).await;
@@ -1295,7 +1323,7 @@ impl Jobs {
             Ok(expansion) => {
                 rendering.state = RenderState::Succeeded;
                 rendering.expansion = Some(expansion.digest());
-                Ok(())
+                Ok(expansion)
             }
             Err(rejected) => {
                 rendering.state = RenderState::Rejected;
@@ -1369,9 +1397,6 @@ impl Jobs {
         })
     }
 }
-
-/// The note of a cell whose expansion was made and is not verified.
-const PROVISIONAL: &str = "expansion_provisional";
 
 /// The policy's helper model, if it may be asked at the paid connection.
 fn helper_model(paid: &PaidDeps) -> Result<&str, &'static str> {

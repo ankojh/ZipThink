@@ -205,7 +205,14 @@ const REJECTED: &str = "answer_rejected";
 /// case's own checks still decide its score, as they do for prose, which
 /// nobody verifies either.
 const UNVERIFIED: &str = "claims_unverified";
-const WRONG_ANSWERS: [&str; 5] = [LIMIT, INCOMPLETE, ACTION, MALFORMED, REJECTED];
+const WRONG_ANSWERS: [&str; 6] = [
+    LIMIT,
+    INCOMPLETE,
+    ACTION,
+    MALFORMED,
+    REJECTED,
+    super::expand::UNDELIVERABLE,
+];
 
 pub(super) struct Compact;
 

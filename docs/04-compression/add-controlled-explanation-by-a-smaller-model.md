@@ -13,8 +13,10 @@ which fields it may get there: `status`, `findings`, `exceptions`,
 If a field the record requires is left out, nothing is sent.
 
 Each sentence of the reply must cite known fields. That does not make it true,
-so the explanation is **provisional**: the template text is what is scored, and
-only a digest of the explanation is kept. The call is billed and in the report.
+so the explanation is used only if it
+[passes verification](verify-the-final-answer-and-block-invented-actions.md);
+otherwise the template text is scored. The job's record of the rendering keeps
+only a digest of the explanation. The call is billed and in the report.
 
 ## Example
 
@@ -25,7 +27,8 @@ curl -X POST "$URL/zipthink/v1/compare" -H "authorization: Bearer $KEY" \
   "cap": "1.00", "price_revision": "<revision>"}'
 ```
 
-A cell that worked says `expansion_provisional`.
+A cell whose explanation was used says nothing about it; one whose explanation
+was rejected says `expansion_unverified`.
 
 ## When it fails
 

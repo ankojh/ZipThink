@@ -69,13 +69,6 @@ pub struct Armed {
     pub contract: Option<Binding>,
 }
 
-/// A final text made from a validated decision.
-pub struct Rendered {
-    pub decision: ValidatedDecision,
-    /// The template text, which is what is scored.
-    pub text: String,
-}
-
 /// One arm of a comparison. Each cell is one call of one of the two `run`
 /// methods; neither may repeat a call that may have been sent.
 pub trait Variant: Send + Sync {
@@ -127,9 +120,9 @@ pub trait Variant: Send + Sync {
         Ok(None)
     }
 
-    /// The final text of a reply that passed [`Variant::verdict`], for an arm
-    /// that makes its own from the decision. Without one the reply is scored.
-    fn rendered(&self, _case: &Case, _reply: &[u8]) -> Option<Rendered> {
+    /// The validated record of a reply that passed [`Variant::verdict`], for an
+    /// arm that makes its final text from it. Without one the reply is scored.
+    fn rendered(&self, _case: &Case, _reply: &[u8]) -> Option<ValidatedDecision> {
         None
     }
 

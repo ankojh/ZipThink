@@ -99,7 +99,7 @@ pub enum ActionKind {
 #[derive(Clone)]
 pub(crate) struct Receipt {
     action: ActionRef,
-    kind: ActionKind,
+    pub(crate) kind: ActionKind,
     target: String,
 }
 

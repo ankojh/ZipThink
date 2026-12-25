@@ -185,7 +185,7 @@ pub fn template(task: Task, id: TemplateId) -> Option<Template> {
     })
 }
 
-fn status_line(status: Status) -> &'static str {
+pub(crate) fn status_line(status: Status) -> &'static str {
     match status {
         Status::Answered => "Status: answered.",
         Status::Diagnosed => "Status: diagnosed, not verified.",
@@ -200,7 +200,7 @@ fn status_line(status: Status) -> &'static str {
     }
 }
 
-fn confirmation(task: Task, status: Status) -> Option<&'static str> {
+pub(crate) fn confirmation(task: Task, status: Status) -> Option<&'static str> {
     match (status, task) {
         (Status::Refused, _) => None,
         (Status::Verified, _) => {
@@ -483,7 +483,7 @@ pub fn escape_text(text: &str) -> String {
     out
 }
 
-fn escape_html(text: &str) -> String {
+pub(crate) fn escape_html(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {

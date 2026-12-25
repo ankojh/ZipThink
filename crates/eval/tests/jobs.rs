@@ -12,7 +12,7 @@ use zipthink_core::{
     PrincipalId, ProjectId, Protocol, RunError, RunId, Scope, TraceId, policy::Alias, policy::Usd,
     run::Operation,
 };
-use zipthink_decision::Rejected;
+use zipthink_decision::{Disposition, FidelityCheck, Rejected};
 use zipthink_eval::{
     Case, Suite, freeze,
     jobs::{
@@ -1216,16 +1216,36 @@ async fn test_f05_3() {
     let expand = expand[0].rendering.as_ref().unwrap();
     assert_eq!(template.decision, expand.decision);
     assert_eq!(template.state, RenderState::Template);
-    assert_eq!(expand.prompt_version.as_deref(), Some("expand.1"));
-    // Well formed and citing a real field, so it parses; nothing verified it.
+    assert_eq!(expand.prompt_version.as_deref(), Some("expand.2"));
+    // Well formed and citing a real field, so it parses; verification rejects
+    // it and the template text stands.
     assert_eq!(expand.state, RenderState::Succeeded);
+    assert_eq!(expand.disposition, Some(Disposition::CheckedTemplate));
+    assert!(expand.checks.contains_key(&FidelityCheck::Completion));
+    assert_eq!(template.disposition, Some(Disposition::CheckedTemplate));
     assert!(expand.expansion.is_some());
     let cell = &status.job.cells[0];
-    assert_eq!(cell.reason.as_deref(), Some("expansion_provisional"));
+    assert_eq!(cell.reason.as_deref(), Some("expansion_unverified"));
     assert!(!format!("{status:?}{expand:?}").contains("214 pass"));
 
     // Both calls are in the report, at $2 in and $5 out per million.
     let jobs = h.jobs_of(Variants::builtin());
     let report = jobs.report(&project(), status.job.job_id).await.unwrap();
     assert_eq!(report.trials[0].spend.unwrap().known.nanos(), 2 * 250_000);
+
+    // One that keeps to the record is used.
+    let faithful = json!({"sentences": [
+        {"text": "Status: uncertain. Do not treat this as verified. Confirmation is absent: \
+            this result is not verified.", "field_ids": ["status"]},
+        {"text": "Unverified claim: FINDING-MARKER editing may be limited to config/test.ts.",
+            "field_ids": ["findings[0]"]},
+        {"text": "Open: Whether the deploy notes change this.", "field_ids": ["unknowns[0]"]}]});
+    let faithful = said("mock-small", &faithful.to_string());
+    let h = harness(1, &[&main, &faithful]).await;
+    let (status, trials) = one_arm(&h, "expand").await;
+    let rendering = trials[0].rendering.as_ref().unwrap();
+    assert_eq!(rendering.checks, Default::default());
+    assert_eq!(rendering.disposition, Some(Disposition::VerifiedCandidate));
+    let why = status.job.cells[0].reason.as_deref();
+    assert_ne!(why, Some("expansion_unverified"));
 }

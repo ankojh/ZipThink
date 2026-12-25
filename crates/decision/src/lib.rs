@@ -6,7 +6,8 @@
 //! the run's sources, trusted receipts and stored artifacts. [`validate`] adds
 //! what the cited text shows about each claim, and alone makes a
 //! [`ValidatedDecision`], which [`render`] turns into text and [`ExpansionRequest`]
-//! asks a smaller model to explain. [`prepare`] asks the selected model
+//! asks a smaller model to explain; only [`verify_render`] makes text that may
+//! be delivered, from that explanation or the template. [`prepare`] asks the selected model
 //! for a record and [`generate`] reads how that call ended. This crate does no
 //! I/O, makes no model call and keeps everything in the memory of one request.
 
@@ -14,6 +15,7 @@ pub mod artifacts;
 pub mod client;
 pub mod evidence;
 pub mod expand;
+pub mod fidelity;
 pub mod generate;
 pub mod profiles;
 pub mod templates;
@@ -28,6 +30,10 @@ pub use evidence::{
 pub use expand::{
     Allowlist, Blocked, EXPANSION_MAX_TOKENS, EXPANSION_PROMPT_VERSION, ExpansionRequest,
     ProvisionalExpansion, Rejected,
+};
+pub use fidelity::{
+    Check as FidelityCheck, Delivered, Disposition, Fallback, FidelityReport, Method, Output,
+    Review, Verification, Vote, verify_render,
 };
 pub use generate::{
     Binding, Candidate, Generated, Malformed, MissingContext, Outcome, PROMPT_VERSION, Place,

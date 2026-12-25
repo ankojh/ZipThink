@@ -112,6 +112,9 @@ const WHY: Record<string, string> = {
   claims_unverified: "the record has claims that nothing could verify",
   expansion_provisional:
     "the explanation is not verified, so the template text was scored",
+  expansion_unverified:
+    "the explanation did not pass verification, so the template text was scored",
+  no_safe_output: "no text could be verified, so nothing was scored",
   renderer_not_configured:
     "no renderer model is configured, so the template text was used",
   renderer_unpriced:

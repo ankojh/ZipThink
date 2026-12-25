@@ -6,7 +6,7 @@
 //! [`Allowlist`] permits, and nothing else: no prompt, history, source, source
 //! handle or file. Its answer is a [`ProvisionalExpansion`]. Citing a field is
 //! not proof that a sentence says what the field says, so nothing here can turn
-//! one into text to deliver.
+//! one into text to deliver; only [`crate::verify_render`] can.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -25,10 +25,10 @@ use crate::{
 };
 
 /// Change it whenever the instruction or the payload changes.
-pub const EXPANSION_PROMPT_VERSION: &str = "expand.1";
+pub const EXPANSION_PROMPT_VERSION: &str = "expand.2";
 /// The most output tokens one expansion may ask for.
 pub const EXPANSION_MAX_TOKENS: u64 = 1024;
-const PROMPT: &str = include_str!("../../../prompts/expand/expand.1.md");
+const PROMPT: &str = include_str!("../../../prompts/expand/expand.2.md");
 
 const MAX_REPLY_BYTES: usize = 16 * 1024;
 const MAX_SENTENCES: usize = 64;
@@ -363,7 +363,6 @@ impl fmt::Debug for ProvisionalExpansion {
 
 impl ProvisionalExpansion {
     /// For the fidelity check.
-    #[allow(dead_code)]
     pub(crate) fn sentences(&self) -> &[Sentence] {
         &self.sentences
     }
