@@ -28,7 +28,12 @@ zipthink serve                # prints the address and a sign-in code
 ```
 
 Open `http://127.0.0.1:8787/setup`, enter the code, and run the built-in
-build-failure example in the playground. From another shell with the same key:
+build-failure example in the playground; it costs nothing.
+
+A proxied call, even to the mock, is priced with synthetic rates, and the shipped
+spending caps of zero refuse it. To try one, stop `serve`, set both
+`spending.project_limit_usd` and `policy.limits.max_spend_usd` to `"1.00"` in the
+configuration, start it again, and from another shell with the same key:
 
 ```sh
 curl -s http://127.0.0.1:8787/v1/messages \

@@ -189,6 +189,16 @@ class Workspace:
             "ZIPTHINK_API_KEY": PROJECT_KEY,
         }
 
+    def allow_mock_spend(self) -> None:
+        """The mock is priced with synthetic rates, and the shipped caps of zero
+        refuse every priced call."""
+        text = self.config.read_text()
+        for cap in ("project_limit_usd", "max_spend_usd"):
+            old = f'{cap}: "0.00"'
+            expect(old in text, f"the shipped configuration has no {old}")
+            text = text.replace(old, f'{cap}: "1.00"', 1)
+        self.config.write_text(text)
+
     def run(self, binary: Path, *args, code=0) -> str:
         done = subprocess.run(
             [str(binary), *map(str, args)],
@@ -279,6 +289,7 @@ def clean_install(release: Path, work: Path, root: Path, assets: dict) -> dict:
     binary = prefix / "current/bin/zipthink"
     space = Workspace(work / "home")
     space.cli(binary, "init")
+    space.allow_mock_spend()
     ready = json.loads(space.cli(binary, "doctor", "--offline", "--json"))
     expect(ready["ready"], "doctor does not find the mock usable")
 
@@ -351,13 +362,12 @@ def failed_expansion(release: Path, space: Workspace, binary: Path, root: Path):
     fabricated = (root / "fixtures/render/expand/fabricated_completion.json").read_text()
     with MockProvider([json.dumps(record), fabricated]) as provider:
         space.cli(binary, "init")
+        space.allow_mock_spend()
         text = space.config.read_text()
         for old, new in [
             ("provider: mock\n", f"provider: mock\n    base_url: {provider.url}\n"),
             ("models: [mock-small]", "models: [mock-small, mock-small-2026-01-01]"),
             ("mode: observe", "mode: compare"),
-            ('project_limit_usd: "0.00"', 'project_limit_usd: "1.00"'),
-            ('max_spend_usd: "0.00"', 'max_spend_usd: "1.00"'),
         ]:
             expect(old in text, f"the shipped configuration has no {old!r}")
             text = text.replace(old, new, 1)
@@ -425,6 +435,7 @@ def upgrade(release: Path, work: Path, previous, assets: dict) -> list[dict]:
 
     space = Workspace(work / "home")
     space.cli(binary, "init")
+    space.allow_mock_spend()
 
     def serve_previous(data_home: Workspace):
         with data_home.serving(binary, prefix / "current/web") as server:

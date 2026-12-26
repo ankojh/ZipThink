@@ -31,7 +31,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from release_drill import Serving, drill  # noqa: E402
+from release_drill import Failed, Serving, drill  # noqa: E402
 
 # The one combination that is built and run here. Nothing else is claimed.
 TARGET = "x86_64-unknown-linux-gnu"
@@ -44,9 +44,9 @@ NOT_TESTED = [
     "linux/arm64 container",
 ]
 # What an upgrade starts from and a rollback returns to. No release was ever
-# published, so it is a build of this commit (backup and restore, schema 20).
-PREVIOUS = "0653d70"
-PREVIOUS_SCHEMA = 20
+# published, so it is a build of this commit, the first with backup and restore.
+# It may be on no branch after a squash merge, so it is fetched when missing.
+PREVIOUS = "0653d709791856acc3d4a12c65f9a74f7328db12"
 # Copied from the revision into the binary archive, and nothing else.
 SHIPPED = [
     "README.md",
@@ -96,6 +96,34 @@ def run(args, cwd=None, env=None, capture=False) -> str:
 
 def git(*args: str) -> str:
     return run(["git", "-C", ROOT, *args], capture=True)
+
+
+def require_commit(revision: str) -> None:
+    """A clone without `revision` gets it from origin, which still serves a
+    commit that only a pull request refers to."""
+
+    def present() -> bool:
+        command = ["git", "-C", str(ROOT), "cat-file", "-e", f"{revision}^{{commit}}"]
+        return subprocess.run(command, capture_output=True).returncode == 0
+
+    if present():
+        return
+    fetch = ["git", "-C", str(ROOT), "fetch", "--no-tags", "origin", revision]
+    subprocess.run(fetch, check=False, stdout=sys.stderr)
+    if not present():
+        raise Rejected(
+            f"the previous release, commit {revision}, is not in this clone and "
+            "could not be fetched from origin"
+        )
+
+
+def version_of(source: Path) -> str:
+    manifest = tomllib.loads((source / "Cargo.toml").read_text())
+    return manifest["workspace"]["package"]["version"]
+
+
+def schema_of_source(source: Path) -> int:
+    return max(int(p.name[:4]) for p in (source / "migrations").glob("*.sql"))
 
 
 def build_environment() -> dict[str, str]:
@@ -399,7 +427,7 @@ def build(out: Path) -> None:
     if machine != ("Linux", "x86_64"):
         raise Rejected(f"only Linux x86_64 is built and tested, not {machine}")
     revision = git("rev-parse", "HEAD")
-    previous = git("rev-parse", f"{PREVIOUS}^{{commit}}")
+    require_commit(PREVIOUS)
     if git("status", "--porcelain"):
         print("note: uncommitted changes are not part of the build", file=sys.stderr)
     if out.exists() and any(out.iterdir()) and not (out / "SHA256SUMS").is_file():
@@ -411,8 +439,7 @@ def build(out: Path) -> None:
     mtime = int(git("show", "-s", "--format=%ct", revision))
 
     source, binary, web = compile_revision(revision, "current", work, embed=True)
-    version = tomllib.loads((source / "Cargo.toml").read_text())
-    version = version["workspace"]["package"]["version"]
+    version = version_of(source)
     assets = web_digests(web)
     if binary_assets(binary) != assets:
         raise Rejected("the binary does not hold the web build")
@@ -436,7 +463,7 @@ def build(out: Path) -> None:
     (out / "dependencies.json").write_text(json.dumps(inventory(source), indent=2) + "\n")
     evidence(source, out, version)
 
-    log = drill(out, program, previous_build(previous, work), work)
+    log = drill(out, program, previous_build(PREVIOUS, work), work)
     checks["install_upgrade_and_rollback"] = "passed"
     (out / "evidence/rollback.json").write_text(json.dumps(log, indent=2) + "\n")
 
@@ -452,7 +479,8 @@ def build(out: Path) -> None:
     }
     (out / REPORTS[0]).write_text(json.dumps(report, indent=2) + "\n")
 
-    schema = max(int(p.name[:4]) for p in (source / "migrations").glob("*.sql"))
+    schema = schema_of_source(source)
+    previous = work / "source/previous"
     manifest = {
         "version": version,
         "target": TARGET,
@@ -463,9 +491,9 @@ def build(out: Path) -> None:
         "schema_range": {"oldest_upgraded": 1, "current": schema},
         "test_reports": REPORTS,
         "rollback_target": {
-            "revision": previous,
-            "version": version,
-            "schema": PREVIOUS_SCHEMA,
+            "revision": PREVIOUS,
+            "version": version_of(previous),
+            "schema": schema_of_source(previous),
             "published": False,
             "data": "Needs the copy of the data made before the upgrade: an older "
             "build refuses a newer schema, and there are no down migrations.",
@@ -482,6 +510,7 @@ def build(out: Path) -> None:
 
 def previous_build(revision: str, work: Path):
     """The binary and web build of the release before this one."""
+    require_commit(revision)
     _, binary, web = compile_revision(revision, "previous", work, embed=False)
     return binary, web
 
@@ -558,7 +587,7 @@ def main() -> int:
         else:
             verify(args.out.resolve())
             print("accepted")
-    except Rejected as error:
+    except (Rejected, Failed) as error:
         print(f"rejected: {error}", file=sys.stderr)
         return 1
     return 0
