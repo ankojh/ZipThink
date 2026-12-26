@@ -13,6 +13,7 @@ const SECTIONS = [
   ["/experiments", "Experiments"],
   ["/review", "Review"],
   ["/policies", "Policies"],
+  ["/operations", "Operations"],
   ["/settings", "Settings"],
 ] as const;
 
@@ -21,6 +22,9 @@ export function AppShell({ project, children }: { project: string; children: Rea
   const { state, signOut } = useSession();
   const path = usePath();
   const [failed, setFailed] = useState(false);
+  // A local sign-in has no role. A remote viewer or reviewer may not read them.
+  const role = state.phase === "signed_in" ? state.role : undefined;
+  const operates = role === undefined || role === "operator" || role === "admin";
   const leave = () => {
     setFailed(false);
     signOut().catch(() => setFailed(true));
@@ -30,7 +34,7 @@ export function AppShell({ project, children }: { project: string; children: Rea
       <header>
         <span className="brand">ZipThink</span>
         <nav aria-label="Main">
-          {SECTIONS.map(([href, label]) => {
+          {SECTIONS.filter(([href]) => href !== "/operations" || operates).map(([href, label]) => {
             // A trace is reached from the sessions view.
             const current =
               path === href ||

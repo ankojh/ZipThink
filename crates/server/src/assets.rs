@@ -19,7 +19,7 @@ use zipthink_core::{ErrorCode, TraceId};
 use crate::error::LocalError;
 
 /// First path segments of the app's own routes. Each answers with the shell.
-const SHELL_SEGMENTS: [&str; 10] = [
+const SHELL_SEGMENTS: [&str; 11] = [
     "",
     "setup",
     "access",
@@ -30,6 +30,7 @@ const SHELL_SEGMENTS: [&str; 10] = [
     "policies",
     "review",
     "settings",
+    "operations",
 ];
 /// More than a web build needs. A file beyond it is not served.
 const MAX_BUILD_BYTES: u64 = 32 * 1024 * 1024;

@@ -16,7 +16,7 @@ use http::HeaderMap;
 use tokio::sync::mpsc;
 use zipthink_core::{BoxFuture, Clock, ErrorCode, RunId};
 use zipthink_providers::openai::responses::Kept;
-use zipthink_runtime::{Attempt, Buffered, RunBudget, Scheduler};
+use zipthink_runtime::{Attempt, Buffered, RunBudget, RunMeter, Scheduler};
 
 use crate::dialect::Observe;
 
@@ -199,6 +199,7 @@ pub(crate) async fn pump(
     observer: &mut dyn Observe,
     sender: &mut Sender,
     clock: &dyn Clock,
+    meter: Option<&RunMeter>,
     keep: &(dyn Fn(Kept) -> BoxFuture<'static, ()> + Send + Sync),
 ) -> Relayed {
     let mut relayed = Relayed {
@@ -224,6 +225,9 @@ pub(crate) async fn pump(
         };
         if observer.read(&chunk) && relayed.first_useful.is_none() {
             relayed.first_useful = clock.now().ok().map(|now| now.unix_ms);
+            if let Some(meter) = meter {
+                meter.first_useful();
+            }
         }
         if let Some(kept) = observer.take_kept() {
             keep(kept).await;

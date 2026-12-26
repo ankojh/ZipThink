@@ -14,9 +14,9 @@ use std::{
 };
 
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot};
-use zipthink_core::{Clock, ProjectId};
+use zipthink_core::{Clock, ProjectId, config::MAX_CONCURRENCY};
 
-use crate::cancel::Shared;
+use crate::{cancel::Shared, meter::Meter};
 
 /// Whose work a call is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,9 +65,9 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            global: 64,
-            project: 64,
-            provider: 64,
+            global: MAX_CONCURRENCY,
+            project: MAX_CONCURRENCY,
+            provider: MAX_CONCURRENCY,
             live_reserve: 4,
             queued_live: 64,
             queued_jobs: 8,
@@ -143,6 +143,7 @@ struct State {
 struct Inner {
     clock: Arc<dyn Clock>,
     limits: Limits,
+    meter: Meter,
     state: Mutex<State>,
     bytes: Arc<Semaphore>,
     /// Notified whenever a permit or a place in a queue is given back.
@@ -181,10 +182,16 @@ impl Scheduler {
         Self(Arc::new(Inner {
             clock,
             limits,
+            meter: Meter::default(),
             state: Mutex::default(),
             bytes: Arc::new(Semaphore::new(limits.buffered_bytes)),
             freed: Notify::new(),
         }))
+    }
+
+    /// The counters of everything that takes these permits.
+    pub fn meter(&self) -> &Meter {
+        &self.0.meter
     }
 
     pub fn limits(&self) -> Limits {

@@ -413,6 +413,19 @@ impl Ledger {
         })
     }
 
+    /// Attempts of a project that were sent and have no known cost.
+    pub async fn unresolved_attempts(&self, project: ProjectId) -> Result<u64, StoreError> {
+        let row = sqlx::query(
+            "SELECT COUNT(*) AS n FROM attempts WHERE project_id = ?1 AND state = 'unresolved'",
+        )
+        .bind(project.as_str())
+        .fetch_one(self.store.reader())
+        .await
+        .map_err(store_error)?;
+        let count = int(&row, "n")?;
+        u64::try_from(count).map_err(|_| StoreError::Unavailable)
+    }
+
     /// One attempt's record. Another project's attempt is `NotFound`.
     pub async fn charge(
         &self,

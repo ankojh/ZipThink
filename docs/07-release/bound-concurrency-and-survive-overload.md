@@ -25,8 +25,8 @@ may have been sent keeps its hold for reconciliation and is not sent again.
 
 ## Limits of this work
 
-- The limits are code defaults. There is no configuration setting, so lowering
-  them needs a code change.
+- `global`, `project` and `provider` can be lowered with the `limits` setting
+  ([throttling](../runbooks/throttling.md)); the others are code defaults.
 - A steady stream of live calls can keep jobs waiting until their deadline.
 - Only mocks were used. No real provider's rate limits or streaming were tried.
 

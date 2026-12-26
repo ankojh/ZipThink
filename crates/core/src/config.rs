@@ -39,6 +39,9 @@ pub const EXAMPLE_CONFIG: &str = include_str!("../../../config/example.yaml");
 pub const MOCK_PROVIDER: &str = "mock";
 /// The provider of the OpenAI protocols, the only ones it takes.
 pub const OPENAI_PROVIDER: &str = "openai";
+/// The most provider connections that may be open at once: the default of each
+/// concurrency limit, which a setting may only lower.
+pub const MAX_CONCURRENCY: usize = 64;
 /// A `llama-server` that the operator runs on this machine.
 pub const LOCAL_PROVIDER: &str = "local";
 /// Starts the rate version of a call to a [`LOCAL_PROVIDER`] connection, which
@@ -300,6 +303,15 @@ pub struct JudgeConfig {
     pub budget: Usd,
 }
 
+/// Lower limits on provider connections open at once. `None` keeps the
+/// default, [`MAX_CONCURRENCY`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ConcurrencyLimits {
+    pub global: Option<usize>,
+    pub project: Option<usize>,
+    pub provider: Option<usize>,
+}
+
 /// A validated settings file.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -321,6 +333,9 @@ pub struct InstallationConfig {
     /// The most the project may ever spend. Zero, the default, denies every
     /// paid call. Only this installation file grants spend.
     pub project_spend_limit: Usd,
+    pub limits: ConcurrencyLimits,
+    /// Whether the metrics pull endpoint is served. Off unless set.
+    pub metrics_export: bool,
     pub connections: Vec<Connection>,
     /// The only suites a comparison job may use. Empty unless listed.
     pub approved_suites: Vec<ApprovedSuite>,
@@ -432,6 +447,12 @@ fn known_path(path: &[Step]) -> String {
         "server.capture_key_env",
         "spending",
         "spending.project_limit_usd",
+        "limits",
+        "limits.global",
+        "limits.project",
+        "limits.provider",
+        "metrics",
+        "metrics.export",
         "connections",
         "connections.alias",
         "connections.provider",
@@ -574,6 +595,8 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
         "openai",
         "server",
         "spending",
+        "limits",
+        "metrics",
         "connections",
         "evaluation",
         "policy",
@@ -611,6 +634,34 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
         let spending = Section::new("spending", node, &["project_limit_usd"])?;
         project_spend_limit = Usd::parse(spending.text("project_limit_usd")?)
             .ok_or_else(|| error("spending.project_limit_usd", "invalid_amount"))?;
+    }
+
+    let mut limits = ConcurrencyLimits::default();
+    if let Some(node) = top.get("limits") {
+        let section = Section::new("limits", node, &["global", "project", "provider"])?;
+        let read = |key: &str| match section.get(key) {
+            None => Ok(None),
+            Some(Node::Number(n)) => n
+                .parse()
+                .ok()
+                .filter(|n| (1..=MAX_CONCURRENCY).contains(n))
+                .map(Some)
+                .ok_or_else(|| error(section.field(key), "out_of_range")),
+            Some(_) => Err(error(section.field(key), "expected_number")),
+        };
+        limits = ConcurrencyLimits {
+            global: read("global")?,
+            project: read("project")?,
+            provider: read("provider")?,
+        };
+    }
+    let mut metrics_export = false;
+    if let Some(node) = top.get("metrics") {
+        let section = Section::new("metrics", node, &["export"])?;
+        metrics_export = match section.need("export")? {
+            Node::Bool(on) => *on,
+            _ => return Err(error("metrics.export", "expected_boolean")),
+        };
     }
 
     let mut connections: Vec<Connection> = Vec::new();
@@ -723,6 +774,8 @@ fn read(root: &Node) -> Result<InstallationConfig, FieldError> {
         api_key_env,
         capture_key_env,
         project_spend_limit,
+        limits,
+        metrics_export,
         connections,
         approved_suites,
         main_model,

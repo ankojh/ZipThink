@@ -10,6 +10,7 @@ mod attempt;
 mod cancel;
 mod evidence;
 mod input;
+mod meter;
 mod output;
 mod pipeline;
 mod queue;
@@ -22,6 +23,10 @@ pub use cancel::{RunBudget, RunSpec};
 pub use evidence::{Retained, source_texts};
 pub use input::{
     HelperAsk, Input, InputChange, InputDraft, InputOptions, InputRecord, Second, draft, plan_input,
+};
+pub use meter::{
+    BUCKETS_MS, Cache, Counts, Histogram, Labels, Latency, Meter, Metric, Outcome as Counted,
+    Provider, RunMeter, Series,
 };
 pub use output::{
     Accounting, Answered, HelperAttempt, NoResult, OutputResult, OutputStep, Recipient, Renderer,
