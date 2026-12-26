@@ -1,0 +1,7 @@
+{
+ "note": "One measurement, Python, one machine. G02's own time was not measured.",
+ "calls": 12000,
+ "median_us": 25.6,
+ "p95_us": 28.0,
+ "provider_calls": 0
+}
