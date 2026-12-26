@@ -1,0 +1,264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Local event export line",
+  "type": "object",
+  "required": [
+    "version",
+    "run_id",
+    "type"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "seq",
+        "stage",
+        "at_unix_ms",
+        "kind",
+        "status"
+      ],
+      "properties": {
+        "type": {
+          "const": "event"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "parent": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "enum": [
+            "admitted",
+            "dispatched",
+            "progress",
+            "delivered",
+            "failed",
+            "storage_failed"
+          ]
+        },
+        "stage": {
+          "enum": [
+            "authentication",
+            "validation",
+            "policy",
+            "budget",
+            "dispatch",
+            "upstream",
+            "delivery",
+            "storage",
+            "internal"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "arrived",
+            "admitted",
+            "dispatch_intent",
+            "first_upstream_event",
+            "first_content",
+            "delivered",
+            "failed"
+          ]
+        },
+        "at_unix_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "delivery": {
+          "enum": [
+            "not_sent",
+            "unknown",
+            "incomplete",
+            "completed"
+          ]
+        },
+        "usage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "input_tokens",
+            "cache_read_tokens",
+            "cache_write_tokens",
+            "output_tokens",
+            "reasoning_tokens"
+          ],
+          "properties": {
+            "input_tokens": {
+              "$ref": "#/$defs/measure"
+            },
+            "cache_read_tokens": {
+              "$ref": "#/$defs/measure"
+            },
+            "cache_write_tokens": {
+              "$ref": "#/$defs/measure"
+            },
+            "output_tokens": {
+              "$ref": "#/$defs/measure"
+            },
+            "reasoning_tokens": {
+              "$ref": "#/$defs/measure"
+            }
+          }
+        },
+        "reason_code": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        }
+      }
+    },
+    {
+      "required": [
+        "attempt",
+        "status",
+        "amount_nanousd",
+        "estimated_nanousd",
+        "reserved_bound_nanousd",
+        "basis"
+      ],
+      "properties": {
+        "type": {
+          "const": "charge"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "enum": [
+            "known",
+            "unresolved",
+            "not_sent",
+            "pending"
+          ]
+        },
+        "amount_nanousd": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "estimated_nanousd": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "reserved_bound_nanousd": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "basis": {
+          "enum": [
+            "usage",
+            "receipt",
+            "local",
+            null
+          ]
+        }
+      }
+    },
+    {
+      "required": [
+        "first_missing_seq",
+        "reason"
+      ],
+      "properties": {
+        "type": {
+          "const": "gap"
+        },
+        "first_missing_seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "reason": {
+          "enum": ["overflow", "sequence"]
+        }
+      }
+    },
+    {
+      "required": [
+        "last_seq",
+        "terminal",
+        "cursor"
+      ],
+      "properties": {
+        "type": {
+          "const": "end"
+        },
+        "last_seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "terminal": {
+          "type": "boolean"
+        },
+        "cursor": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[a-f0-9]{64}$"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "measure": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "absent",
+                "unknown"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "value"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "estimated",
+                "measured"
+              ]
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      ]
+    }
+  }
+}

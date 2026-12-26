@@ -1,0 +1,12 @@
+{
+  "version": "1",
+  "project_id": "prj_example",
+  "task_id": "task_explain_ci",
+  "run_id": "run_example",
+  "trace_id": "trc_example",
+  "attempt_id": "att_example",
+  "at_unix_ms": 1767225600000,
+  "stage": "dispatch",
+  "kind": "dispatch_intent",
+  "delivery": "not_sent"
+}

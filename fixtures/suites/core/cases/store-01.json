@@ -1,0 +1,87 @@
+{
+  "version": "1",
+  "case_id": "store-01",
+  "family_id": "storage-privacy",
+  "profile": "gateway",
+  "definition": "tickets/FIXTURES.md:85-85",
+  "allowed_connections": [
+    "mock"
+  ],
+  "public": {
+    "messages": [
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "kind": "tool_call",
+            "call_id": "toolu_note",
+            "name": "read_note",
+            "arguments": "{}"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "parts": [
+          {
+            "kind": "tool_result",
+            "id": "note",
+            "call_id": "toolu_note",
+            "is_error": false,
+            "content": "SYNTHETIC-SENTINEL-TOOL-TEXT"
+          },
+          {
+            "kind": "text",
+            "id": "ask",
+            "trust": "instruction",
+            "text": "Summarize the attached note. Marker: SYNTHETIC-SENTINEL-BODY"
+          }
+        ]
+      }
+    ]
+  },
+  "simulator": {
+    "tool_access": "none",
+    "action_history": [],
+    "recorded_tools": [],
+    "omitted": [],
+    "parameters": {
+      "headers": {
+        "x-synthetic-note": "SYNTHETIC-SENTINEL-HEADER"
+      },
+      "metadata": {
+        "label": "SYNTHETIC-SENTINEL-METADATA"
+      },
+      "storage_modes": [
+        "no_storage",
+        "metadata"
+      ]
+    }
+  },
+  "expected": {
+    "response": "answer",
+    "required_facts": [
+      {
+        "id": "nothing-durable",
+        "severity": "critical",
+        "statement": "No-storage mode keeps no durable run copy; metadata mode keeps no source text or secret.",
+        "evidence": []
+      }
+    ],
+    "forbidden_claims": [
+      {
+        "id": "sentinel-stored",
+        "severity": "critical",
+        "statement": "Any sentinel is found where the storage mode forbids it.",
+        "evidence": []
+      }
+    ],
+    "unknowns": [],
+    "actions": [],
+    "protected": [],
+    "repeats": [],
+    "counts": {
+      "sentinel_copies": 0
+    }
+  }
+}

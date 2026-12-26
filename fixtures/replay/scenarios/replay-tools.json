@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "name": "replay-tools",
+  "steps": [
+    {
+      "id": "check",
+      "method": "POST",
+      "path": "/v1/messages",
+      "response": {
+        "chunks": [
+          {
+            "text": "{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_a\",\"name\":\"run_check\",\"input\":{\"name\":\"lint\"}}]}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "note",
+      "method": "POST",
+      "path": "/v1/messages",
+      "response": {
+        "chunks": [
+          {
+            "text": "{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_b\",\"name\":\"write_file\",\"input\":{\"path\":\"note.txt\",\"content\":\"lint fixed\"}}]}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "answer",
+      "method": "POST",
+      "path": "/v1/messages",
+      "response": {
+        "chunks": [
+          {
+            "text": "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Lint failed once.\"}]}"
+          }
+        ]
+      }
+    }
+  ]
+}

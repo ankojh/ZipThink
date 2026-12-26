@@ -1,0 +1,12 @@
+{
+  "policy": {
+    "version": 1,
+    "mode": "active",
+    "strategy": "adaptive",
+    "models": {"main": "requested", "compressor": "small", "renderer": "small", "allowed": ["main", "small", "big", "free"]},
+    "output": {"audience": "agent", "streaming": "buffered"},
+    "limits": {"max_extra_calls": 3, "max_spend_usd": "0.01"},
+    "privacy": {"allowed_connections": ["mock"]}
+  },
+  "request": {"model": "main", "stream": false, "delivery": "buffered", "output": "text", "recipient_authorized": false}
+}

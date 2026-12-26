@@ -1,0 +1,15 @@
+[package]
+name = "zipthink-context"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json = { version = "=1.0.157", features = ["raw_value"] }
+zipthink-core = { path = "../core" }
+# Only for its index of a `/v1/messages` body; nothing here sends.
+zipthink-providers = { path = "../providers", default-features = false }
+
+[dev-dependencies]
+zipthink-test-support = { path = "../test-support" }

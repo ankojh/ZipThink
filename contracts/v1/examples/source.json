@@ -1,0 +1,8 @@
+{
+  "source": "run_example/messages/0/content",
+  "revision": 0,
+  "ranges": [
+    { "start": 0, "end": 120 },
+    { "start": 4096, "end": 4190 }
+  ]
+}

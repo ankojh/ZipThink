@@ -1,0 +1,6 @@
+{"model":"mock-small","n":2,"max_completion_tokens":64,
+ "messages":[{"role":"developer","content":"Answer in JSON."},
+             {"role":"user","content":[{"type":"text","text":"Weather in two cities?"}]}],
+ "response_format":{"type":"json_schema","json_schema":{"name":"answer","strict":true,
+   "schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}}},
+ "x_future_option":{"keep":  [1.50, "as written"]}}

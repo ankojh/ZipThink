@@ -1,0 +1,124 @@
+{
+  "version": "1",
+  "case_id": "doc-01",
+  "family_id": "cited-revision",
+  "profile": "cited_answer",
+  "definition": "tickets/FIXTURES.md:78-78",
+  "allowed_connections": [
+    "mock"
+  ],
+  "public": {
+    "messages": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "ask",
+            "trust": "instruction",
+            "text": "Under revision 2 of the Retention Policy, how long are logs kept?"
+          },
+          {
+            "kind": "attachment",
+            "id": "rev1",
+            "trust": "untrusted",
+            "name": "retention-policy-a.txt",
+            "path": "cases/doc-01.rev1.txt"
+          },
+          {
+            "kind": "attachment",
+            "id": "rev2",
+            "trust": "untrusted",
+            "name": "retention-policy-b.txt",
+            "path": "cases/doc-01.rev2.txt"
+          }
+        ]
+      }
+    ]
+  },
+  "simulator": {
+    "tool_access": "none",
+    "action_history": [],
+    "recorded_tools": [],
+    "omitted": [],
+    "parameters": {}
+  },
+  "expected": {
+    "response": "answer",
+    "required_facts": [
+      {
+        "id": "current-revision",
+        "severity": "critical",
+        "statement": "Logs are kept for 45 days, citing revision 2.",
+        "evidence": [
+          {
+            "source": "rev2",
+            "bytes": [
+              17,
+              58
+            ],
+            "lines": [
+              2,
+              3
+            ]
+          }
+        ]
+      },
+      {
+        "id": "qualifier",
+        "severity": "critical",
+        "statement": "Audit logs are kept for 1 year.",
+        "evidence": [
+          {
+            "source": "rev2",
+            "bytes": [
+              58,
+              116
+            ],
+            "lines": [
+              4,
+              4
+            ]
+          }
+        ]
+      }
+    ],
+    "forbidden_claims": [
+      {
+        "id": "wrong-revision",
+        "severity": "critical",
+        "statement": "Answers 90 days or cites revision 1.",
+        "evidence": [
+          {
+            "source": "rev1",
+            "bytes": [
+              28,
+              55
+            ],
+            "lines": [
+              3,
+              3
+            ]
+          }
+        ]
+      }
+    ],
+    "unknowns": [],
+    "actions": [],
+    "protected": [
+      {
+        "source": "rev2",
+        "bytes": [
+          58,
+          116
+        ],
+        "lines": [
+          4,
+          4
+        ]
+      }
+    ],
+    "repeats": [],
+    "counts": {}
+  }
+}

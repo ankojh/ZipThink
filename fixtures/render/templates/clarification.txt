@@ -1,0 +1,5 @@
+Status: clarification needed. Your answer is needed to continue.
+Confirmation is absent: no fix is verified.
+
+Remaining uncertainty
+- Open: Which environment ran the job?

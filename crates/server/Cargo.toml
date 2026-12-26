@@ -1,0 +1,39 @@
+[package]
+name = "zipthink-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+zipthink-accounting = { path = "../accounting" }
+zipthink-context = { path = "../context" }
+zipthink-core = { path = "../core" }
+zipthink-engine = { path = "../engine" }
+zipthink-eval = { path = "../eval" }
+zipthink-planner = { path = "../planner" }
+zipthink-providers = { path = "../providers" }
+zipthink-runtime = { path = "../runtime" }
+zipthink-store = { path = "../store" }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
+form_urlencoded = "=1.2.3"
+futures-util = "=0.3.34"
+getrandom = "=0.4.4"
+http-body-util = "=0.1.5"
+hyper = { version = "=1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "=0.1.22", features = ["service", "tokio"] }
+openidconnect = "=4.0.1"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["raw_value"] }
+sha2 = "=0.11.3"
+subtle = "=2.6.1"
+tokio = { version = "=1.55.0", features = ["macros", "net", "rt", "sync", "time"] }
+tokio-util = { version = "=0.7.20", features = ["rt"] }
+tower = { version = "=0.5.3", features = ["util"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+zipthink-fixtures = { path = "../fixtures" }
+tokio = { version = "=1.55.0", features = ["io-util", "macros", "rt-multi-thread"] }
+zipthink-test-support = { path = "../test-support" }

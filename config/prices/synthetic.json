@@ -1,0 +1,11 @@
+{
+  "version": "synthetic-1",
+  "synthetic": true,
+  "rows": [
+    {"connection": "mock", "model": "mock-small", "currency": "USD", "tier": "standard", "location": "global", "effective_from": "2026-01-01", "per_mtok": {"input": "2", "cache_read": "1", "cache_write": "3", "output": "5"}},
+    {"connection": "mock", "model": "mock-small-2026-01-01", "currency": "USD", "tier": "standard", "location": "global", "effective_from": "2026-01-01", "per_mtok": {"input": "2", "cache_read": "1", "cache_write": "3", "output": "5"}},
+    {"connection": "mock", "model": "mock-euro", "currency": "EUR", "tier": "standard", "location": "global", "effective_from": "2026-01-01", "per_mtok": {"input": "2", "cache_read": "1", "cache_write": "3", "output": "5"}},
+    {"connection": "mock", "model": "mock-bracket", "currency": "USD", "tier": "standard", "location": "global", "effective_from": "2026-01-01", "input_up_to": 160, "per_mtok": {"input": "2", "cache_read": "1", "cache_write_5m": "3", "cache_write_1h": "4", "output": "5"}},
+    {"connection": "mock", "model": "mock-bracket", "currency": "USD", "tier": "standard", "location": "global", "effective_from": "2026-01-01", "input_above": 160, "per_mtok": {"input": "4", "cache_read": "2", "cache_write_5m": "6", "cache_write_1h": "8", "output": "10"}}
+  ]
+}

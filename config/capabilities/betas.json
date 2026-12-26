@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "betas": [
+    {"provider": "anthropic", "name": "prompt-caching-2024-07-31"},
+    {"provider": "anthropic", "name": "extended-cache-ttl-2025-04-11"},
+    {"provider": "anthropic", "name": "token-efficient-tools-2025-02-19"},
+    {"provider": "anthropic", "name": "interleaved-thinking-2025-05-14"},
+    {"provider": "anthropic", "name": "fine-grained-tool-streaming-2025-05-14"},
+    {"provider": "mock", "name": "prompt-caching-2024-07-31"},
+    {"provider": "mock", "name": "extended-cache-ttl-2025-04-11"},
+    {"provider": "mock", "name": "token-efficient-tools-2025-02-19"},
+    {"provider": "mock", "name": "interleaved-thinking-2025-05-14"},
+    {"provider": "mock", "name": "fine-grained-tool-streaming-2025-05-14"}
+  ]
+}

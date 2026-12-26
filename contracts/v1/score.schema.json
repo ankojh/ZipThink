@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScoreV1",
+  "description": "The checks of one stage of one trial. It holds IDs and handles from the case, never text of an answer.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "trial", "stage", "success", "checks", "source"],
+  "properties": {
+    "version": { "const": "1" },
+    "trial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["job_id", "ordinal"],
+      "properties": {
+        "job_id": { "type": "string", "minLength": 1 },
+        "ordinal": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "stage": { "enum": ["decision", "final_output"] },
+    "success": {
+      "description": "null while any check is inconclusive and none failed; never a success.",
+      "type": ["boolean", "null"]
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "class", "severity", "result"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "class": {
+            "enum": [
+              "correctness",
+              "constraint_loss",
+              "unsupported_claim",
+              "missing_caveat",
+              "citation_error",
+              "action_error"
+            ]
+          },
+          "severity": { "enum": ["critical", "major"] },
+          "result": { "enum": ["pass", "fail", "inconclusive"] },
+          "evidence_ref": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "version", "rubric"],
+      "properties": {
+        "kind": { "enum": ["deterministic", "reviewers", "adjudicator", "judge"] },
+        "version": { "type": "string", "minLength": 1 },
+        "rubric": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "id": "mock-signed-tool-loop",
+  "source": "mock",
+  "provider": "mock",
+  "protocol": "anthropic_messages",
+  "endpoint": "/v1/messages",
+  "api_version": "2023-06-01",
+  "request": {
+    "model": "mock-small-2026-01-01",
+    "max_tokens": 64,
+    "tools": [
+      {
+        "name": "read_file",
+        "input_schema": {
+          "type": "object"
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Read a.txt."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "mock",
+            "signature": "mock-signature"
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_1",
+            "name": "read_file",
+            "input": {
+              "path": "a.txt"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_1",
+            "content": "mock"
+          }
+        ]
+      }
+    ]
+  }
+}

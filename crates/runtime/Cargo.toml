@@ -1,0 +1,30 @@
+[package]
+name = "zipthink-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+zipthink-accounting = { path = "../accounting" }
+zipthink-context = { path = "../context" }
+zipthink-core = { path = "../core" }
+zipthink-planner = { path = "../planner" }
+zipthink-decision = { path = "../decision" }
+zipthink-providers = { path = "../providers", default-features = false }
+bytes = "=1.12.2"
+serde_json = "=1.0.157"
+tokio = { version = "=1.55.0", features = ["macros", "rt", "sync"] }
+# `rt` for the tracker of ledger writes that outlive their caller.
+tokio-util = { version = "=0.7.20", features = ["rt"] }
+
+[dev-dependencies]
+# The tests send over the network wire.
+zipthink-providers = { path = "../providers" }
+serde_json = "=1.0.157"
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
+tempfile = "=3.27.0"
+tokio = { version = "=1.55.0", features = ["macros", "rt-multi-thread", "sync"] }
+zipthink-fixtures = { path = "../fixtures" }
+zipthink-store = { path = "../store" }
+zipthink-test-support = { path = "../test-support" }

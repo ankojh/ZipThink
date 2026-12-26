@@ -1,0 +1,2 @@
+process 4101 (setup step): loaded .env.test, printed the line "API_BASE_URL is present"
+process 4102 (test step): started without .env.test, printed "Error: API_BASE_URL is unset"

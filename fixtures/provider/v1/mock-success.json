@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "mock-success",
+  "steps": [
+    {
+      "id": "main",
+      "method": "POST",
+      "path": "/v1/messages",
+      "body": {"json": {"model": "mock-small", "max_tokens": 64, "messages": [{"role": "user", "content": "Explain the synthetic failure."}]}},
+      "delay_ms": 5,
+      "response": {
+        "headers": {"content-type": "application/json"},
+        "chunks": [
+          {"text": "{\"model\":\"mock-small\",\"content\":[{\"type\":\"text\",\"text\":\"API_BASE_URL is unset.\"}],"},
+          {"text": "\"usage\":{\"input_tokens\":100,\"output_tokens\":10}}"}
+        ]
+      },
+      "usage": {
+        "input_tokens": {"state": "measured", "value": 100},
+        "cache_read_tokens": {"state": "measured", "value": 40},
+        "cache_write_tokens": {"state": "measured", "value": 20},
+        "output_tokens": {"state": "measured", "value": 10},
+        "reasoning_tokens": {"state": "absent"}
+      }
+    }
+  ]
+}

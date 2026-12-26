@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BriefV1",
+  "description": "An unverified rewrite of parts of one request. ZipThink writes version and source_refs; a helper model writes the clauses. It holds no trust, role or verification field.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "constraints", "evidence", "assumptions", "open_questions", "source_refs"],
+  "properties": {
+    "version": { "type": "string", "pattern": "^1(\\.[0-9]+)?$" },
+    "goal": { "$ref": "#/$defs/clause" },
+    "constraints": { "$ref": "#/$defs/clauses" },
+    "evidence": { "$ref": "#/$defs/clauses" },
+    "assumptions": { "$ref": "#/$defs/clauses" },
+    "open_questions": { "$ref": "#/$defs/clauses" },
+    "source_refs": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "block", "range"],
+        "properties": {
+          "id": { "$ref": "#/$defs/handle" },
+          "block": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "range": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["start", "end"],
+            "properties": {
+              "start": { "type": "integer", "minimum": 0 },
+              "end": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "handle": { "type": "string", "pattern": "^s[1-9][0-9]?$" },
+    "clauses": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/clause" } },
+    "clause": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "refs"],
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "refs": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "$ref": "#/$defs/handle" } }
+      }
+    }
+  }
+}

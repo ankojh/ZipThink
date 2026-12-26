@@ -1,0 +1,19 @@
+[package]
+name = "zipthink-accounting"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+zipthink-core = { path = "../core" }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
+zipthink-store = { path = "../store" }
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+tokio = { version = "=1.55.0", features = ["macros", "rt-multi-thread", "sync"] }
+zipthink-fixtures = { path = "../fixtures" }
+zipthink-test-support = { path = "../test-support" }

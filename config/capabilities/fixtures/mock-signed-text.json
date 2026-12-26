@@ -1,0 +1,36 @@
+{
+  "id": "mock-signed-text",
+  "source": "mock",
+  "provider": "mock",
+  "protocol": "anthropic_messages",
+  "endpoint": "/v1/messages",
+  "api_version": "2023-06-01",
+  "request": {
+    "model": "mock-small",
+    "max_tokens": 256,
+    "messages": [
+      {
+        "role": "user",
+        "content": "Why did CI fail?"
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "synthetic",
+            "signature": "c3ludGhldGlj"
+          },
+          {
+            "type": "text",
+            "text": "Share the log."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": "Error: API_BASE_URL is unset"
+      }
+    ]
+  }
+}

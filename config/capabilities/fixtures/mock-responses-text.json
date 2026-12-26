@@ -1,0 +1,14 @@
+{
+  "id": "mock-responses-text",
+  "source": "mock",
+  "provider": "mock",
+  "protocol": "openai_responses",
+  "endpoint": "/v1/responses",
+  "api_version": "v1",
+  "request": {
+    "model": "mock-small",
+    "max_output_tokens": 256,
+    "store": false,
+    "input": "Why did CI fail?"
+  }
+}

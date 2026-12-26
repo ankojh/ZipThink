@@ -1,0 +1,9 @@
+{
+  "version": "routing-rates-synthetic-1",
+  "synthetic": true,
+  "rows": [
+    {"connection": "mock-billing", "model": "main", "currency": "USD", "tier": "standard", "location": "global", "effective_from": "2026-01-01", "per_mtok": {"input": "3", "cache_read": "0.3", "cache_write": "3.75", "output": "15"}},
+    {"connection": "mock-billing", "model": "small", "currency": "USD", "tier": "standard", "location": "global", "effective_from": "2026-01-01", "per_mtok": {"input": "0.25", "cache_read": "0.03", "cache_write": "0.3", "output": "1.25"}},
+    {"connection": "other-billing", "model": "small", "currency": "USD", "tier": "standard", "location": "global", "effective_from": "2026-01-01", "per_mtok": {"input": "0.1", "cache_read": "0.01", "cache_write": "0.12", "output": "0.5"}}
+  ]
+}

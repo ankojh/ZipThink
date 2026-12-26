@@ -1,0 +1,7526 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "ZipThink control API",
+    "version": "1.0.0",
+    "description": "Every control, local and native route the gateway serves, except the probes /healthz and /readyz. Request and provider bodies on native routes are opaque."
+  },
+  "paths": {
+    "/zipthink/v1/session": {
+      "post": {
+        "operationId": "signIn",
+        "security": [],
+        "description": "Exchanges a one-time code for a browser session cookie. Needs an Origin header.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      },
+      "get": {
+        "operationId": "getSession",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "signOut",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/connections": {
+      "get": {
+        "operationId": "listConnections",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/capabilities": {
+      "get": {
+        "operationId": "getCapabilities",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capabilities"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/sessions": {
+      "get": {
+        "operationId": "listSessions",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/tasks": {
+      "get": {
+        "operationId": "listTasks",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/tasks/{id}/outcomes": {
+      "post": {
+        "operationId": "recordTaskOutcome",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutcomeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordedOutcome"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/traces": {
+      "get": {
+        "operationId": "listTraces",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "task",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "policy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "delivery",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TracePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/traces/{id}": {
+      "get": {
+        "operationId": "getTrace",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceDetail"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/traces/{id}/content": {
+      "get": {
+        "operationId": "getTraceContent",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "stage",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "request",
+                "sent",
+                "decision",
+                "response"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteTraceContent",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentDeleted"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/privacy": {
+      "get": {
+        "operationId": "getPrivacy",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Privacy"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/suites": {
+      "get": {
+        "operationId": "listSuites",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuiteCatalog"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/compare": {
+      "post": {
+        "operationId": "createComparison",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Chosen by the caller and reused only for the same submission."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComparisonRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonCreated"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/compare/{id}": {
+      "get": {
+        "operationId": "getComparison",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comparison"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/compare/{id}/events": {
+      "get": {
+        "operationId": "followComparisonEvents",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "last-event-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Frames of id, event and data; data is a ComparisonEvent.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The job is done and nothing follows the cursor.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/compare/{id}/cancel": {
+      "post": {
+        "operationId": "cancelComparison",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comparison"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/reports/{id}": {
+      "get": {
+        "operationId": "getReport",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/reviews": {
+      "get": {
+        "operationId": "listReviews",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/reviews/{id}": {
+      "post": {
+        "operationId": "submitReview",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewSubmission"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reviewed"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/allowances": {
+      "get": {
+        "operationId": "listAllowances",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllowancePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      },
+      "post": {
+        "operationId": "importAllowance",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllowanceWindow"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllowanceImported"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/playground": {
+      "get": {
+        "operationId": "getPlayground",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundTargets"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/playground/preview": {
+      "post": {
+        "operationId": "previewPlayground",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaygroundDraft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundPreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/playground/runs": {
+      "post": {
+        "operationId": "runPlayground",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Chosen by the caller and reused only for the same submission."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaygroundSubmission"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The provider's reply, whole or streamed.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The preview is stale or the key was already submitted.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlreadySubmitted"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/preview": {
+      "post": {
+        "operationId": "preview",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/bypass": {
+      "get": {
+        "operationId": "getBypass",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bypass"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setBypass",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BypassChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bypass"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/policies": {
+      "get": {
+        "operationId": "listPolicies",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/policies/{id}": {
+      "get": {
+        "operationId": "getPolicy",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Policy"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/policies/{id}/validate": {
+      "post": {
+        "operationId": "validatePolicy",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyDocument"
+              }
+            },
+            "application/yaml": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyChecked"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/policies/{id}/revisions": {
+      "post": {
+        "operationId": "createPolicyRevision",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reason_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expected_active",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyDocument"
+              }
+            },
+            "application/yaml": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicySaved"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/policies/{id}/export": {
+      "get": {
+        "operationId": "exportPolicy",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDocument"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/policies/{id}/activate": {
+      "post": {
+        "operationId": "activatePolicy",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyActivation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyActivated"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another revision is active.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyConflict"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/policies/{id}/rollback": {
+      "post": {
+        "operationId": "rollbackPolicy",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyActivation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyActivated"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another revision is active.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyConflict"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/promotions": {
+      "get": {
+        "operationId": "listPromotions",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotionList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      },
+      "post": {
+        "operationId": "planPromotion",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionPlan"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Promotion"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/promotions/{id}": {
+      "get": {
+        "operationId": "getPromotion",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Promotion"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/promotions/{id}/job": {
+      "post": {
+        "operationId": "attachPromotionJob",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionJob"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Promotion"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/promotions/{id}/attestations": {
+      "post": {
+        "operationId": "attestPromotion",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionAttestation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Promotion"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/promotions/{id}/critical": {
+      "post": {
+        "operationId": "reportCriticalEvent",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionCritical"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Promotion"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/promotions/{id}/grow": {
+      "post": {
+        "operationId": "growPromotion",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionGrowth"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Promotion"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/v1/messages": {
+      "post": {
+        "operationId": "runMessages",
+        "security": [
+          {
+            "projectKey": []
+          }
+        ],
+        "description": "The body is the provider protocol's own and is passed through as it is.",
+        "parameters": [
+          {
+            "name": "x-zipthink-session",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-task",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-policy",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-mode",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-strategy",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-max-spend-usd",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-deadline-ms",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "anthropic-version",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The provider's status, headers and body, unchanged.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A ZipThink refusal (Refusal, with the same trace ID as the header) or the provider's own error, unchanged.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/chat/completions": {
+      "post": {
+        "operationId": "runChatCompletions",
+        "security": [
+          {
+            "projectKey": []
+          }
+        ],
+        "description": "The body is the provider protocol's own and is passed through as it is.",
+        "parameters": [
+          {
+            "name": "x-zipthink-session",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-task",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-policy",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-mode",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-strategy",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-max-spend-usd",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-deadline-ms",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The provider's status, headers and body, unchanged.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A ZipThink refusal (Refusal, with the same trace ID as the header) or the provider's own error, unchanged.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/responses": {
+      "post": {
+        "operationId": "runResponses",
+        "security": [
+          {
+            "projectKey": []
+          }
+        ],
+        "description": "The body is the provider protocol's own and is passed through as it is.",
+        "parameters": [
+          {
+            "name": "x-zipthink-session",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-task",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-policy",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-mode",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-strategy",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-max-spend-usd",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-zipthink-deadline-ms",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The provider's status, headers and body, unchanged.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A ZipThink refusal (Refusal, with the same trace ID as the header) or the provider's own error, unchanged.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/zipthink/v1/access": {
+      "get": {
+        "operationId": "listAccess",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request refused."
+          },
+          "401": {
+            "description": "Request refused."
+          },
+          "403": {
+            "description": "Request refused."
+          },
+          "429": {
+            "description": "Request refused."
+          },
+          "503": {
+            "description": "Request refused."
+          }
+        }
+      },
+      "post": {
+        "operationId": "changeAccess",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request refused."
+          },
+          "401": {
+            "description": "Request refused."
+          },
+          "403": {
+            "description": "Request refused."
+          },
+          "429": {
+            "description": "Request refused."
+          },
+          "503": {
+            "description": "Request refused."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessChange"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/zipthink/v1/oidc/login": {
+      "get": {
+        "operationId": "startLogin",
+        "security": [],
+        "responses": {
+          "303": {
+            "description": "Continue via browser redirect."
+          },
+          "400": {
+            "description": "Request refused."
+          },
+          "401": {
+            "description": "Request refused."
+          },
+          "403": {
+            "description": "Request refused."
+          },
+          "429": {
+            "description": "Request refused."
+          },
+          "503": {
+            "description": "Request refused."
+          }
+        }
+      }
+    },
+    "/zipthink/v1/oidc/callback": {
+      "get": {
+        "operationId": "finishLogin",
+        "security": [],
+        "responses": {
+          "303": {
+            "description": "Continue via browser redirect."
+          },
+          "400": {
+            "description": "Request refused."
+          },
+          "401": {
+            "description": "Request refused."
+          },
+          "403": {
+            "description": "Request refused."
+          },
+          "429": {
+            "description": "Request refused."
+          },
+          "503": {
+            "description": "Request refused."
+          }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/zipthink/v1/operations": {
+      "get": {
+        "operationId": "getOperations",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationSnapshot"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        },
+        "description": "The operations figures, for a signed-in browser; an operator or admin of a remote workspace. Service tokens cannot read them."
+      }
+    },
+    "/zipthink/v1/metrics": {
+      "get": {
+        "operationId": "getMetrics",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        },
+        "description": "The same counters in the Prometheus text format, for a local pull. Served only with metrics.export, and not beyond this machine under privacy.local_only."
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "browserSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "zipthink_session",
+        "description": "Same-origin HttpOnly cookie. Local sign-in appends _<port> to the name. Remote sign-in uses __Host-zt-session over HTTPS."
+      },
+      "browserCsrf": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-zipthink-csrf",
+        "description": "The csrf_token of the session, on every write of a browser session."
+      },
+      "projectKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-api-key",
+        "description": "Local project key or scoped remote service token. Authorization Bearer is also accepted."
+      }
+    },
+    "headers": {
+      "TraceId": {
+        "description": "The trace ID of this answer.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "parameters": {
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "description": "Opaque next_cursor of the page before.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "Refused": {
+        "description": "ZipThink refused the request.",
+        "headers": {
+          "x-zipthink-trace-id": {
+            "$ref": "#/components/headers/TraceId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Refusal"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "SafeError": {
+        "$ref": "../v1/error.schema.json"
+      },
+      "Handoff": {
+        "$ref": "../v1/handoff.schema.json"
+      },
+      "Refusal": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/SafeError"
+          }
+        }
+      },
+      "FieldError": {
+        "type": "object",
+        "required": [
+          "field",
+          "reason"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "required": [
+          "project_id",
+          "csrf_token",
+          "expires_in_seconds"
+        ],
+        "properties": {
+          "project_id": {
+            "type": "string"
+          },
+          "csrf_token": {
+            "type": "string"
+          },
+          "expires_in_seconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remote_role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "reviewer",
+              "operator",
+              "admin"
+            ]
+          }
+        }
+      },
+      "SignIn": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Connection": {
+        "type": "object",
+        "required": [
+          "alias",
+          "auth_kind",
+          "status"
+        ],
+        "properties": {
+          "alias": {
+            "type": "string"
+          },
+          "auth_kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "missing_credential",
+              "disabled"
+            ]
+          },
+          "env_name": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "local": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "ConnectionList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Connection"
+            }
+          }
+        }
+      },
+      "ProtocolRoute": {
+        "type": "object",
+        "required": [
+          "protocol",
+          "path",
+          "status"
+        ],
+        "properties": {
+          "protocol": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "missing_credential",
+              "disabled"
+            ]
+          },
+          "env_name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "Capability": {
+        "type": "object",
+        "required": [
+          "id",
+          "provider",
+          "model",
+          "protocol",
+          "endpoint",
+          "api_version",
+          "features",
+          "native",
+          "allow",
+          "reason",
+          "fixture_id",
+          "disabled"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "api_version": {
+            "type": "string"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "native": {
+            "type": "boolean"
+          },
+          "allow": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "input_edit",
+                "output_render"
+              ]
+            }
+          },
+          "reason": {
+            "type": "string"
+          },
+          "fixture_id": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Capabilities": {
+        "type": "object",
+        "required": [
+          "protocols",
+          "items"
+        ],
+        "properties": {
+          "protocols": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProtocolRoute"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            }
+          }
+        }
+      },
+      "Delivery": {
+        "type": "string",
+        "enum": [
+          "not_sent",
+          "unknown",
+          "incomplete",
+          "completed"
+        ]
+      },
+      "TaskOutcome": {
+        "type": "string",
+        "enum": [
+          "unknown",
+          "succeeded",
+          "failed"
+        ]
+      },
+      "Costs": {
+        "type": "object",
+        "required": [
+          "known_nanousd",
+          "estimated_nanousd",
+          "unresolved_attempts",
+          "unresolved_bound_nanousd",
+          "pending_attempts",
+          "ledger_conflicts"
+        ],
+        "properties": {
+          "known_nanousd": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "estimated_nanousd": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "unresolved_attempts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unresolved_bound_nanousd": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "pending_attempts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ledger_conflicts": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "RunRoute": {
+        "type": "object",
+        "required": [
+          "model",
+          "policy_revision",
+          "policy_mode",
+          "reason",
+          "alternatives"
+        ],
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "policy_mode": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "alternatives": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TraceSummary": {
+        "type": "object",
+        "required": [
+          "trace_id",
+          "run_id",
+          "task_id",
+          "session_id",
+          "endpoint",
+          "created_at_unix_ms",
+          "route",
+          "transport",
+          "success",
+          "timing",
+          "attempt_count",
+          "cost"
+        ],
+        "properties": {
+          "trace_id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "created_at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "route": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RunRoute"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transport": {
+            "type": "object",
+            "required": [
+              "delivery",
+              "reason_code"
+            ],
+            "properties": {
+              "delivery": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Delivery"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "success": {
+            "$ref": "#/components/schemas/TaskOutcome"
+          },
+          "timing": {
+            "type": "object",
+            "required": [
+              "first_content_ms",
+              "total_ms"
+            ],
+            "properties": {
+              "first_content_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "total_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          },
+          "attempt_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Costs"
+          }
+        }
+      },
+      "Measure": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "absent"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unknown"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state",
+              "value"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "estimated",
+                  "measured"
+                ]
+              },
+              "value": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        ]
+      },
+      "Usage": {
+        "type": "object",
+        "required": [
+          "input_tokens",
+          "cache_read_tokens",
+          "cache_write_tokens",
+          "output_tokens",
+          "reasoning_tokens"
+        ],
+        "properties": {
+          "input_tokens": {
+            "$ref": "#/components/schemas/Measure"
+          },
+          "cache_read_tokens": {
+            "$ref": "#/components/schemas/Measure"
+          },
+          "cache_write_tokens": {
+            "$ref": "#/components/schemas/Measure"
+          },
+          "output_tokens": {
+            "$ref": "#/components/schemas/Measure"
+          },
+          "reasoning_tokens": {
+            "$ref": "#/components/schemas/Measure"
+          }
+        }
+      },
+      "Attempt": {
+        "type": "object",
+        "required": [
+          "attempt_id",
+          "number",
+          "state",
+          "created_at_unix_ms",
+          "dispatched_at_unix_ms",
+          "cost",
+          "usage",
+          "ledger_conflict"
+        ],
+        "properties": {
+          "attempt_id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string"
+          },
+          "created_at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dispatched_at_unix_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "cost": {
+            "type": "object",
+            "required": [
+              "status",
+              "amount_nanousd",
+              "basis",
+              "estimated_nanousd",
+              "reserved_bound_nanousd"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "known",
+                  "unresolved",
+                  "pending",
+                  "not_sent"
+                ]
+              },
+              "amount_nanousd": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "basis": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "receipt",
+                      "usage",
+                      "local"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "estimated_nanousd": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "reserved_bound_nanousd": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          },
+          "usage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Usage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ledger_conflict": {
+            "type": "boolean"
+          },
+          "local": {
+            "type": "object",
+            "required": [
+              "connection",
+              "model_digest",
+              "elapsed_ms"
+            ],
+            "properties": {
+              "connection": {
+                "type": "string"
+              },
+              "model_digest": {
+                "type": "string"
+              },
+              "elapsed_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "Step": {
+        "type": "object",
+        "required": [
+          "seq",
+          "at_unix_ms",
+          "stage",
+          "type"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stage": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "route_choice",
+              "attempt",
+              "usage",
+              "retry",
+              "cancellation",
+              "terminal",
+              "stage"
+            ]
+          },
+          "attempt_id": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "model": {
+            "type": "string"
+          },
+          "policy_revision": {
+            "type": "string"
+          },
+          "policy_mode": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "alternatives": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          },
+          "reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "delivery": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Delivery"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ChangeRecord": {
+        "type": "object",
+        "required": [
+          "sent",
+          "reason",
+          "notes",
+          "token_method",
+          "original_size",
+          "sent_size",
+          "changes",
+          "decision",
+          "answer",
+          "rejection",
+          "attempt_id"
+        ],
+        "properties": {
+          "sent": {
+            "type": "string",
+            "enum": [
+              "original",
+              "reduced"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "token_method": {
+            "type": "string"
+          },
+          "original_size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sent_size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "operation",
+                "restored",
+                "sources"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "operation": {
+                  "type": "string",
+                  "enum": [
+                    "repeat",
+                    "omission",
+                    "brief"
+                  ]
+                },
+                "restored": {
+                  "type": "boolean"
+                },
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "role",
+                      "block",
+                      "start",
+                      "end"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "role": {
+                        "type": "string",
+                        "enum": [
+                          "replaced",
+                          "kept",
+                          "evidence"
+                        ]
+                      },
+                      "block": {
+                        "type": "string"
+                      },
+                      "start": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "end": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "not_made",
+              "accepted",
+              "rejected"
+            ]
+          },
+          "answer": {
+            "type": "string",
+            "enum": [
+              "provider_reply",
+              "verified_candidate",
+              "checked_template",
+              "no_safe_output",
+              "not_received"
+            ]
+          },
+          "rejection": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "stage",
+                  "checks",
+                  "attempt_id"
+                ],
+                "properties": {
+                  "stage": {
+                    "type": "string",
+                    "enum": [
+                      "decision",
+                      "rendering"
+                    ]
+                  },
+                  "checks": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "attempt_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attempt_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Outcome": {
+        "type": "object",
+        "required": [
+          "revision",
+          "kind",
+          "result",
+          "source",
+          "evidence",
+          "recorded_at_unix_ms"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "caller",
+              "evaluator"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/TaskOutcome"
+          },
+          "source": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "recorded_at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "RecordedOutcome": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          {
+            "type": "object",
+            "required": [
+              "task_id"
+            ],
+            "properties": {
+              "task_id": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "OutcomeRequest": {
+        "type": "object",
+        "required": [
+          "kind",
+          "result",
+          "source",
+          "evidence",
+          "idempotency_key"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "caller",
+              "evaluator"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/TaskOutcome"
+          },
+          "source": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TraceDetail": {
+        "type": "object",
+        "required": [
+          "trace_id",
+          "run_id",
+          "task_id",
+          "session_id",
+          "endpoint",
+          "created_at_unix_ms",
+          "route",
+          "transport",
+          "success",
+          "timing",
+          "attempt_count",
+          "cost",
+          "caller_outcome",
+          "evaluator_result",
+          "capture",
+          "changes",
+          "attempts",
+          "timeline"
+        ],
+        "properties": {
+          "trace_id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "created_at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "route": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RunRoute"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transport": {
+            "type": "object",
+            "required": [
+              "delivery",
+              "reason_code"
+            ],
+            "properties": {
+              "delivery": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Delivery"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "success": {
+            "$ref": "#/components/schemas/TaskOutcome"
+          },
+          "timing": {
+            "type": "object",
+            "required": [
+              "first_content_ms",
+              "total_ms"
+            ],
+            "properties": {
+              "first_content_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "total_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          },
+          "attempt_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Costs"
+          },
+          "caller_outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evaluator_result": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "capture": {
+            "type": "object",
+            "required": [
+              "request",
+              "sent",
+              "decision",
+              "response"
+            ],
+            "properties": {
+              "request": {
+                "type": "string",
+                "enum": [
+                  "captured",
+                  "expired",
+                  "deleted",
+                  "not_captured"
+                ]
+              },
+              "sent": {
+                "type": "string",
+                "enum": [
+                  "captured",
+                  "expired",
+                  "deleted",
+                  "not_captured"
+                ]
+              },
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "captured",
+                  "expired",
+                  "deleted",
+                  "not_captured"
+                ]
+              },
+              "response": {
+                "type": "string",
+                "enum": [
+                  "captured",
+                  "expired",
+                  "deleted",
+                  "not_captured"
+                ]
+              }
+            }
+          },
+          "changes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChangeRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Attempt"
+            }
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            }
+          }
+        }
+      },
+      "TracePage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TraceSummary"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "TaskSummary": {
+        "type": "object",
+        "required": [
+          "task_id",
+          "session_id",
+          "created_at_unix_ms",
+          "success",
+          "caller_outcome",
+          "evaluator_result",
+          "run_count",
+          "cost"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "success": {
+            "$ref": "#/components/schemas/TaskOutcome"
+          },
+          "caller_outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evaluator_result": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Costs"
+          }
+        }
+      },
+      "TaskPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskSummary"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SessionSummary": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "created_at_unix_ms",
+          "task_count",
+          "run_count"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "created_at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "task_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "run_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "SessionPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionSummary"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ContentPage": {
+        "type": "object",
+        "required": [
+          "version",
+          "text",
+          "ranges",
+          "unlocated",
+          "next_cursor",
+          "expires_at_unix_ms"
+        ],
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "ranges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "source",
+                "start",
+                "end"
+              ],
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "start": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "end": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "unlocated": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "ContentDeleted": {
+        "type": "object",
+        "required": [
+          "access",
+          "cleanup_pending",
+          "backups"
+        ],
+        "properties": {
+          "access": {
+            "type": "string",
+            "enum": [
+              "denied"
+            ]
+          },
+          "cleanup_pending": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "backups": {
+            "type": "string",
+            "enum": [
+              "not_purged"
+            ]
+          }
+        }
+      },
+      "Privacy": {
+        "type": "object",
+        "required": [
+          "storage",
+          "capture",
+          "content_ttl_ms",
+          "cleanup_pending",
+          "can_delete"
+        ],
+        "properties": {
+          "storage": {
+            "type": "string",
+            "enum": [
+              "none",
+              "metadata"
+            ]
+          },
+          "capture": {
+            "type": "boolean"
+          },
+          "content_ttl_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "cleanup_pending": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "can_delete": {
+            "type": "boolean"
+          }
+        }
+      },
+      "JobMode": {
+        "type": "string",
+        "enum": [
+          "offline",
+          "paid"
+        ]
+      },
+      "JobState": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "cancelling",
+          "completed",
+          "cancelled"
+        ]
+      },
+      "CellState": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "leased",
+          "sent",
+          "completed",
+          "failed",
+          "unresolved",
+          "cancelled"
+        ]
+      },
+      "Suite": {
+        "type": "object",
+        "required": [
+          "digest",
+          "suite_id",
+          "revision",
+          "case_count",
+          "cases"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "suite_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "case_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Variant": {
+        "type": "object",
+        "required": [
+          "id",
+          "modes",
+          "group",
+          "model",
+          "priced",
+          "unavailable"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "modes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobMode"
+            }
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "compression",
+              "model_change"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priced": {
+            "type": "boolean"
+          },
+          "unavailable": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SuiteCatalog": {
+        "type": "object",
+        "required": [
+          "suites",
+          "variants",
+          "price_revision",
+          "max_repeats",
+          "max_cells"
+        ],
+        "properties": {
+          "suites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Suite"
+            }
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Variant"
+            }
+          },
+          "price_revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_repeats": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_cells": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "ComparisonRequest": {
+        "type": "object",
+        "required": [
+          "suite_digest",
+          "variants",
+          "repeats",
+          "mode"
+        ],
+        "properties": {
+          "suite_digest": {
+            "type": "string"
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "repeats": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mode": {
+            "$ref": "#/components/schemas/JobMode"
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cache": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "cold",
+                "warm"
+              ]
+            }
+          },
+          "cap": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price_revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effort": {
+            "oneOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ComparisonCreated": {
+        "type": "object",
+        "required": [
+          "job_id",
+          "cells",
+          "mode",
+          "durable",
+          "outbound_calls"
+        ],
+        "properties": {
+          "job_id": {
+            "type": "string"
+          },
+          "cells": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mode": {
+            "$ref": "#/components/schemas/JobMode"
+          },
+          "durable": {
+            "type": "boolean"
+          },
+          "outbound_calls": {
+            "type": "boolean"
+          },
+          "notice": {
+            "type": "string"
+          }
+        }
+      },
+      "Exposure": {
+        "type": "object",
+        "required": [
+          "settled_usd",
+          "held_usd",
+          "unresolved_usd"
+        ],
+        "properties": {
+          "settled_usd": {
+            "type": "string"
+          },
+          "held_usd": {
+            "type": "string"
+          },
+          "unresolved_usd": {
+            "type": "string"
+          }
+        }
+      },
+      "Cell": {
+        "type": "object",
+        "required": [
+          "cell",
+          "case_id",
+          "variant",
+          "repeat",
+          "cache_stratum",
+          "state",
+          "reason",
+          "attempts"
+        ],
+        "properties": {
+          "cell": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "case_id": {
+            "type": "string"
+          },
+          "variant": {
+            "type": "string"
+          },
+          "repeat": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cache_stratum": {
+            "type": "string",
+            "enum": [
+              "cold",
+              "warm"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/CellState"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "Comparison": {
+        "type": "object",
+        "required": [
+          "job_id",
+          "state",
+          "mode",
+          "durable",
+          "suite_digest",
+          "seed",
+          "repeats",
+          "cap",
+          "price_revision",
+          "last_event_id",
+          "cost",
+          "counts",
+          "cells"
+        ],
+        "properties": {
+          "job_id": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/JobState"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/JobMode"
+          },
+          "durable": {
+            "type": "boolean"
+          },
+          "suite_digest": {
+            "type": "string"
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "repeats": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cap": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price_revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_event_id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Exposure"
+          },
+          "counts": {
+            "type": "object",
+            "required": [
+              "total",
+              "queued",
+              "leased",
+              "sent",
+              "completed",
+              "failed",
+              "unresolved",
+              "cancelled"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "queued": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "leased": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "sent": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "completed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unresolved": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cancelled": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Cell"
+            }
+          },
+          "helper": {
+            "type": "object",
+            "required": [
+              "model",
+              "encoder"
+            ],
+            "properties": {
+              "model": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "encoder": {
+                "type": "string"
+              }
+            }
+          },
+          "judge_cost": {
+            "$ref": "#/components/schemas/Exposure"
+          }
+        }
+      },
+      "ComparisonEvent": {
+        "type": "object",
+        "required": [
+          "seq",
+          "kind",
+          "at_unix_ms"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string"
+          },
+          "at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cell": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Report": {
+        "description": "Job metrics and optional transfer receipts keyed by trial ordinal. Hop costs are nanodollars.",
+        "$ref": "../v1/report.schema.json"
+      },
+      "ReviewPart": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "trust",
+              "text"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "text"
+                ]
+              },
+              "trust": {
+                "type": "string",
+                "enum": [
+                  "instruction",
+                  "untrusted"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "trust",
+              "name",
+              "text"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "attachment"
+                ]
+              },
+              "trust": {
+                "type": "string",
+                "enum": [
+                  "instruction",
+                  "untrusted"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "call_id",
+              "name",
+              "arguments"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "tool_call"
+                ]
+              },
+              "call_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "call_id",
+              "is_error",
+              "content"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "tool_result"
+                ]
+              },
+              "call_id": {
+                "type": "string"
+              },
+              "is_error": {
+                "type": "boolean"
+              },
+              "content": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "ReviewItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "stage",
+          "role",
+          "version",
+          "task",
+          "answer",
+          "answer_status",
+          "rubric"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "decision",
+              "final_output"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "reviewer",
+              "adjudicator"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "task": {
+            "type": "object",
+            "required": [
+              "messages"
+            ],
+            "properties": {
+              "messages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "role",
+                    "parts"
+                  ],
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "system",
+                        "user",
+                        "assistant"
+                      ]
+                    },
+                    "parts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ReviewPart"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "answer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "answer_status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "no_stored_text"
+            ]
+          },
+          "rubric": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "class",
+                "severity",
+                "question"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "class": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "critical",
+                    "major"
+                  ]
+                },
+                "question": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ReviewList": {
+        "type": "object",
+        "required": [
+          "items",
+          "open"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            }
+          },
+          "open": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "ReviewSubmission": {
+        "type": "object",
+        "required": [
+          "version",
+          "labels"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "labels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "fail",
+                "inconclusive"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "Reviewed": {
+        "type": "object",
+        "required": [
+          "id",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "AllowanceWindow": {
+        "type": "object",
+        "required": [
+          "connection",
+          "source_id",
+          "window_id",
+          "revision",
+          "unit",
+          "origin",
+          "observed_at_unix_ms",
+          "start_unix_ms",
+          "end_unix_ms"
+        ],
+        "properties": {
+          "connection": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "window_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "requests",
+              "messages",
+              "tokens",
+              "percent",
+              "credits"
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "provider_signal",
+              "manual"
+            ]
+          },
+          "observed_at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "start_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "allowance": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "observed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "reset_at_unix_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "exhausted_at_unix_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "compute_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "local_rate_nanousd_per_hour": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "AllowanceRevision": {
+        "type": "object",
+        "required": [
+          "recorded_at_unix_ms",
+          "recorded_by",
+          "connection",
+          "source_id",
+          "window_id",
+          "revision",
+          "unit",
+          "origin",
+          "observed_at_unix_ms",
+          "start_unix_ms",
+          "end_unix_ms",
+          "allowance",
+          "observed",
+          "reset_at_unix_ms",
+          "exhausted_at_unix_ms",
+          "compute_ms",
+          "local_rate_nanousd_per_hour"
+        ],
+        "properties": {
+          "recorded_at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "recorded_by": {
+            "type": "string"
+          },
+          "connection": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "window_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "requests",
+              "messages",
+              "tokens",
+              "percent",
+              "credits"
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "provider_signal",
+              "manual"
+            ]
+          },
+          "observed_at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "start_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "allowance": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "observed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "reset_at_unix_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "exhausted_at_unix_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "compute_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "local_rate_nanousd_per_hour": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      },
+      "WindowReport": {
+        "type": "object",
+        "required": [
+          "recorded_at_unix_ms",
+          "recorded_by",
+          "connection",
+          "source_id",
+          "window_id",
+          "revision",
+          "unit",
+          "origin",
+          "observed_at_unix_ms",
+          "start_unix_ms",
+          "end_unix_ms",
+          "allowance",
+          "observed",
+          "reset_at_unix_ms",
+          "exhausted_at_unix_ms",
+          "compute_ms",
+          "local_rate_nanousd_per_hour",
+          "unit_label",
+          "partial",
+          "utilization",
+          "completed_tasks",
+          "metered_tasks",
+          "tasks_per_unit",
+          "tasks_spanning_reset",
+          "spanning_reset_task_ids",
+          "time_to_limit_ms",
+          "local",
+          "metered_helpers",
+          "earlier_revisions"
+        ],
+        "properties": {
+          "recorded_at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "recorded_by": {
+            "type": "string"
+          },
+          "connection": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "window_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "requests",
+              "messages",
+              "tokens",
+              "percent",
+              "credits"
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "provider_signal",
+              "manual"
+            ]
+          },
+          "observed_at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "start_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "allowance": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "observed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "reset_at_unix_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "exhausted_at_unix_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "compute_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "local_rate_nanousd_per_hour": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "unit_label": {
+            "type": "string"
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "utilization": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "numerator",
+                  "denominator",
+                  "value"
+                ],
+                "properties": {
+                  "numerator": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "denominator": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "completed_tasks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "metered_tasks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tasks_per_unit": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "numerator",
+                  "denominator",
+                  "value"
+                ],
+                "properties": {
+                  "numerator": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "denominator": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tasks_spanning_reset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "spanning_reset_task_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "time_to_limit_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "local": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "compute_ms",
+                  "operator_supplied"
+                ],
+                "properties": {
+                  "compute_ms": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "operator_supplied": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "basis",
+                          "rate_nanousd_per_hour",
+                          "cost_nanousd"
+                        ],
+                        "properties": {
+                          "basis": {
+                            "type": "string"
+                          },
+                          "rate_nanousd_per_hour": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "cost_nanousd": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metered_helpers": {
+            "$ref": "#/components/schemas/Costs"
+          },
+          "earlier_revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AllowanceRevision"
+            }
+          }
+        }
+      },
+      "AllowancePage": {
+        "type": "object",
+        "required": [
+          "subscription",
+          "local",
+          "task_scope",
+          "next_cursor"
+        ],
+        "properties": {
+          "subscription": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WindowReport"
+            }
+          },
+          "local": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WindowReport"
+            }
+          },
+          "task_scope": {
+            "type": "string",
+            "enum": [
+              "project"
+            ]
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AllowanceImported": {
+        "type": "object",
+        "required": [
+          "stored",
+          "active_revision"
+        ],
+        "properties": {
+          "stored": {
+            "type": "boolean"
+          },
+          "active_revision": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Bypass": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "revision",
+          "reason_code",
+          "actor",
+          "changed_at_unix_ms",
+          "durable"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "changed_at_unix_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "durable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BypassChange": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "reason_code",
+          "revision"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "Plan": {
+        "type": "object",
+        "required": [
+          "revision",
+          "bypass",
+          "selected",
+          "primary_reason",
+          "candidates",
+          "protected_counts",
+          "allowable_changes",
+          "estimates"
+        ],
+        "properties": {
+          "revision": {
+            "type": "object",
+            "required": [
+              "policy",
+              "rates",
+              "approval",
+              "bypass"
+            ],
+            "properties": {
+              "policy": {
+                "type": "string"
+              },
+              "rates": {
+                "type": "string"
+              },
+              "approval": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "bypass": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "bypass": {
+            "type": "boolean"
+          },
+          "selected": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "strategy",
+                  "calls",
+                  "expected",
+                  "exposure",
+                  "latency_ms"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "strategy": {
+                    "type": "string"
+                  },
+                  "calls": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "role",
+                        "connection",
+                        "model"
+                      ],
+                      "properties": {
+                        "role": {
+                          "type": "string"
+                        },
+                        "connection": {
+                          "type": "string"
+                        },
+                        "model": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "expected": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "low",
+                          "high"
+                        ],
+                        "properties": {
+                          "low": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "high": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "exposure": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "latency_ms": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "low",
+                          "high"
+                        ],
+                        "properties": {
+                          "low": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "high": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "primary_reason": {
+            "type": "string"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "strategy",
+                "reasons"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "strategy": {
+                  "type": "string"
+                },
+                "reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "protected_counts": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "blocks",
+                  "exact_blocks",
+                  "protected",
+                  "eligible_ranges",
+                  "eligible_bytes"
+                ],
+                "properties": {
+                  "blocks": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "exact_blocks": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "protected": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "eligible_ranges": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "eligible_bytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allowable_changes": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "transforms",
+                  "eligible",
+                  "local_cleanup"
+                ],
+                "properties": {
+                  "transforms": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "input_edit",
+                        "output_render"
+                      ]
+                    }
+                  },
+                  "eligible": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "start",
+                        "end"
+                      ],
+                      "properties": {
+                        "start": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "end": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  },
+                  "local_cleanup": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "transform",
+                        "block",
+                        "bytes",
+                        "restored"
+                      ],
+                      "properties": {
+                        "transform": {
+                          "type": "string"
+                        },
+                        "block": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "bytes": {
+                          "type": "object",
+                          "required": [
+                            "start",
+                            "end"
+                          ],
+                          "properties": {
+                            "start": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "end": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        "restored": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estimates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "cost_usd",
+                "max_cost_usd",
+                "latency_ms",
+                "confidence",
+                "uncertainty"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "cost_usd": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "low",
+                        "high"
+                      ],
+                      "properties": {
+                        "low": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "high": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "max_cost_usd": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "latency_ms": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "low",
+                        "high"
+                      ],
+                      "properties": {
+                        "low": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "high": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "confidence": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "calibrated"
+                  ]
+                },
+                "uncertainty": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "PreviewRequest": {
+        "type": "object",
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "options": {
+            "type": "object",
+            "properties": {
+              "policy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "policy_revision": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "mode": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "strategy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "max_spend_usd": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "deadline_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "Sourced": {
+        "type": "object",
+        "required": [
+          "field",
+          "value",
+          "layer"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "value": {},
+          "layer": {
+            "type": "string",
+            "enum": [
+              "default",
+              "installation",
+              "project",
+              "workload",
+              "request"
+            ]
+          }
+        }
+      },
+      "PolicyDocument": {
+        "$ref": "../v1/policy.schema.json"
+      },
+      "PolicyList": {
+        "type": "object",
+        "required": [
+          "version",
+          "installation",
+          "policies"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "installation": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Sourced"
+            }
+          },
+          "policies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "active",
+                "problem"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "active": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "problem": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/FieldError"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "PolicyRevision": {
+        "type": "object",
+        "required": [
+          "revision",
+          "parent",
+          "actor",
+          "reason_code",
+          "created_at_unix_ms"
+        ],
+        "properties": {
+          "revision": {
+            "type": "string"
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actor": {
+            "type": "string"
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "created_at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "PolicyEvent": {
+        "type": "object",
+        "required": [
+          "audit_id",
+          "action",
+          "revision",
+          "previous",
+          "effective_revision",
+          "evidence_id",
+          "actor",
+          "reason_code",
+          "at_unix_ms"
+        ],
+        "properties": {
+          "audit_id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "previous": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effective_revision": {
+            "type": "string"
+          },
+          "evidence_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actor": {
+            "type": "string"
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "at_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Policy": {
+        "type": "object",
+        "required": [
+          "version",
+          "id",
+          "active",
+          "problem",
+          "revisions",
+          "history"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string"
+          },
+          "active": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "problem": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyRevision"
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyEvent"
+            }
+          }
+        }
+      },
+      "PolicyChecked": {
+        "type": "object",
+        "required": [
+          "revision",
+          "effective_revision",
+          "needs_approval",
+          "effective",
+          "document"
+        ],
+        "properties": {
+          "revision": {
+            "type": "string"
+          },
+          "effective_revision": {
+            "type": "string"
+          },
+          "needs_approval": {
+            "type": "boolean"
+          },
+          "effective": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Sourced"
+            }
+          },
+          "document": {
+            "$ref": "#/components/schemas/PolicyDocument"
+          }
+        }
+      },
+      "PolicySaved": {
+        "type": "object",
+        "required": [
+          "revision",
+          "created",
+          "effective_revision"
+        ],
+        "properties": {
+          "revision": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "effective_revision": {
+            "type": "string"
+          }
+        }
+      },
+      "PolicyActivation": {
+        "type": "object",
+        "required": [
+          "revision",
+          "expected_active"
+        ],
+        "properties": {
+          "revision": {
+            "type": "string"
+          },
+          "expected_active": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidence_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PolicyActivated": {
+        "type": "object",
+        "required": [
+          "active",
+          "audit_id"
+        ],
+        "properties": {
+          "active": {
+            "type": "string"
+          },
+          "audit_id": {
+            "type": "string"
+          }
+        }
+      },
+      "PolicyConflict": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/SafeError"
+          },
+          "active": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PlaygroundTargets": {
+        "type": "object",
+        "required": [
+          "targets",
+          "max_tokens"
+        ],
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "connection",
+                "reason",
+                "models"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "example",
+                    "selected"
+                  ]
+                },
+                "connection": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "models": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "max_tokens": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "PlaygroundDraft": {
+        "type": "object",
+        "required": [
+          "target",
+          "messages",
+          "model",
+          "stream"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "example",
+              "selected"
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "role",
+                "text"
+              ],
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "assistant"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "model": {
+            "type": "string"
+          },
+          "stream": {
+            "type": "boolean"
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "text"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "policy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "audience": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cap": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlaygroundSubmission": {
+        "type": "object",
+        "required": [
+          "target",
+          "messages",
+          "model",
+          "stream",
+          "preview_revision"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "example",
+              "selected"
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "role",
+                "text"
+              ],
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "assistant"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "model": {
+            "type": "string"
+          },
+          "stream": {
+            "type": "boolean"
+          },
+          "preview_revision": {
+            "type": "string"
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "text"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "policy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "audience": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cap": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlaygroundPreview": {
+        "type": "object",
+        "required": [
+          "revision",
+          "target",
+          "destination",
+          "model",
+          "max_tokens",
+          "max_cost_usd",
+          "cap",
+          "blocked",
+          "audience",
+          "plan"
+        ],
+        "properties": {
+          "revision": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "example",
+              "selected"
+            ]
+          },
+          "destination": {
+            "type": "object",
+            "required": [
+              "connection",
+              "origin"
+            ],
+            "properties": {
+              "connection": {
+                "type": "string"
+              },
+              "origin": {
+                "type": "string"
+              }
+            }
+          },
+          "model": {
+            "type": "string"
+          },
+          "max_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_cost_usd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cap": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blocked": {
+            "oneOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cost_unknown",
+                  "above_cap"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audience": {
+            "type": "string"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan"
+          }
+        }
+      },
+      "AlreadySubmitted": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/SafeError"
+          },
+          "earlier_trace_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AccessChange": {
+        "type": "object",
+        "required": [
+          "subject",
+          "service",
+          "role",
+          "content",
+          "expires"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "service": {
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "reviewer",
+              "operator",
+              "admin"
+            ]
+          },
+          "content": {
+            "type": "boolean"
+          },
+          "expires": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "AccessEntry": {
+        "type": "object",
+        "required": [
+          "subject",
+          "service",
+          "role",
+          "content",
+          "expires",
+          "revision"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "service": {
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "reviewer",
+              "operator",
+              "admin"
+            ]
+          },
+          "content": {
+            "type": "boolean"
+          },
+          "expires": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "revision": {
+            "type": "integer"
+          }
+        }
+      },
+      "AccessList": {
+        "type": "object",
+        "required": [
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessEntry"
+            }
+          }
+        }
+      },
+      "AccessResult": {
+        "type": "object",
+        "required": [
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "OperationSpend": {
+        "type": "object",
+        "required": [
+          "confirmed_nanousd"
+        ],
+        "properties": {
+          "confirmed_nanousd": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "OperationHeld": {
+        "type": "object",
+        "required": [
+          "in_progress_nanousd",
+          "unknown_nanousd",
+          "unknown_attempts"
+        ],
+        "properties": {
+          "in_progress_nanousd": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unknown_nanousd": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unknown_attempts": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "OperationAlert": {
+        "type": "object",
+        "required": [
+          "name",
+          "state",
+          "value",
+          "threshold",
+          "window_seconds",
+          "runbook"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "unknown_spend",
+              "throttling",
+              "stuck_cleanup",
+              "database_pressure",
+              "policy_errors"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "firing",
+              "unavailable"
+            ]
+          },
+          "value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "threshold": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "window_seconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "runbook": {
+            "type": "string"
+          }
+        }
+      },
+      "OperationSnapshot": {
+        "type": "object",
+        "required": [
+          "window",
+          "readiness",
+          "queue",
+          "attempts",
+          "failures",
+          "spend",
+          "held",
+          "fallback",
+          "purge_pending",
+          "bypass",
+          "latency",
+          "cache",
+          "alerts",
+          "export"
+        ],
+        "properties": {
+          "window": {
+            "type": "object",
+            "required": [
+              "since_unix_ms",
+              "at_unix_ms"
+            ],
+            "properties": {
+              "since_unix_ms": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "at_unix_ms": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "readiness": {
+            "type": "object",
+            "required": [
+              "connection",
+              "storage",
+              "provider"
+            ],
+            "properties": {
+              "connection": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "not_ready"
+                ]
+              },
+              "storage": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "pressure",
+                  "unavailable"
+                ]
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "unknown",
+                  "answering",
+                  "failing"
+                ]
+              }
+            }
+          },
+          "queue": {
+            "type": "object",
+            "required": [
+              "running",
+              "queued_live",
+              "queued_jobs",
+              "buffered_bytes",
+              "overloaded",
+              "expired",
+              "limit_global",
+              "limit_project",
+              "limit_provider",
+              "saturation_percent"
+            ],
+            "properties": {
+              "running": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "queued_live": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "queued_jobs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "buffered_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "overloaded": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expired": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "limit_global": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "limit_project": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "limit_provider": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "saturation_percent": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "attempts": {
+            "type": "object",
+            "required": [
+              "runs_admitted",
+              "runs_delivered",
+              "runs_failed",
+              "runs_client_gone",
+              "runs_per_minute",
+              "dispatched",
+              "settled",
+              "unresolved",
+              "retries",
+              "retry_percent"
+            ],
+            "properties": {
+              "runs_admitted": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "runs_delivered": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "runs_failed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "runs_client_gone": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "runs_per_minute": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "dispatched": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "settled": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unresolved": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "retries": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "retry_percent": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "failures": {
+            "type": "object",
+            "required": [
+              "refusals",
+              "rejected_transforms",
+              "recent_traces"
+            ],
+            "properties": {
+              "refusals": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rejected_transforms": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "recent_traces": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "spend": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OperationSpend"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "held": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OperationHeld"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fallback": {
+            "type": "object",
+            "required": [
+              "attempts",
+              "percent"
+            ],
+            "properties": {
+              "attempts": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "percent": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "purge_pending": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "bypass": {
+            "type": "object",
+            "required": [
+              "enabled",
+              "revision",
+              "changed_at_unix_ms"
+            ],
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "changed_at_unix_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          },
+          "latency": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "protocol",
+                "count",
+                "mean_ms",
+                "p95_under_ms"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "enum": [
+                    "queue",
+                    "first_useful",
+                    "end_to_end"
+                  ]
+                },
+                "protocol": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "mean_ms": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "p95_under_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "cache": {
+            "type": "object",
+            "required": [
+              "input_tokens",
+              "cache_read_tokens",
+              "cache_write_tokens",
+              "unreported_runs"
+            ],
+            "properties": {
+              "input_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cache_read_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cache_write_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unreported_runs": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperationAlert"
+            }
+          },
+          "export": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Promotion": {
+        "type": "object",
+        "required": [
+          "id",
+          "policy_id",
+          "revision",
+          "plan",
+          "job_id",
+          "evidence",
+          "studies",
+          "decision",
+          "attested",
+          "invalidated",
+          "blockers",
+          "cohort",
+          "active"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "policy_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "object",
+            "description": "The frozen sample plan and its evidence key."
+          },
+          "job_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "studies": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "decision": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "verdict",
+                  "checks"
+                ],
+                "properties": {
+                  "verdict": {
+                    "type": "string",
+                    "enum": [
+                      "pass",
+                      "fail",
+                      "inconclusive"
+                    ]
+                  },
+                  "checks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "verdict"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "verdict": {
+                          "type": "string",
+                          "enum": [
+                            "pass",
+                            "fail",
+                            "inconclusive"
+                          ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "attested": {}
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attested": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "drill",
+                "reference",
+                "date",
+                "actor"
+              ],
+              "properties": {
+                "drill": {
+                  "type": "string"
+                },
+                "reference": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "actor": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "invalidated": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Why the record approves nothing now. Empty if it does."
+          },
+          "cohort": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "revision",
+                  "basis_points",
+                  "started_at_unix_ms",
+                  "rollback",
+                  "paused",
+                  "runs"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "string"
+                  },
+                  "basis_points": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "started_at_unix_ms": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "rollback": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "paused": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PromotionList": {
+        "type": "object",
+        "required": [
+          "promotions",
+          "drills"
+        ],
+        "properties": {
+          "promotions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Promotion"
+            }
+          },
+          "drills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PromotionPlan": {
+        "type": "object",
+        "required": [
+          "policy_id",
+          "revision",
+          "main_model",
+          "population",
+          "suite_digest",
+          "variant",
+          "pilot_discordance_basis_points",
+          "p95_budget_ms",
+          "expires_in_days",
+          "cohort_basis_points",
+          "window_ms",
+          "cohort_runs"
+        ],
+        "properties": {
+          "policy_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "main_model": {
+            "type": "string"
+          },
+          "population": {
+            "type": "string"
+          },
+          "suite_digest": {
+            "type": "string"
+          },
+          "variant": {
+            "type": "string"
+          },
+          "pilot_discordance_basis_points": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "p95_budget_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expires_in_days": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cohort_basis_points": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "window_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cohort_runs": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "PromotionJob": {
+        "type": "object",
+        "required": [
+          "job_id"
+        ],
+        "properties": {
+          "job_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PromotionAttestation": {
+        "type": "object",
+        "required": [
+          "drill",
+          "reference",
+          "date"
+        ],
+        "properties": {
+          "drill": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PromotionCritical": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PromotionGrowth": {
+        "type": "object",
+        "required": [
+          "basis_points"
+        ],
+        "properties": {
+          "basis_points": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

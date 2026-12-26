@@ -1,0 +1,11 @@
+{
+  "model" : "mock-small",
+  "max_tokens":   64,
+  "system": [ {"type":"text","text":"Answer briefly.  Answer briefly.","cache_control":{"type":"ephemeral"}} ],
+  "messages": [
+    {"role": "user",      "content": [ {"type":"text","text":"same same same"}, {"type":"text","text":"same same same"} ]},
+    {"role": "assistant", "content": [ {"type":"redacted_thinking","data":"b3BhcXVlLWJsb2Nr"} ]},
+    {"role": "user",      "content": "caf\u00e9 \/ 1.50e+1"}
+  ],
+  "temperature": 1.0
+}

@@ -1,0 +1,13 @@
+{
+  "connection": "coding-plan",
+  "source_id": "weekly-limit",
+  "window_id": "week-1",
+  "revision": 1,
+  "unit": "messages",
+  "origin": "manual",
+  "observed_at_unix_ms": 1000000,
+  "start_unix_ms": 0,
+  "end_unix_ms": 1000000,
+  "allowance": 100,
+  "observed": 30
+}

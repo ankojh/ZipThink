@@ -1,0 +1,31 @@
+{
+  "model": "mock-small",
+  "max_tokens": 64,
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "document",
+          "source": {
+            "type": "text",
+            "media_type": "text/plain",
+            "data": "Summary of the omega build on the linux worker, with the toolchain and target listed.\n\nThe linker gave up while resolving the symbol inside the telemetry shim object.\n\nIt stopped the worker with a nonzero status.\n\nThe billing host credential rotates through the finance vault and sits beside the ledger exports."
+          }
+        },
+        {
+          "type": "document",
+          "source": {
+            "type": "text",
+            "media_type": "text/plain",
+            "data": "Payroll staff store the signing passphrase in the finance vault beside the quarterly ledger exports."
+          }
+        },
+        {
+          "type": "text",
+          "text": "Summarize the omega build."
+        }
+      ]
+    }
+  ]
+}

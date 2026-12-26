@@ -1,0 +1,10 @@
+{
+  "original_bytes": 200,
+  "bypass": true,
+  "routes": [
+    {"id": "direct", "strategy": "direct", "stages": ["main other main 200"]},
+    {"id": "input", "strategy": "input", "stages": ["main mock main 60"]}
+  ],
+  "expect": {"no_route": "permission",
+    "rejected": {"direct": ["destination_not_allowed"], "input": ["bypass"]}}
+}

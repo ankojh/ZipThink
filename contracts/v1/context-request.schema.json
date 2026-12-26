@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ContextRequest",
+  "description": "A model's request for text left out of what it was sent, in the format zipthink.context-request.1. It is untrusted and grants no access. A server also bounds its serialized size and the total bytes it names, and requires start to be below end.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["reason", "needs_context"],
+  "properties": {
+    "reason": { "enum": ["missing_evidence", "missing_constraint", "exact_text"] },
+    "needs_context": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ref", "revision"],
+        "dependentRequired": { "start": ["end"], "end": ["start"] },
+        "properties": {
+          "ref": { "type": "string", "pattern": "^src_[0-9a-f]{64}$" },
+          "revision": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+          "start": { "type": "integer", "minimum": 0 },
+          "end": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+[package]
+name = "zipthink-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "zipthink"
+path = "src/main.rs"
+
+[dependencies]
+zipthink-pip = { path = "../integrations/pip" }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
+zipthink-accounting = { path = "../accounting" }
+zipthink-core = { path = "../core" }
+zipthink-eval = { path = "../eval" }
+zipthink-fixtures = { path = "../fixtures" }
+zipthink-providers = { path = "../providers" }
+zipthink-runtime = { path = "../runtime" }
+zipthink-server = { path = "../server" }
+zipthink-store = { path = "../store" }
+rustix = { version = "=1.1.7", features = ["process", "termios"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+tokio = { version = "=1.55.0", features = ["rt-multi-thread", "signal"] }
+
+[dev-dependencies]
+pip-consumer = { path = "../../examples/pip-consumer" }
+jsonschema = { version = "=0.67.0", default-features = false }
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
+tempfile = "=3.27.0"
+zipthink-test-support = { path = "../test-support" }
+tokio = { version = "=1.55.0", features = ["macros"] }

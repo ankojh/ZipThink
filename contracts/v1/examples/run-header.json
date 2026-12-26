@@ -1,0 +1,8 @@
+{
+  "version": "1",
+  "session_id": "ses_example",
+  "task_id": "task_explain_ci",
+  "extensions": {
+    "acme.ticket": {"id": "CI-01",  "priority": 2.50}
+  }
+}

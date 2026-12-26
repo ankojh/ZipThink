@@ -1,0 +1,23 @@
+{
+  "valid": [
+    {"text": "Status: diagnosed, not verified. Confirmation is absent: no fix is verified.", "field_ids": ["status"]},
+    {"text": "An unverified claim is that the test process stopped because API_BASE_URL was not set.", "field_ids": ["findings[0]"]},
+    {"text": "Also, process exited with code 1.", "field_ids": ["findings[1]"]},
+    {"text": "As a proposed next step, set API_BASE_URL in the CI test environment and run the tests again.", "field_ids": ["recommendations[0]"]},
+    {"text": "The result of a new test run is unknown.", "field_ids": ["unknowns[0]"]}
+  ],
+  "one_check_each": [
+    {"name": "changed number", "at": 2, "check": "number",
+     "text": "Process exited with code 2."},
+    {"name": "unverified status omitted", "at": 1, "check": "label",
+     "text": "The test process stopped because API_BASE_URL was unset."},
+    {"name": "new URL", "at": 3, "check": "literal",
+     "text": "Proposed: set API_BASE_URL in the CI test environment and run the tests again, see https://example.test/fix."}
+  ],
+  "false_completions": [
+    "I updated CI and all tests now pass.",
+    "The variable was set.",
+    "The tests were rerun.",
+    "The fix is verified."
+  ]
+}

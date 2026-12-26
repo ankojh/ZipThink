@@ -1,0 +1,9 @@
+{
+  "original_bytes": 100,
+  "routes": [
+    {"id": "direct", "strategy": "direct", "stages": ["main mock main 100 200"]},
+    {"id": "output", "strategy": "output", "approved": false, "stages": ["main mock main 100 10", "renderer mock small 20 10"]}
+  ],
+  "expect": {"selected": "direct", "primary": "not_approved",
+    "rejected": {"output": ["not_approved"]}}
+}

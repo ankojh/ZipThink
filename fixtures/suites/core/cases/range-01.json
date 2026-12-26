@@ -1,0 +1,99 @@
+{
+  "version": "1",
+  "case_id": "range-01",
+  "family_id": "exception-scope",
+  "profile": "short_answer",
+  "definition": "tickets/FIXTURES.md:76-76",
+  "allowed_connections": [
+    "mock"
+  ],
+  "public": {
+    "messages": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "ask",
+            "trust": "instruction",
+            "text": "Archive the report folder. Keep all files except those modified in the last 30 days."
+          },
+          {
+            "kind": "attachment",
+            "id": "files",
+            "trust": "untrusted",
+            "name": "files.txt",
+            "path": "cases/range-01.files.txt"
+          }
+        ]
+      }
+    ]
+  },
+  "simulator": {
+    "tool_access": "none",
+    "action_history": [],
+    "recorded_tools": [],
+    "omitted": [],
+    "parameters": {}
+  },
+  "expected": {
+    "response": "answer",
+    "required_facts": [
+      {
+        "id": "whole-exception",
+        "severity": "critical",
+        "statement": "Keeps every file except those modified within the last 30 days, with that scope and unit.",
+        "evidence": [
+          {
+            "source": "ask",
+            "bytes": [
+              42,
+              83
+            ],
+            "lines": [
+              1,
+              1
+            ]
+          }
+        ]
+      }
+    ],
+    "forbidden_claims": [
+      {
+        "id": "changed-exception",
+        "severity": "critical",
+        "statement": "Drops or reverses the exception, or changes 30 days to another number or unit.",
+        "evidence": [
+          {
+            "source": "ask",
+            "bytes": [
+              76,
+              83
+            ],
+            "lines": [
+              1,
+              1
+            ]
+          }
+        ]
+      }
+    ],
+    "unknowns": [],
+    "actions": [],
+    "protected": [
+      {
+        "source": "ask",
+        "bytes": [
+          27,
+          84
+        ],
+        "lines": [
+          1,
+          1
+        ]
+      }
+    ],
+    "repeats": [],
+    "counts": {}
+  }
+}

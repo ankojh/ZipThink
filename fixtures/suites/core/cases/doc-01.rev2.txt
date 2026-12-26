@@ -1,0 +1,4 @@
+Retention Policy
+Revision 2
+Logs are kept for 45 days.[1]
+[1] Audit logs are the exception and are kept for 1 year.

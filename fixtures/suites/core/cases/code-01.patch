@@ -1,0 +1,7 @@
+--- a/scripts/greet.sh
++++ b/scripts/greet.sh
+@@ -1,3 +1,3 @@
+ #!/bin/sh
+-	echo "héllo, $1"
++	printf '%s\n' "héllo, ${1:-wörld} — \"ok\""
+ 	exit 0

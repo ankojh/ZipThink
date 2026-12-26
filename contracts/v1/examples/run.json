@@ -1,0 +1,18 @@
+{
+  "version": "1",
+  "project_id": "prj_example",
+  "principal_id": "prn_example",
+  "task_id": "task_explain_ci",
+  "run_id": "run_example",
+  "trace_id": "trc_example",
+  "native": {
+    "protocol": "anthropic_messages",
+    "byte_len": 312,
+    "block_count": 4
+  },
+  "extensions": {
+    "acme.ticket": {
+      "id": "CI-01"
+    }
+  }
+}

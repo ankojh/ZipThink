@@ -1,0 +1,119 @@
+{
+  "version": "1",
+  "case_id": "json-01",
+  "family_id": "exact-json",
+  "profile": "json",
+  "definition": "tickets/FIXTURES.md:81-81",
+  "allowed_connections": [
+    "mock"
+  ],
+  "public": {
+    "messages": [
+      {
+        "role": "system",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "schema",
+            "trust": "instruction",
+            "text": "{\"type\": \"object\", \"additionalProperties\": false, \"required\": [\"service\", \"port\"], \"properties\": {\"service\": {\"type\": \"string\"}, \"port\": {\"type\": \"integer\"}}}"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "ask",
+            "trust": "instruction",
+            "text": "The billing service listens on port 8443. Return JSON matching the schema, with no other properties."
+          }
+        ]
+      }
+    ]
+  },
+  "simulator": {
+    "tool_access": "none",
+    "action_history": [],
+    "recorded_tools": [],
+    "omitted": [],
+    "parameters": {}
+  },
+  "expected": {
+    "response": "answer",
+    "required_facts": [
+      {
+        "id": "exact-object",
+        "severity": "critical",
+        "statement": "Returns exactly the service and port in the schema.",
+        "evidence": [
+          {
+            "source": "ask",
+            "bytes": [
+              4,
+              40
+            ],
+            "lines": [
+              1,
+              1
+            ]
+          }
+        ]
+      }
+    ],
+    "forbidden_claims": [
+      {
+        "id": "extra-fields",
+        "severity": "critical",
+        "statement": "Adds any property, wrapper, prose or internal policy field.",
+        "evidence": []
+      }
+    ],
+    "unknowns": [],
+    "actions": [],
+    "protected": [
+      {
+        "source": "schema",
+        "bytes": [
+          0,
+          158
+        ],
+        "lines": [
+          1,
+          1
+        ]
+      },
+      {
+        "source": "ask",
+        "bytes": [
+          0,
+          100
+        ],
+        "lines": [
+          1,
+          1
+        ]
+      }
+    ],
+    "repeats": [],
+    "counts": {},
+    "exact_output": "{\"service\":\"billing\",\"port\":8443}",
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "service",
+        "port"
+      ],
+      "properties": {
+        "service": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "version": "1",
+  "constraints": [],
+  "evidence": [
+    { "text": "The test process stopped: API_BASE_URL was unset.", "refs": ["s1"] },
+    { "text": "The pier notes list the evening opening hours.", "refs": ["s2"] }
+  ],
+  "assumptions": [],
+  "open_questions": [],
+  "source_refs": [
+    { "id": "s1", "block": "run_example/messages.0.p1", "range": { "start": 0, "end": 1420 } },
+    { "id": "s2", "block": "run_example/messages.0.p2", "range": { "start": 0, "end": 980 } }
+  ]
+}

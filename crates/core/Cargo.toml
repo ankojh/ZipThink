@@ -1,0 +1,20 @@
+[package]
+name = "zipthink-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+getrandom = "=0.4.4"
+rustix = { version = "=1.1.7", features = ["fs", "process"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["raw_value"] }
+saphyr-parser = "=0.4.1"
+sha2 = "=0.11.3"
+
+[dev-dependencies]
+jsonschema = { version = "=0.67.0", default-features = false }
+tempfile = "=3.27.0"
+# Only for the contract test of its schema.
+zipthink-decision = { path = "../decision" }

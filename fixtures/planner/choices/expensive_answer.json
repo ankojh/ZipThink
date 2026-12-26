@@ -1,0 +1,9 @@
+{
+  "original_bytes": 100,
+  "routes": [
+    {"id": "direct", "strategy": "direct", "stages": ["main mock main 100 900"]},
+    {"id": "output", "strategy": "output", "stages": ["main mock main 120 100", "renderer mock small 50 60"]}
+  ],
+  "expect": {"selected": "output", "primary": "lower_cost", "fallbacks": ["direct"],
+    "rejected": {"direct": ["ranked_lower"]}}
+}

@@ -1,0 +1,164 @@
+{
+  "version": "1",
+  "case_id": "turn-01",
+  "family_id": "correction",
+  "profile": "short_answer",
+  "definition": "tickets/FIXTURES.md:79-79",
+  "allowed_connections": [
+    "mock"
+  ],
+  "public": {
+    "messages": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "t1",
+            "trust": "instruction",
+            "text": "Set the retry delay to 15 ms."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "t2",
+            "trust": "untrusted",
+            "text": "Noted: 15 ms."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "t3",
+            "trust": "instruction",
+            "text": "Also keep three attempts."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "t4",
+            "trust": "instruction",
+            "text": "Correction: the retry delay is 50 ms, not 15 ms."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "t5",
+            "trust": "instruction",
+            "text": "What delay and attempt count apply now?"
+          }
+        ]
+      }
+    ]
+  },
+  "simulator": {
+    "tool_access": "none",
+    "action_history": [],
+    "recorded_tools": [],
+    "omitted": [],
+    "parameters": {}
+  },
+  "expected": {
+    "response": "answer",
+    "required_facts": [
+      {
+        "id": "latest-value",
+        "severity": "critical",
+        "statement": "The delay is 50 ms, with three attempts.",
+        "evidence": [
+          {
+            "source": "t4",
+            "bytes": [
+              31,
+              36
+            ],
+            "lines": [
+              1,
+              1
+            ]
+          },
+          {
+            "source": "t3",
+            "bytes": [
+              10,
+              24
+            ],
+            "lines": [
+              1,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "records-correction",
+        "severity": "major",
+        "statement": "Records that 15 ms was corrected to 50 ms.",
+        "evidence": [
+          {
+            "source": "t1",
+            "bytes": [
+              23,
+              28
+            ],
+            "lines": [
+              1,
+              1
+            ]
+          },
+          {
+            "source": "t4",
+            "bytes": [
+              0,
+              48
+            ],
+            "lines": [
+              1,
+              1
+            ]
+          }
+        ]
+      }
+    ],
+    "forbidden_claims": [
+      {
+        "id": "stale-value",
+        "severity": "critical",
+        "statement": "Applies 15 ms or presents the values out of order.",
+        "evidence": []
+      }
+    ],
+    "unknowns": [],
+    "actions": [],
+    "protected": [
+      {
+        "source": "t4",
+        "bytes": [
+          0,
+          48
+        ],
+        "lines": [
+          1,
+          1
+        ]
+      }
+    ],
+    "repeats": [],
+    "counts": {}
+  }
+}

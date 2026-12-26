@@ -1,0 +1,29 @@
+{
+  "version": "1",
+  "task_id": "task_explain_ci",
+  "run_id": "run_example",
+  "trace_id": "trc_example",
+  "delivery": "completed",
+  "task": "unknown",
+  "upstream_status": 200,
+  "upstream_request_id": "req_example",
+  "usage": {
+    "input_tokens": {
+      "state": "measured",
+      "value": 100
+    },
+    "cache_read_tokens": {
+      "state": "unknown"
+    },
+    "cache_write_tokens": {
+      "state": "unknown"
+    },
+    "output_tokens": {
+      "state": "estimated",
+      "value": 10
+    },
+    "reasoning_tokens": {
+      "state": "absent"
+    }
+  }
+}

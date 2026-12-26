@@ -1,0 +1,16 @@
+{
+  "version": "1",
+  "suite_id": "replay",
+  "revision": 1,
+  "rubric_version": "rubric-1",
+  "seed": 1,
+  "cases": [
+    {
+      "case_id": "replay-tools",
+      "family_id": "replay-tools",
+      "split": "development",
+      "path": "replay-tools.json",
+      "digest": "sha256:f4582489e377cd7c96158ab3aef6226a3d35eb1cb1401052c9fe58d8f763c1f8"
+    }
+  ]
+}

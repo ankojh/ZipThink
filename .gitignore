@@ -1,0 +1,36 @@
+# Build outputs and installed packages
+target/
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+blob-report/
+*.tsbuildinfo
+__pycache__/
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+/secrets/
+*.local
+*.local.*
+
+# Runtime files: databases, traces, logs
+/data/
+/config/data/
+content.revoked
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+/traces/
+*.trace
+*.log
+/.zipthink/

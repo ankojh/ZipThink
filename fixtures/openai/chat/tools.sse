@@ -1,0 +1,24 @@
+data: {"id":"chatcmpl-tools","object":"chat.completion.chunk","created":1,"model":"mock-small","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-tools","object":"chat.completion.chunk","created":1,"model":"mock-small","choices":[{"index":1,"delta":{"role":"assistant"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-tools","object":"chat.completion.chunk","created":1,"model":"mock-small","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"city\":","name":"weather"},"id":"call_a0","type":"function"}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-tools","object":"chat.completion.chunk","created":1,"model":"mock-small","choices":[{"index":1,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"city\":","name":"weather"},"id":"call_b0","type":"function"}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-tools","object":"chat.completion.chunk","created":1,"model":"mock-small","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"{\"zone\":","name":"time"},"id":"call_a1","type":"function"}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-tools","object":"chat.completion.chunk","created":1,"model":"mock-small","choices":[{"index":1,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"Rome\"}"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-tools","object":"chat.completion.chunk","created":1,"model":"mock-small","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"Oslo\"}"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-tools","object":"chat.completion.chunk","created":1,"model":"mock-small","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"\"CET\"}"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-tools","object":"chat.completion.chunk","created":1,"model":"mock-small","choices":[{"index":1,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: {"id":"chatcmpl-tools","object":"chat.completion.chunk","created":1,"model":"mock-small","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: {"id":"chatcmpl-tools","object":"chat.completion.chunk","created":1,"model":"mock-small","choices":[],"usage":{"prompt_tokens":40,"completion_tokens":30,"total_tokens":70}}
+
+data: [DONE]
+

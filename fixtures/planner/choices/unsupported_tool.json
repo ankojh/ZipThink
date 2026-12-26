@@ -1,0 +1,10 @@
+{
+  "original_bytes": 200,
+  "routes": [
+    {"id": "direct", "strategy": "direct", "resolution": "native_only", "stages": ["main mock main 200"]},
+    {"id": "input", "strategy": "input", "resolution": "native_only", "stages": ["main mock main 60"]},
+    {"id": "input-unknown", "strategy": "input", "resolution": "unsupported", "stages": ["main mock main 60"]}
+  ],
+  "expect": {"selected": "direct", "primary": "no_eligible_optimization",
+    "rejected": {"input": ["transform_not_supported"], "input-unknown": ["unsupported_request"]}}
+}

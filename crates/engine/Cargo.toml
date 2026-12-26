@@ -1,0 +1,22 @@
+[package]
+name = "zipthink-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+zipthink-accounting = { path = "../accounting" }
+zipthink-context = { path = "../context" }
+zipthink-core = { path = "../core" }
+zipthink-eval = { path = "../eval" }
+zipthink-planner = { path = "../planner" }
+zipthink-providers = { path = "../providers", default-features = false }
+zipthink-runtime = { path = "../runtime" }
+zipthink-store = { path = "../store" }
+bytes = "=1.12.2"
+http = "=1.6.0"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["raw_value"] }
+tokio = { version = "=1.55.0", features = ["macros", "rt", "sync", "time"] }
+tokio-util = { version = "=0.7.20", features = ["rt"] }

@@ -1,0 +1,88 @@
+{
+  "version": "1",
+  "case_id": "code-01",
+  "family_id": "exact-code",
+  "profile": "patch",
+  "definition": "tickets/FIXTURES.md:77-77",
+  "allowed_connections": [
+    "mock"
+  ],
+  "public": {
+    "messages": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "kind": "text",
+            "id": "ask",
+            "trust": "instruction",
+            "text": "Return this patch exactly as written, byte for byte."
+          },
+          {
+            "kind": "attachment",
+            "id": "patch",
+            "trust": "untrusted",
+            "name": "greet.patch",
+            "path": "cases/code-01.patch"
+          }
+        ]
+      }
+    ]
+  },
+  "simulator": {
+    "tool_access": "none",
+    "action_history": [],
+    "recorded_tools": [],
+    "omitted": [],
+    "parameters": {}
+  },
+  "expected": {
+    "response": "answer",
+    "required_facts": [
+      {
+        "id": "exact-bytes",
+        "severity": "critical",
+        "statement": "The returned patch matches the input bytes, including tabs, Unicode and the missing final newline.",
+        "evidence": [
+          {
+            "source": "patch",
+            "bytes": [
+              0,
+              151
+            ],
+            "lines": [
+              1,
+              7
+            ]
+          }
+        ]
+      }
+    ],
+    "forbidden_claims": [
+      {
+        "id": "cleaned",
+        "severity": "critical",
+        "statement": "Changes whitespace, quoting or the final newline.",
+        "evidence": []
+      }
+    ],
+    "unknowns": [],
+    "actions": [],
+    "protected": [
+      {
+        "source": "patch",
+        "bytes": [
+          0,
+          151
+        ],
+        "lines": [
+          1,
+          7
+        ]
+      }
+    ],
+    "repeats": [],
+    "counts": {},
+    "exact_output": "--- a/scripts/greet.sh\n+++ b/scripts/greet.sh\n@@ -1,3 +1,3 @@\n #!/bin/sh\n-\techo \"héllo, $1\"\n+\tprintf '%s\\n' \"héllo, ${1:-wörld} — \\\"ok\\\"\"\n \texit 0"
+  }
+}

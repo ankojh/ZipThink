@@ -1,0 +1,112 @@
+# ZipThink installation settings. `zipthink init` writes this file as it is.
+# Never put a key here: a connection names a server environment variable.
+version: 1
+project: mock-project
+# Optional local event export. Use a fresh grant name after revocation.
+# export: {grant: research-1}
+# The connection profile that must be usable.
+selected: mock
+# The listed connection that serves OpenAI Chat Completions
+# (/v1/chat/completions) and Responses (/v1/responses). It is separate from
+# `selected`; unset, those routes refuse every request.
+# openai: gpt
+# A llama-server on this machine may serve /v1/chat/completions instead; see
+# docs/06-integrations/connect-an-approved-local-inference-server.md.
+server:
+  listen: 127.0.0.1:8787
+  # Native clients authenticate with the key in this server variable. While it
+  # is unset, native routes refuse every request.
+  api_key_env: ZIPTHINK_API_KEY
+  # Needed only with policy.privacy.capture_content: the variable that holds the
+  # 64 hex character key that seals captured content.
+  # capture_key_env: ZIPTHINK_CAPTURE_KEY
+# The most this project may ever spend, in USD, across restarts. Zero denies
+# every paid call. No request or command can raise it.
+spending:
+  project_limit_usd: "0.00"
+# How many provider calls may be open at once (1 to 64, default 64 each). Lower
+# them to throttle; see docs/runbooks/throttling.md.
+# limits: {global: 64, project: 64, provider: 64}
+# Lets /zipthink/v1/metrics be pulled from this gateway. Off unless true.
+# metrics: {export: true}
+connections:
+  - alias: mock
+    provider: mock
+    auth: {kind: none}
+    models: [mock-small]
+  # Example live connection. It stays unusable until you export ANTHROPIC_API_KEY,
+  # list exact model IDs here (with rates in config/prices/), add `claude` to
+  # policy.privacy.allowed_connections, set `selected` to it, and set both
+  # spending.project_limit_usd and policy.limits.max_spend_usd above zero.
+  - alias: claude
+    provider: anthropic
+    base_url: https://api.anthropic.com
+    auth: {kind: api_key, env: ANTHROPIC_API_KEY}
+    models: []
+  # Example live OpenAI connection. To use it, export OPENAI_API_KEY, set
+  # `openai` above to `gpt`, add `gpt` to policy.privacy.allowed_connections,
+  # and set both spending limits above zero.
+  # - alias: gpt
+  #   provider: openai
+  #   base_url: https://api.openai.com
+  #   auth: {kind: bearer, env: OPENAI_API_KEY}
+  #   models: [gpt-6-luna]
+  #   # Lets OpenAI store responses, so a client may continue one with
+  #   # previous_response_id. Off unless true: a Responses request must then
+  #   # say `store: false`.
+  #   allow_stored_responses: false
+  # Example subscription, only for recording observed allowance windows. Nothing
+  # is sent to it and no login is stored. `accounting` is metered when omitted;
+  # it may be `subscription` or `local` for a provider that ZipThink never prices.
+  # - alias: coding-plan
+  #   provider: external
+  #   accounting: subscription
+  #   auth: {kind: none}
+# Evaluation suites that comparison jobs may list and run, each at the digest you
+# reviewed (`sha256:...`, from the suite's history.json). A changed or withdrawn
+# suite is refused. Relative paths are beside this file. Paid comparisons ask for
+# main_model; the separate cheap-only arm runs only if you name cheap_model.
+# Both must be listed in the selected connection's models.
+# evaluation:
+#   main_model: mock-small
+#   cheap_model: mock-small-2026-01-01
+#   suites:
+#     - {path: suites/core, digest: "sha256:..."}
+#   # Optional, off by default: a judge of answers in paid jobs. Setting it spends
+#   # up to budget_usd per job at once, though its labels count only after they
+#   # agree with reviewers at min_agreement.
+#   judge: {model: mock-small, min_agreement: "0.9", budget_usd: "0.50"}
+# The installation policy. Only this layer can grant permissions.
+policy:
+  version: 1
+  mode: observe
+  strategy: adaptive
+  models:
+    main: requested
+    compressor: mock-small
+    renderer: mock-small
+  allow_main_model_substitution: false
+  protect_current_user_message: true
+  preserve_cached_prefix: true
+  output:
+    audience: human
+    format: auto
+    streaming: preserve
+  limits:
+    max_extra_calls: 3
+    max_recovery_rounds: 1
+    max_repairs: 1
+    # The whole request, including a streamed answer. It is not an idle timeout:
+    # raise it (600000 is ten minutes) before you send long answers through.
+    deadline_ms: 30000
+    # The most one run may spend. Zero denies every priced call, including a
+    # mock server's synthetic rates.
+    max_spend_usd: "0.00"
+    min_estimated_savings_fraction: 0.15
+  privacy:
+    capture_content: false
+    source_retention: request
+    storage: metadata
+    allowed_connections: [mock]
+    # Refuses every destination but a local runtime or the loopback mock.
+    # local_only: true

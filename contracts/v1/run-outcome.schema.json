@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RunOutcome",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "task_id",
+    "run_id",
+    "trace_id",
+    "delivery",
+    "task",
+    "usage"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "pattern": "^1(\\.[0-9]+)?$"
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "trace_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "delivery": {
+      "enum": [
+        "not_sent",
+        "unknown",
+        "incomplete",
+        "completed"
+      ]
+    },
+    "task": {
+      "enum": [
+        "unknown",
+        "succeeded",
+        "failed"
+      ]
+    },
+    "upstream_status": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 599
+    },
+    "upstream_request_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "input_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+        "reasoning_tokens"
+      ],
+      "properties": {
+        "input_tokens": {
+          "$ref": "#/$defs/measure"
+        },
+        "cache_read_tokens": {
+          "$ref": "#/$defs/measure"
+        },
+        "cache_write_tokens": {
+          "$ref": "#/$defs/measure"
+        },
+        "output_tokens": {
+          "$ref": "#/$defs/measure"
+        },
+        "reasoning_tokens": {
+          "$ref": "#/$defs/measure"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "measure": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "absent",
+                "unknown"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "value"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "estimated",
+                "measured"
+              ]
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      ]
+    }
+  }
+}

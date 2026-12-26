@@ -1,0 +1,3 @@
+Retention Policy
+Revision 1
+Logs are kept for 90 days.

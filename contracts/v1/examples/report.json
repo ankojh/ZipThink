@@ -1,0 +1,420 @@
+{
+  "version": "1",
+  "report_id": "job_d06",
+  "job_state": "completed",
+  "mode": "paid",
+  "evidence": "metered",
+  "label": "metered",
+  "currency": "USD",
+  "suite_digest": "sha256:d06",
+  "seed": 0,
+  "repeats": 1,
+  "price_revision": "test-1",
+  "method": {
+    "bootstrap": "zipthink.paired_family_bootstrap.1",
+    "seed": 20261224,
+    "draws": 2000,
+    "confidence_percent": 95,
+    "min_families": 10
+  },
+  "inputs": {
+    "trials": "d9134f1787ab65d086e8641db416f46c8b00dff182171055943f7d84c2727ab3",
+    "outcomes": "6580e45688d0ab2cc4325c7b4ee3a5852710585ac8a6015cc2661c1e2dbba467",
+    "settlements": "41aa90a3dca3afffb60524bd70dbd01506e7729fea3597adacf93855d5ef0b8d",
+    "times": "5df8011183db787457c2616fcd5ec70b11acf5a0206167412081963a9cdf57b6"
+  },
+  "completeness": {
+    "complete": true,
+    "cells": 4,
+    "completed": 4,
+    "failed": 0,
+    "unresolved": 0,
+    "cancelled": 0,
+    "pending": 0,
+    "unknown_charges": 0,
+    "missing_outcomes": 0,
+    "unknown_first_useful": 4,
+    "unknown_end_to_end": 0
+  },
+  "policy_spend": {
+    "known": 32000000,
+    "confirmed": 0,
+    "estimated": 32000000,
+    "unresolved_bound": 0,
+    "unknown_charges": 0
+  },
+  "job_overhead": {
+    "known": 0,
+    "confirmed": 0,
+    "estimated": 0,
+    "unresolved_bound": 0,
+    "unknown_charges": 0
+  },
+  "job_bill": {
+    "known": 32000000,
+    "confirmed": 0,
+    "estimated": 32000000,
+    "unresolved_bound": 0,
+    "unknown_charges": 0
+  },
+  "arms": [
+    {
+      "policy": "brevity",
+      "comparison": "compression",
+      "billing_basis": "metered",
+      "tasks": 2,
+      "successes": 1,
+      "failures": 1,
+      "missing_outcomes": 0,
+      "critical_failures": 0,
+      "spend": {
+        "known": 12000000,
+        "confirmed": 0,
+        "estimated": 12000000,
+        "unresolved_bound": 0,
+        "unknown_charges": 0
+      },
+      "cost_per_success_usd": {
+        "value": {
+          "numerator": 3,
+          "denominator": 250,
+          "decimal": "0.012000000"
+        },
+        "reason": null
+      },
+      "tokens": {
+        "input": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "output": 0,
+        "attempts_without_usage": 2
+      },
+      "first_useful": {
+        "known": 0,
+        "unknown": 2,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "end_to_end": {
+        "known": 2,
+        "unknown": 0,
+        "median_ms": {
+          "numerator": 100,
+          "denominator": 1,
+          "decimal": "100.0"
+        },
+        "p95_ms": 100
+      }
+    },
+    {
+      "policy": "direct",
+      "comparison": "compression",
+      "billing_basis": "metered",
+      "tasks": 2,
+      "successes": 2,
+      "failures": 0,
+      "missing_outcomes": 0,
+      "critical_failures": 0,
+      "spend": {
+        "known": 20000000,
+        "confirmed": 0,
+        "estimated": 20000000,
+        "unresolved_bound": 0,
+        "unknown_charges": 0
+      },
+      "cost_per_success_usd": {
+        "value": {
+          "numerator": 1,
+          "denominator": 100,
+          "decimal": "0.010000000"
+        },
+        "reason": null
+      },
+      "tokens": {
+        "input": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "output": 0,
+        "attempts_without_usage": 2
+      },
+      "first_useful": {
+        "known": 0,
+        "unknown": 2,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "end_to_end": {
+        "known": 2,
+        "unknown": 0,
+        "median_ms": {
+          "numerator": 100,
+          "denominator": 1,
+          "decimal": "100.0"
+        },
+        "p95_ms": 100
+      }
+    }
+  ],
+  "subscription": [],
+  "local": [],
+  "groups": [
+    {
+      "workload": "diagnosis",
+      "comparison": "compression",
+      "policy": "brevity",
+      "baseline_model": "model-a",
+      "model": "model-a",
+      "cache_stratum": "unknown",
+      "matched_pairs": 2,
+      "unmatched_pairs": 0,
+      "independent_families": 2,
+      "exclusions": [],
+      "direct": {
+        "policy": "direct",
+        "comparison": "compression",
+        "billing_basis": "metered",
+        "tasks": 2,
+        "successes": 2,
+        "failures": 0,
+        "missing_outcomes": 0,
+        "critical_failures": 0,
+        "spend": {
+          "known": 20000000,
+          "confirmed": 0,
+          "estimated": 20000000,
+          "unresolved_bound": 0,
+          "unknown_charges": 0
+        },
+        "cost_per_success_usd": {
+          "value": {
+            "numerator": 1,
+            "denominator": 100,
+            "decimal": "0.010000000"
+          },
+          "reason": null
+        },
+        "tokens": {
+          "input": 0,
+          "cache_read": 0,
+          "cache_write": 0,
+          "output": 0,
+          "attempts_without_usage": 2
+        },
+        "first_useful": {
+          "known": 0,
+          "unknown": 2,
+          "median_ms": null,
+          "p95_ms": null
+        },
+        "end_to_end": {
+          "known": 2,
+          "unknown": 0,
+          "median_ms": {
+            "numerator": 100,
+            "denominator": 1,
+            "decimal": "100.0"
+          },
+          "p95_ms": 100
+        }
+      },
+      "candidate": {
+        "policy": "brevity",
+        "comparison": "compression",
+        "billing_basis": "metered",
+        "tasks": 2,
+        "successes": 1,
+        "failures": 1,
+        "missing_outcomes": 0,
+        "critical_failures": 0,
+        "spend": {
+          "known": 12000000,
+          "confirmed": 0,
+          "estimated": 12000000,
+          "unresolved_bound": 0,
+          "unknown_charges": 0
+        },
+        "cost_per_success_usd": {
+          "value": {
+            "numerator": 3,
+            "denominator": 250,
+            "decimal": "0.012000000"
+          },
+          "reason": null
+        },
+        "tokens": {
+          "input": 0,
+          "cache_read": 0,
+          "cache_write": 0,
+          "output": 0,
+          "attempts_without_usage": 2
+        },
+        "first_useful": {
+          "known": 0,
+          "unknown": 2,
+          "median_ms": null,
+          "p95_ms": null
+        },
+        "end_to_end": {
+          "known": 2,
+          "unknown": 0,
+          "median_ms": {
+            "numerator": 100,
+            "denominator": 1,
+            "decimal": "100.0"
+          },
+          "p95_ms": 100
+        }
+      },
+      "savings_percent": {
+        "value": {
+          "numerator": -20,
+          "denominator": 1,
+          "decimal": "-20.00"
+        },
+        "reason": null
+      },
+      "success_change_points": {
+        "value": {
+          "numerator": -50,
+          "denominator": 1,
+          "decimal": "-50.00"
+        },
+        "reason": null
+      },
+      "p95_end_to_end_ratio": {
+        "value": {
+          "numerator": 1,
+          "denominator": 1,
+          "decimal": "1.00"
+        },
+        "reason": null
+      },
+      "uncertainty": {
+        "savings_percent": {
+          "lower": null,
+          "upper": null,
+          "valid_draws": 0,
+          "invalid_draws": 0,
+          "reason": "too_few_families"
+        },
+        "success_change_points": {
+          "lower": null,
+          "upper": null,
+          "valid_draws": 0,
+          "invalid_draws": 0,
+          "reason": "too_few_families"
+        },
+        "p95_end_to_end_ratio": {
+          "lower": null,
+          "upper": null,
+          "valid_draws": 0,
+          "invalid_draws": 0,
+          "reason": "too_few_families"
+        }
+      },
+      "promotion": {
+        "eligible": false,
+        "reasons": [
+          "too_few_families",
+          "savings_below_target",
+          "quality_loss",
+          "latency_uncertain"
+        ]
+      }
+    }
+  ],
+  "trials": [
+    {
+      "ordinal": 0,
+      "case_id": "case_0",
+      "family_id": "family_0",
+      "workload": "diagnosis",
+      "policy": "direct",
+      "repeat": 0,
+      "cache_stratum": "cold",
+      "observed_cache": "unknown",
+      "state": "completed",
+      "verdict": null,
+      "billing_basis": "metered",
+      "spend": {
+        "known": 10000000,
+        "confirmed": 0,
+        "estimated": 10000000,
+        "unresolved_bound": 0,
+        "unknown_charges": 0
+      },
+      "success": true,
+      "first_useful_ms": null,
+      "end_to_end_ms": 100
+    },
+    {
+      "ordinal": 1,
+      "case_id": "case_0",
+      "family_id": "family_0",
+      "workload": "diagnosis",
+      "policy": "brevity",
+      "repeat": 0,
+      "cache_stratum": "cold",
+      "observed_cache": "unknown",
+      "state": "completed",
+      "verdict": "comparable",
+      "billing_basis": "metered",
+      "spend": {
+        "known": 6000000,
+        "confirmed": 0,
+        "estimated": 6000000,
+        "unresolved_bound": 0,
+        "unknown_charges": 0
+      },
+      "success": true,
+      "first_useful_ms": null,
+      "end_to_end_ms": 100
+    },
+    {
+      "ordinal": 2,
+      "case_id": "case_1",
+      "family_id": "family_1",
+      "workload": "diagnosis",
+      "policy": "direct",
+      "repeat": 0,
+      "cache_stratum": "cold",
+      "observed_cache": "unknown",
+      "state": "completed",
+      "verdict": null,
+      "billing_basis": "metered",
+      "spend": {
+        "known": 10000000,
+        "confirmed": 0,
+        "estimated": 10000000,
+        "unresolved_bound": 0,
+        "unknown_charges": 0
+      },
+      "success": true,
+      "first_useful_ms": null,
+      "end_to_end_ms": 100
+    },
+    {
+      "ordinal": 3,
+      "case_id": "case_1",
+      "family_id": "family_1",
+      "workload": "diagnosis",
+      "policy": "brevity",
+      "repeat": 0,
+      "cache_stratum": "cold",
+      "observed_cache": "unknown",
+      "state": "completed",
+      "verdict": "comparable",
+      "billing_basis": "metered",
+      "spend": {
+        "known": 6000000,
+        "confirmed": 0,
+        "estimated": 6000000,
+        "unresolved_bound": 0,
+        "unknown_charges": 0
+      },
+      "success": false,
+      "first_useful_ms": null,
+      "end_to_end_ms": 100
+    }
+  ]
+}

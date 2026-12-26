@@ -1,0 +1,1 @@
+{"version":"1","task":"explain_ci_failure","status":"diagnosed","findings":[{"claim":"The request timed out after 15 s.","evidence":["log:3"]}],"exceptions":[],"recommendations":[],"actions_taken":[],"unknowns":["The result of a new test run is unknown."],"needs_context":[],"artifacts":[]}

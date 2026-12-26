@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "name": "anthropic-messages",
+  "steps": [
+    {
+      "id": "text",
+      "method": "POST",
+      "path": "/v1/messages",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_text",
+          "anthropic-ratelimit-requests-remaining": "9",
+          "set-cookie": "upstream=1"
+        },
+        "chunks": [
+          {
+            "text": "{ \"id\":\"msg_synthetic\",  \"type\":\"message\", \"role\":\"assistant\", \"model\":\"mock-small\",\n  \"content\":[{\"type\":\"text\",\"text\":\"Done.\"}],\n  \"stop_reason\":\"end_turn\", \"usage\":{\"input_tokens\":40,\"cache_read_input_tokens\":8,\"output_tokens\":12} }\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rejected",
+      "method": "POST",
+      "path": "/v1/messages",
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_rejected"
+        },
+        "chunks": [
+          {
+            "text": "{\"type\":\"error\", \"error\":{\"type\":\"invalid_request_error\",\"message\":\"synthetic rejection text\"}}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "refusal",
+      "method": "POST",
+      "path": "/v1/messages",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_refusal"
+        },
+        "chunks": [
+          {
+            "text": "{ \"id\":\"msg_synthetic\",  \"type\":\"message\", \"role\":\"assistant\", \"model\":\"mock-small\",\n  \"content\":[{\"type\":\"text\",\"text\":\"I cannot help with that.\"}],\n  \"stop_reason\":\"refusal\", \"usage\":{\"input_tokens\":40,\"cache_read_input_tokens\":8,\"output_tokens\":12} }\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "limit",
+      "method": "POST",
+      "path": "/v1/messages",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_limit"
+        },
+        "chunks": [
+          {
+            "text": "{ \"id\":\"msg_synthetic\",  \"type\":\"message\", \"role\":\"assistant\", \"model\":\"mock-small\",\n  \"content\":[{\"type\":\"text\",\"text\":\"Cut\"}],\n  \"stop_reason\":\"max_tokens\", \"usage\":{\"input_tokens\":40,\"cache_read_input_tokens\":8,\"output_tokens\":12} }\n"
+          }
+        ]
+      }
+    }
+  ]
+}

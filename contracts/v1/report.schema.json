@@ -1,0 +1,1028 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zipthink.dev/contracts/v1/report.schema.json",
+  "title": "ReportV1",
+  "description": "One comparison job's economics, latency and uncertainty. Money is integer nanodollars; a ratio without a value carries its reason.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "report_id",
+    "job_state",
+    "mode",
+    "evidence",
+    "label",
+    "currency",
+    "suite_digest",
+    "seed",
+    "repeats",
+    "price_revision",
+    "method",
+    "inputs",
+    "completeness",
+    "policy_spend",
+    "job_overhead",
+    "job_bill",
+    "arms",
+    "subscription",
+    "local",
+    "groups",
+    "trials"
+  ],
+  "properties": {
+    "transfers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ordinal",
+          "depth",
+          "receiver_revision",
+          "hops"
+        ],
+        "properties": {
+          "ordinal": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "depth": {
+            "enum": [
+              1,
+              3,
+              5
+            ]
+          },
+          "receiver_revision": {
+            "type": "string"
+          },
+          "hops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "hop",
+                "facts",
+                "evidence",
+                "deployed",
+                "unknown",
+                "success",
+                "elapsed_ms",
+                "request_bytes",
+                "cost",
+                "tokens"
+              ],
+              "properties": {
+                "hop": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "facts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "status",
+                      "changed",
+                      "first_loss",
+                      "recovered"
+                    ],
+                    "properties": {
+                      "id": {
+                        "enum": [
+                          "no_edit",
+                          "timeout_ms",
+                          "deploy"
+                        ]
+                      },
+                      "status": {
+                        "enum": [
+                          "intact",
+                          "missing",
+                          "incorrect",
+                          "unsupported"
+                        ]
+                      },
+                      "changed": {
+                        "type": "boolean"
+                      },
+                      "first_loss": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "recovered": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "evidence": {
+                  "type": "boolean"
+                },
+                "deployed": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "unknown": {
+                  "type": "boolean"
+                },
+                "success": {
+                  "type": "boolean"
+                },
+                "elapsed_ms": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "request_bytes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "cost": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "tokens": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "input",
+                        "cache_read",
+                        "cache_write",
+                        "output"
+                      ],
+                      "properties": {
+                        "input": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "cache_read": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "cache_write": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "output": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "version": {
+      "const": "1"
+    },
+    "report_id": {
+      "type": "string"
+    },
+    "job_state": {
+      "enum": [
+        "queued",
+        "running",
+        "cancelling",
+        "completed",
+        "cancelled"
+      ]
+    },
+    "mode": {
+      "enum": [
+        "offline",
+        "paid"
+      ]
+    },
+    "evidence": {
+      "enum": [
+        "offline",
+        "mock",
+        "metered"
+      ]
+    },
+    "label": {
+      "enum": [
+        "metered",
+        "measures no savings"
+      ]
+    },
+    "currency": {
+      "const": "USD"
+    },
+    "suite_digest": {
+      "type": "string"
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "repeats": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "price_revision": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "method": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bootstrap",
+        "seed",
+        "draws",
+        "confidence_percent",
+        "min_families"
+      ],
+      "properties": {
+        "bootstrap": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "draws": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "confidence_percent": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min_families": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "trials",
+        "outcomes",
+        "settlements",
+        "times"
+      ],
+      "properties": {
+        "trials": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "outcomes": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "settlements": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "times": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "completeness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "complete",
+        "cells",
+        "completed",
+        "failed",
+        "unresolved",
+        "cancelled",
+        "pending",
+        "unknown_charges",
+        "missing_outcomes",
+        "unknown_first_useful",
+        "unknown_end_to_end"
+      ],
+      "properties": {
+        "complete": {
+          "type": "boolean"
+        },
+        "cells": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unresolved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cancelled": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pending": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown_charges": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "missing_outcomes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown_first_useful": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown_end_to_end": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "policy_spend": {
+      "$ref": "#/$defs/spend"
+    },
+    "job_overhead": {
+      "$ref": "#/$defs/spend"
+    },
+    "job_bill": {
+      "$ref": "#/$defs/spend"
+    },
+    "arms": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/arm"
+      }
+    },
+    "subscription": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/arm"
+      }
+    },
+    "local": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/arm"
+      }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/group"
+      }
+    },
+    "trials": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/trial"
+      }
+    }
+  },
+  "$defs": {
+    "spend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "known",
+        "confirmed",
+        "estimated",
+        "unresolved_bound",
+        "unknown_charges"
+      ],
+      "properties": {
+        "known": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "confirmed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "estimated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unresolved_bound": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown_charges": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "exact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "numerator",
+        "denominator",
+        "decimal"
+      ],
+      "properties": {
+        "numerator": {
+          "type": "integer"
+        },
+        "denominator": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "decimal": {
+          "type": "string",
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+        }
+      }
+    },
+    "quotient": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "reason"
+          ],
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/exact"
+            },
+            "reason": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "reason"
+          ],
+          "properties": {
+            "value": {
+              "type": "null"
+            },
+            "reason": {
+              "enum": [
+                "measures_no_savings",
+                "not_metered",
+                "job_incomplete",
+                "no_baseline",
+                "unmatched_trials",
+                "unknown_charges",
+                "missing_outcomes",
+                "no_successes",
+                "zero_baseline",
+                "unknown_latency",
+                "too_large",
+                "too_few_families",
+                "too_many_invalid_draws"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "latency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "known",
+        "unknown",
+        "median_ms",
+        "p95_ms"
+      ],
+      "properties": {
+        "known": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "median_ms": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/exact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "p95_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "arm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "policy",
+        "comparison",
+        "billing_basis",
+        "tasks",
+        "successes",
+        "failures",
+        "missing_outcomes",
+        "critical_failures",
+        "spend",
+        "cost_per_success_usd",
+        "tokens",
+        "first_useful",
+        "end_to_end"
+      ],
+      "properties": {
+        "policy": {
+          "type": "string"
+        },
+        "comparison": {
+          "enum": [
+            "compression",
+            "model_change"
+          ]
+        },
+        "billing_basis": {
+          "enum": [
+            "metered",
+            "subscription",
+            "local"
+          ]
+        },
+        "tasks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "successes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failures": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "missing_outcomes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "critical_failures": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "spend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/spend"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cost_per_success_usd": {
+          "$ref": "#/$defs/quotient"
+        },
+        "tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "input",
+            "cache_read",
+            "cache_write",
+            "output",
+            "attempts_without_usage"
+          ],
+          "properties": {
+            "input": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cache_read": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cache_write": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "output": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "attempts_without_usage": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "first_useful": {
+          "$ref": "#/$defs/latency"
+        },
+        "end_to_end": {
+          "$ref": "#/$defs/latency"
+        }
+      }
+    },
+    "interval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lower",
+        "upper",
+        "valid_draws",
+        "invalid_draws",
+        "reason"
+      ],
+      "properties": {
+        "lower": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "upper": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "valid_draws": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "invalid_draws": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "measures_no_savings",
+                "not_metered",
+                "job_incomplete",
+                "no_baseline",
+                "unmatched_trials",
+                "unknown_charges",
+                "missing_outcomes",
+                "no_successes",
+                "zero_baseline",
+                "unknown_latency",
+                "too_large",
+                "too_few_families",
+                "too_many_invalid_draws"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workload",
+        "comparison",
+        "policy",
+        "baseline_model",
+        "model",
+        "cache_stratum",
+        "matched_pairs",
+        "unmatched_pairs",
+        "independent_families",
+        "exclusions",
+        "direct",
+        "candidate",
+        "savings_percent",
+        "success_change_points",
+        "p95_end_to_end_ratio",
+        "uncertainty",
+        "promotion"
+      ],
+      "properties": {
+        "workload": {
+          "enum": [
+            "diagnosis",
+            "cited_answer",
+            "review",
+            "short_answer",
+            "json",
+            "patch",
+            "handoff",
+            "gateway"
+          ]
+        },
+        "comparison": {
+          "enum": [
+            "compression",
+            "model_change"
+          ]
+        },
+        "policy": {
+          "type": "string"
+        },
+        "baseline_model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "cache_stratum": {
+          "enum": [
+            "cold",
+            "warm",
+            "unknown"
+          ]
+        },
+        "matched_pairs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unmatched_pairs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "independent_families": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "exclusions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "reason",
+              "count"
+            ],
+            "properties": {
+              "reason": {
+                "enum": [
+                  "comparable",
+                  "model_change",
+                  "partial",
+                  "controls_differ",
+                  "snapshot_differs",
+                  "cache_differs",
+                  "no_baseline"
+                ]
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "direct": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/arm"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "candidate": {
+          "$ref": "#/$defs/arm"
+        },
+        "savings_percent": {
+          "$ref": "#/$defs/quotient"
+        },
+        "success_change_points": {
+          "$ref": "#/$defs/quotient"
+        },
+        "p95_end_to_end_ratio": {
+          "$ref": "#/$defs/quotient"
+        },
+        "uncertainty": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "savings_percent",
+            "success_change_points",
+            "p95_end_to_end_ratio"
+          ],
+          "properties": {
+            "savings_percent": {
+              "$ref": "#/$defs/interval"
+            },
+            "success_change_points": {
+              "$ref": "#/$defs/interval"
+            },
+            "p95_end_to_end_ratio": {
+              "$ref": "#/$defs/interval"
+            }
+          }
+        },
+        "promotion": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "eligible",
+            "reasons"
+          ],
+          "properties": {
+            "eligible": {
+              "type": "boolean"
+            },
+            "reasons": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "trial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ordinal",
+        "case_id",
+        "family_id",
+        "workload",
+        "policy",
+        "repeat",
+        "cache_stratum",
+        "observed_cache",
+        "state",
+        "verdict",
+        "billing_basis",
+        "spend",
+        "success",
+        "first_useful_ms",
+        "end_to_end_ms"
+      ],
+      "properties": {
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "case_id": {
+          "type": "string"
+        },
+        "family_id": {
+          "type": "string"
+        },
+        "workload": {
+          "enum": [
+            "diagnosis",
+            "cited_answer",
+            "review",
+            "short_answer",
+            "json",
+            "patch",
+            "handoff",
+            "gateway"
+          ]
+        },
+        "policy": {
+          "type": "string"
+        },
+        "repeat": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cache_stratum": {
+          "enum": [
+            "cold",
+            "warm"
+          ]
+        },
+        "observed_cache": {
+          "enum": [
+            "cold",
+            "warm",
+            "unknown"
+          ]
+        },
+        "state": {
+          "enum": [
+            "queued",
+            "leased",
+            "sent",
+            "completed",
+            "failed",
+            "unresolved",
+            "cancelled"
+          ]
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "enum": [
+                "comparable",
+                "model_change",
+                "partial",
+                "controls_differ",
+                "snapshot_differs",
+                "cache_differs",
+                "no_baseline"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "billing_basis": {
+          "enum": [
+            "metered",
+            "subscription",
+            "local"
+          ]
+        },
+        "spend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/spend"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "success": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "first_useful_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "end_to_end_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    }
+  }
+}
