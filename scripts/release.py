@@ -434,6 +434,9 @@ def build(out: Path) -> None:
         raise Rejected(f"{out} holds something that is not a candidate")
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
+    # Marks the directory as a candidate, so that a failed build can be rerun. It
+    # is rejected by `verify` until the last step has filled this in.
+    (out / "SHA256SUMS").write_text("")
     work = ROOT / "target/release-build"
     work.mkdir(parents=True, exist_ok=True)
     mtime = int(git("show", "-s", "--format=%ct", revision))
