@@ -34,7 +34,8 @@ impl Jobs {
     }
 
     /// Every request feature the suite's held-out cases use, or `None` if the
-    /// suite cannot be loaded or a case has a request nothing recognizes.
+    /// suite cannot be loaded. A case with a request nothing recognizes adds
+    /// none, which only narrows what evidence covers.
     pub async fn held_out_features(&self, digest: &str, model: &str) -> Option<BTreeSet<String>> {
         let suite = self.suite(digest).await?;
         let controls = Controls {
@@ -48,9 +49,12 @@ impl Jobs {
         let mut used = BTreeSet::new();
         for case in suite.cases().iter().filter(|c| c.split() == Split::HeldOut) {
             let request = original_request(&case.provider_input(), &controls);
-            let native = NativeEnvelope::parse(Protocol::AnthropicMessages, request).ok()?;
-            let features = NativeFeatures::of(&native);
-            used.extend(features.features()?.iter().map(|f| f.as_str().to_owned()));
+            let Ok(native) = NativeEnvelope::parse(Protocol::AnthropicMessages, request) else {
+                continue;
+            };
+            if let Some(features) = NativeFeatures::of(&native).features() {
+                used.extend(features.iter().map(|f| f.as_str().to_owned()));
+            }
         }
         Some(used)
     }
