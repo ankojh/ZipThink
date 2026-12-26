@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
+/** The debug build, or the packaged release binary that a release checks. */
+export const BINARY = process.env.ZIPTHINK_BINARY ?? join(ROOT, "target/debug/zipthink");
 export const PROJECT_KEY = "zt-e2e-project-key-0123456789abcdef";
 export const PLANTED_KEY = "sk-ant-planted-fake-provider-key-e2e-91c4";
 
@@ -50,7 +52,7 @@ export async function startGateway(
     ZIPTHINK_E2E_PLANTED: PLANTED_KEY,
     ...more,
   };
-  const binary = join(ROOT, "target/debug/zipthink");
+  const binary = BINARY;
   const command = [binary, "serve", "--config", config, "--listen", "127.0.0.1:0"];
   // `script` gives the server the controlling terminal its code goes to.
   const child = spawn("script", ["-qfec", command.map(quote).join(" "), "/dev/null"], {

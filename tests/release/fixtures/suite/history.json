@@ -1,0 +1,18 @@
+{
+  "withdrawn": [],
+  "releases": [
+    {
+      "revision": 1,
+      "digest": "sha256:5c5329da16aa987ed72b99c97fb57a132df140cbb1bc6bf6c8ad49806b155055",
+      "cases": [
+        {
+          "case_id": "auth-01-allow",
+          "family_id": "authorization",
+          "split": "development",
+          "path": "cases/auth-01-allow.json",
+          "digest": "sha256:9ceaff39e7d47868c954f2cae583549ad32c35312e7eeda79723f69e89fef324"
+        }
+      ]
+    }
+  ]
+}

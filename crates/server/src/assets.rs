@@ -14,6 +14,7 @@ use axum::{
     http::{Method, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
+use sha2::{Digest, Sha256};
 use zipthink_core::{ErrorCode, TraceId};
 
 use crate::error::LocalError;
@@ -48,6 +49,26 @@ type Files = Arc<BTreeMap<String, Bytes>>;
 pub fn asset_routes(build: &Path) -> Router {
     let mut files = BTreeMap::new();
     read(build, "", &mut 0, &mut files);
+    routes(files)
+}
+
+/// The same routes for a build that was compiled into the binary.
+pub fn embedded_asset_routes(build: &[(&str, &'static [u8])]) -> Router {
+    let files = build
+        .iter()
+        .map(|(path, bytes)| ((*path).to_owned(), Bytes::from_static(bytes)));
+    routes(files.collect())
+}
+
+/// The SHA-256 of one file, as `zipthink assets` and a release manifest name it.
+pub fn asset_digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn routes(files: BTreeMap<String, Bytes>) -> Router {
     Router::new()
         .fallback(serve)
         .layer(Extension(Files::new(files)))

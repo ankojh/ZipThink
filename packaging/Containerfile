@@ -1,0 +1,12 @@
+# The packaged binary on a base with no shell or package manager. The build
+# takes no arguments and copies no configuration, key or data: all of those live
+# on the /data volume that the operator mounts.
+FROM gcr.io/distroless/cc-debian13@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+COPY --chmod=0755 bin/zipthink /usr/local/bin/zipthink
+COPY --chown=65532:65532 --chmod=0700 data/ /data/
+USER 65532:65532
+ENV HOME=/data
+WORKDIR /data
+VOLUME ["/data"]
+ENTRYPOINT ["/usr/local/bin/zipthink"]
+CMD ["serve", "--config", "/data/config.yaml"]

@@ -12,6 +12,10 @@ mod policy;
 mod report;
 mod restore;
 mod serve;
+/// The web build compiled into this binary; empty unless it is a release build.
+mod web {
+    include!(concat!(env!("OUT_DIR"), "/web.rs"));
+}
 
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 
@@ -19,6 +23,7 @@ use serde_json::json;
 use zipthink_core::config::default_config_path;
 
 const USAGE: &str = "usage: zipthink --version
+       zipthink assets
        zipthink init [--config PATH] [--json]
        zipthink doctor --offline [--config PATH] [--json]
        zipthink serve [--mode observe] [--listen IP:PORT] [--web DIR] [--config PATH]
@@ -82,6 +87,13 @@ fn main() -> ExitCode {
     };
     if rest.is_empty() && (command == "--version" || command == "-V") {
         println!("zipthink {}", zipthink_core::VERSION);
+        return ExitCode::SUCCESS;
+    }
+    // The web files compiled in, for a release check to compare.
+    if command == "assets" && rest.is_empty() {
+        for (path, bytes) in web::FILES {
+            println!("{}  {path}", zipthink_server::asset_digest(bytes));
+        }
         return ExitCode::SUCCESS;
     }
     if command == "export" {

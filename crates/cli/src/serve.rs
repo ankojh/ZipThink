@@ -19,14 +19,19 @@ use zipthink_core::{
 };
 use zipthink_server::{
     Access, Authenticator, CHAT_PATH, Gateway, MESSAGES_BODY_LIMIT, MESSAGES_PATH, Operations,
-    RESPONSES_PATH, Shutdown, SystemClock, asset_routes, connection_routes, metrics_routes,
-    operations_routes,
+    RESPONSES_PATH, Shutdown, SystemClock, asset_routes, connection_routes, embedded_asset_routes,
+    metrics_routes, operations_routes,
 };
 
-use crate::native::{self, Native};
+use crate::{
+    native::{self, Native},
+    web,
+};
 
 /// Where `npm run build` puts the web app in the checkout this binary was built
-/// from. `--web` names another directory. Never the working directory.
+/// from. `--web` names another directory. Never the working directory. A release
+/// binary holds the app itself and names no checkout.
+#[cfg(not(embedded_web))]
 const WEB_BUILD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/web/dist");
 
 /// How often the alerts read their figures.
@@ -117,7 +122,8 @@ pub fn run(
         env,
         remote || auth.accepts_native_clients(),
     );
-    let web = web.unwrap_or_else(|| WEB_BUILD.into());
+    #[cfg(not(embedded_web))]
+    let web = web.or_else(|| Some(WEB_BUILD.into()));
 
     let Ok(runtime) = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -173,7 +179,7 @@ pub fn run(
                     return refuse("comparison jobs unavailable");
                 }
 
-                serve(address, gateway, native, operations, &web).await
+                serve(address, gateway, native, operations, web.as_deref()).await
             }
             Err(message) => refuse(&message),
         }
@@ -185,7 +191,7 @@ async fn serve(
     gateway: Gateway,
     native: Native,
     operations: Arc<Operations>,
-    web: &Path,
+    web: Option<&Path>,
 ) -> ExitCode {
     // Registered before listening, so that no signal is missed.
     let (Ok(mut interrupt), Ok(mut terminate)) = (
@@ -204,7 +210,7 @@ async fn serve(
     };
     let origin = format!("http://{}", listener.addr());
     println!("zipthink serving {origin} (mode observe)");
-    if web.join("index.html").is_file() {
+    if web.is_none_or(|web| web.join("index.html").is_file()) {
         println!("web app: {origin}/setup");
     } else {
         println!("web app not built: run npm --prefix apps/web run build, then restart");
@@ -239,7 +245,7 @@ async fn serve(
         .access_log(log)
         .native_routes(native.native_routes())
         .local_routes(native.local_routes().merge(metrics))
-        .web_app(asset_routes(web))
+        .web_app(web.map_or_else(|| embedded_asset_routes(web::FILES), asset_routes))
         .route_body_limit(MESSAGES_PATH, MESSAGES_BODY_LIMIT)
         // Images arrive inline here too.
         .route_body_limit(CHAT_PATH, MESSAGES_BODY_LIMIT)
