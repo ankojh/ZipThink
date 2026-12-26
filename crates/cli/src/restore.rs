@@ -56,11 +56,7 @@ fn parse(args: &[OsString]) -> Option<Arguments> {
     Some(parsed)
 }
 
-pub fn run(
-    command: &str,
-    args: &[OsString],
-    env: &dyn Fn(&str) -> Option<OsString>,
-) -> ExitCode {
+pub fn run(command: &str, args: &[OsString], env: &dyn Fn(&str) -> Option<OsString>) -> ExitCode {
     let Some(arguments) = parse(args) else {
         return usage();
     };
@@ -144,9 +140,7 @@ pub fn run(
 
 /// What the ledger of `project` holds with no known cost, in nanodollars.
 async fn exposure(ledger: &Ledger, project: ProjectId) -> Result<Value, StoreError> {
-    let balance = ledger
-        .balance(project.clone(), LimitScope::Project)
-        .await?;
+    let balance = ledger.balance(project.clone(), LimitScope::Project).await?;
     Ok(json!({
         "unresolved_attempts": ledger.unresolved_attempts(project).await?,
         "unresolved": balance.unresolved,
@@ -173,7 +167,10 @@ async fn backup(path: &Path, config: &InstallationConfig, to: &Path) -> Result<V
         ContentStore::open(store.clone(), clock.clone())
             .await
             .map_err(|e| e.to_string())?;
-        store.access_revocations().await.map_err(|e| e.to_string())?;
+        store
+            .access_revocations()
+            .await
+            .map_err(|e| e.to_string())?;
         let ledger = Ledger::open(store.clone(), clock)
             .await
             .map_err(|e| e.to_string())?;
@@ -241,7 +238,9 @@ async fn verify_and_bypass(
     }
     let figures = exposure(&ledger, project.clone()).await.map_err(failed)?;
     let current = store.bypass(&project).await.map_err(failed)?;
-    let at = clock.now().map_err(|_| "cannot read the clock".to_string())?;
+    let at = clock
+        .now()
+        .map_err(|_| "cannot read the clock".to_string())?;
     let change = BypassChange {
         enabled: true,
         reason_code: ReasonCode::new("restore").map_err(|e| e.to_string())?,

@@ -9,11 +9,11 @@
 
 mod support;
 
-use std::{path::Path, process::Stdio};
+use std::process::Stdio;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use support::{Gateway, KEY, NATIVE_HEADERS, column, connect, database, request};
+use support::{Gateway, KEY, NATIVE_HEADERS, column, database, request};
 use zipthink_test_support::{LoopbackClient, within};
 
 #[derive(Deserialize)]
@@ -50,17 +50,6 @@ enum Mode {
     Write(String),
 }
 
-const ENDLESS: &str = "CREATE VIEW j04_endless AS WITH RECURSIVE r(x) AS \
-    (SELECT 1 UNION ALL SELECT x + 1 FROM r) SELECT x FROM r";
-
-async fn sql(database: &Path, text: String) {
-    let mut connection = connect(database).await;
-    sqlx::raw_sql(sqlx::AssertSqlSafe(text))
-        .execute(&mut connection)
-        .await
-        .unwrap();
-}
-
 async fn run_case(case: &FaultCase) {
     let name = &case.barrier;
     let response = match &case.mode {
@@ -86,19 +75,28 @@ async fn run_case(case: &FaultCase) {
         revision = text.split_whitespace().nth(1).expect(&text).to_owned();
     }
     if let Mode::Write(place) = &case.mode {
-        let trigger = format!(
-            "{ENDLESS}; CREATE TRIGGER j04_barrier {place} \
-             BEGIN SELECT count(*) FROM j04_endless; END"
-        );
-        sql(&db, trigger).await;
+        support::block_writes(&db, place).await;
     }
 
     let mut client = None;
     let mut activation = None;
     let task = if case.request == "policy" {
-        let args = ["policy", "activate", "build", &revision, "--listen", &gateway.addr];
+        let args = [
+            "policy",
+            "activate",
+            "build",
+            &revision,
+            "--listen",
+            &gateway.addr,
+        ];
         let mut command = support::command(&args, &config, &[]);
-        activation = Some(command.stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+        activation = Some(
+            command
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
         None
     } else {
         let addr = gateway.addr.clone();
@@ -140,7 +138,10 @@ async fn run_case(case: &FaultCase) {
     }
     gateway.kill();
     if let Some(mut activation) = activation {
-        assert!(!activation.wait().unwrap().success(), "{name}: activation succeeded");
+        assert!(
+            !activation.wait().unwrap().success(),
+            "{name}: activation succeeded"
+        );
     }
     if let Some(mut client) = client {
         assert_eq!(Some(client.status()), case.client_status, "{name}");
@@ -153,7 +154,7 @@ async fn run_case(case: &FaultCase) {
     }
 
     if matches!(case.mode, Mode::Write(_)) {
-        sql(&db, "DROP TRIGGER j04_barrier; DROP VIEW j04_endless".into()).await;
+        support::unblock_writes(&db).await;
     }
     let sends = script.sends();
     assert_eq!(sends, case.max_sends, "{name}");
@@ -164,8 +165,16 @@ async fn run_case(case: &FaultCase) {
         drop(restarted);
         assert_eq!(script.sends(), sends, "{name}: a restart sent a call");
         let attempts = column(&db, "SELECT state FROM attempts ORDER BY id").await;
-        assert_eq!(attempts, case.terminal_states, "{name}: {}", case.restart_check);
-        let holds = column(&db, "SELECT DISTINCT state FROM reservations ORDER BY state").await;
+        assert_eq!(
+            attempts, case.terminal_states,
+            "{name}: {}",
+            case.restart_check
+        );
+        let holds = column(
+            &db,
+            "SELECT DISTINCT state FROM reservations ORDER BY state",
+        )
+        .await;
         assert_eq!(holds, case.expected_holds, "{name}: {}", case.restart_check);
         let journal = column(&db, "SELECT kind FROM ledger_journal ORDER BY seq").await;
         assert_eq!(journal, case.residue, "{name}: {}", case.restart_check);
@@ -189,9 +198,14 @@ async fn run_case(case: &FaultCase) {
     if case.request != "policy" && matches!(case.mode, Mode::Write(_)) {
         let restarted = Gateway::start(&config, &[]);
         let body = request("And now?", false);
-        let reply =
-            within(support::send(&restarted.addr, "POST", "/v1/messages", &NATIVE_HEADERS, &body))
-                .await;
+        let reply = within(support::send(
+            &restarted.addr,
+            "POST",
+            "/v1/messages",
+            &NATIVE_HEADERS,
+            &body,
+        ))
+        .await;
         assert_eq!(reply.status, 200, "{name}: {}", reply.body);
         assert_eq!(script.sends(), sends + 1, "{name}");
         assert!(!restarted.output().contains(KEY), "{name}");
@@ -203,7 +217,10 @@ async fn run_case(case: &FaultCase) {
 /// unresolved, and a committed response never gets a replacement.
 #[tokio::test(flavor = "multi_thread")]
 async fn test_j04_1() {
-    let matrix = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/resilience/matrix.json");
+    let matrix = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/resilience/matrix.json"
+    );
     let matrix: Matrix = serde_json::from_slice(&std::fs::read(matrix).unwrap()).unwrap();
     let covered: Vec<&str> = matrix.cases.iter().map(|c| c.barrier.as_str()).collect();
     for barrier in [

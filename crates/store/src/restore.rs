@@ -126,7 +126,11 @@ impl Restoring {
         copy(source.backup, &database).map_err(|_| RestoreError::Backup)?;
         for (from, name, header) in [
             (source.content_revocations, REVOCATION_FILE, LIST_HEADER),
-            (source.access_revocations, ACCESS_REVOCATION_FILE, ACCESS_HEADER),
+            (
+                source.access_revocations,
+                ACCESS_REVOCATION_FILE,
+                ACCESS_HEADER,
+            ),
         ] {
             let to = restoring.staging.join(name);
             copy(from, &to).map_err(|_| RestoreError::Revocations)?;

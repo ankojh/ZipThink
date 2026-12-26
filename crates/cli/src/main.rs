@@ -92,7 +92,11 @@ fn main() -> ExitCode {
         return report::run(rest, &env);
     }
     if command == "backup" || command == "restore" {
-        let command = if command == "backup" { "backup" } else { "restore" };
+        let command = if command == "backup" {
+            "backup"
+        } else {
+            "restore"
+        };
         return restore::run(command, rest, &env);
     }
     if command == "bypass" {

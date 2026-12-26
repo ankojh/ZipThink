@@ -3,6 +3,8 @@
 
 #![allow(dead_code)] // Each test file uses its own part.
 
+pub mod remote;
+
 use std::{
     fs,
     io::{BufRead, BufReader, Read},
@@ -278,4 +280,29 @@ pub async fn stuck_in_a_write(database: &Path) {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     probe.close().await.unwrap();
+}
+
+/// Adds a trigger to the test's own database whose query never ends: whoever
+/// does the write it names stays inside that transaction until killed.
+pub async fn block_writes(database: &Path, place: &str) {
+    let text = format!(
+        "CREATE VIEW j04_endless AS WITH RECURSIVE r(x) AS \
+         (SELECT 1 UNION ALL SELECT x + 1 FROM r) SELECT x FROM r; \
+         CREATE TRIGGER j04_barrier {place} BEGIN SELECT count(*) FROM j04_endless; END"
+    );
+    let mut connection = connect(database).await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(text))
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    connection.close().await.unwrap();
+}
+
+pub async fn unblock_writes(database: &Path) {
+    let mut connection = connect(database).await;
+    sqlx::raw_sql("DROP TRIGGER j04_barrier; DROP VIEW j04_endless")
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    connection.close().await.unwrap();
 }
