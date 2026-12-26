@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Routing study features, version 1",
+  "description": "Everything a route predictor may see. All of it is known before dispatch. Outcomes, later cost and content are not listed and are refused.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["workload", "input_bytes", "cached_prefix_bytes", "cache_state", "stream", "delivery", "output_contract", "data_class", "main_model", "helper_model", "price_revision", "consent_revision", "eligible_routes", "estimated_cost_nanos"],
+  "properties": {
+    "workload": {"type": "string"},
+    "input_bytes": {"type": "integer", "minimum": 0},
+    "cached_prefix_bytes": {"type": "integer", "minimum": 0},
+    "cache_state": {"enum": ["cold", "warm", "unknown"]},
+    "stream": {"type": "boolean"},
+    "delivery": {"enum": ["immediate", "buffered"]},
+    "output_contract": {"enum": ["native", "text", "record"]},
+    "data_class": {"type": "string"},
+    "main_model": {"type": "string"},
+    "helper_model": {"type": "string"},
+    "price_revision": {"type": "string"},
+    "consent_revision": {"type": "integer", "minimum": 1},
+    "eligible_routes": {"type": "array", "items": {"type": "string"}},
+    "estimated_cost_nanos": {"type": "object", "additionalProperties": {"type": ["integer", "null"], "minimum": 0}}
+  }
+}

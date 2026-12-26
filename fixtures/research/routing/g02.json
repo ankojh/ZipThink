@@ -1,0 +1,4212 @@
+{
+"decisions": {
+"case_000": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_001": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_002": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_003": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_004": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_005": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 4843750,
+"direct": 14625000,
+"input": 14418750,
+"output": 5050000,
+"outsider": 14137500
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_006": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_007": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_008": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_009": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_010": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_011": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_012": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_013": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_014": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_015": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_016": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_017": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_018": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 4843750,
+"direct": 14625000,
+"input": 14418750,
+"output": 5050000,
+"outsider": 14137500
+},
+"primary_reason": "insufficient_savings",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "direct"
+},
+"case_019": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_020": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_021": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_022": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "insufficient_savings",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "direct"
+},
+"case_023": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_024": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_025": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_026": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_027": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_028": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_029": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_030": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 4843750,
+"direct": 14625000,
+"input": 14418750,
+"output": 5050000,
+"outsider": 14137500
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_031": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_032": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_033": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "insufficient_savings",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract",
+"immediate_delivery"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"no_output_contract",
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "direct"
+},
+"case_034": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_035": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_036": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_037": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 36925000,
+"direct": 81000000,
+"input": 46500000,
+"output": 71425000,
+"outsider": 42900000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"savings_below_minimum"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_038": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_039": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 36925000,
+"direct": 81000000,
+"input": 46500000,
+"output": 71425000,
+"outsider": 42900000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"savings_below_minimum"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_040": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_041": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_042": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 36925000,
+"direct": 81000000,
+"input": 46500000,
+"output": 71425000,
+"outsider": 42900000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"savings_below_minimum"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_043": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_044": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_045": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 4843750,
+"direct": 14625000,
+"input": 14418750,
+"output": 5050000,
+"outsider": 14137500
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_046": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 36925000,
+"direct": 81000000,
+"input": 46500000,
+"output": 71425000,
+"outsider": 42900000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"savings_below_minimum"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_047": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_048": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 4843750,
+"direct": 14625000,
+"input": 14418750,
+"output": 5050000,
+"outsider": 14137500
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_049": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_050": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_051": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_052": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_053": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 4843750,
+"direct": 14625000,
+"input": 14418750,
+"output": 5050000,
+"outsider": 14137500
+},
+"primary_reason": "insufficient_savings",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "direct"
+},
+"case_054": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_055": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_056": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_057": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_058": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_059": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 4843750,
+"direct": 14625000,
+"input": 14418750,
+"output": 5050000,
+"outsider": 14137500
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_060": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "insufficient_savings",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "direct"
+},
+"case_061": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_062": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_063": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 36925000,
+"direct": 81000000,
+"input": 46500000,
+"output": 71425000,
+"outsider": 42900000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"savings_below_minimum"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_064": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_065": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_066": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_067": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 4843750,
+"direct": 14625000,
+"input": 14418750,
+"output": 5050000,
+"outsider": 14137500
+},
+"primary_reason": "insufficient_savings",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract",
+"immediate_delivery"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"no_output_contract",
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "direct"
+},
+"case_068": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 36925000,
+"direct": 81000000,
+"input": 46500000,
+"output": 71425000,
+"outsider": 42900000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"savings_below_minimum"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_069": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 4843750,
+"direct": 14625000,
+"input": 14418750,
+"output": 5050000,
+"outsider": 14137500
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_070": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_071": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_072": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_073": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_074": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_075": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_076": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 36925000,
+"direct": 81000000,
+"input": 46500000,
+"output": 71425000,
+"outsider": 42900000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"savings_below_minimum"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_077": {
+"allowed": [
+"input",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 36925000,
+"direct": 81000000,
+"input": 46500000,
+"output": 71425000,
+"outsider": 42900000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"over_spend_limit"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"over_spend_limit",
+"savings_below_minimum"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_078": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 4843750,
+"direct": 14625000,
+"input": 14418750,
+"output": 5050000,
+"outsider": 14137500
+},
+"primary_reason": "insufficient_savings",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "direct"
+},
+"case_079": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_080": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "insufficient_savings",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "direct"
+},
+"case_081": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 36925000,
+"direct": 81000000,
+"input": 46500000,
+"output": 71425000,
+"outsider": 42900000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"savings_below_minimum"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_082": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_083": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_084": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 36925000,
+"direct": 81000000,
+"input": 46500000,
+"output": 71425000,
+"outsider": 42900000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"immediate_delivery",
+"savings_below_minimum"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_085": {
+"allowed": [
+"input",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 36925000,
+"direct": 81000000,
+"input": 46500000,
+"output": 71425000,
+"outsider": 42900000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"over_spend_limit"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"over_spend_limit",
+"savings_below_minimum"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_086": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_087": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_088": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_089": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_090": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_091": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_092": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_093": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_094": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "insufficient_savings",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "direct"
+},
+"case_095": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_096": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_097": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_098": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_099": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_100": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 4843750,
+"direct": 14625000,
+"input": 14418750,
+"output": 5050000,
+"outsider": 14137500
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_101": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_102": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_103": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 36925000,
+"direct": 81000000,
+"input": 46500000,
+"output": 71425000,
+"outsider": 42900000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"savings_below_minimum"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_104": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_105": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 4843750,
+"direct": 14625000,
+"input": 14418750,
+"output": 5050000,
+"outsider": 14137500
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_106": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_107": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_108": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "insufficient_savings",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "direct"
+},
+"case_109": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_110": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_111": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_112": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_113": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 4843750,
+"direct": 14625000,
+"input": 14418750,
+"output": 5050000,
+"outsider": 14137500
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_114": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "insufficient_savings",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "direct"
+},
+"case_115": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_116": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_117": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"immediate_delivery"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"immediate_delivery"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_118": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_119": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_120": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_121": {
+"allowed": [
+"input",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 36925000,
+"direct": 81000000,
+"input": 46500000,
+"output": 71425000,
+"outsider": 42900000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"over_spend_limit"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"over_spend_limit",
+"savings_below_minimum"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_122": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_123": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 36925000,
+"direct": 81000000,
+"input": 46500000,
+"output": 71425000,
+"outsider": 42900000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"savings_below_minimum"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_124": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_125": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 5387500,
+"direct": 15750000,
+"input": 14962500,
+"output": 6175000,
+"outsider": 14625000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "both"
+},
+"case_126": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_127": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"direct": [
+"ranked_lower"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "input"
+},
+"case_128": {
+"allowed": [
+"direct",
+"input"
+],
+"estimated_cost_nanos": {
+"both": 4843750,
+"direct": 14625000,
+"input": 14418750,
+"output": 5050000,
+"outsider": 14137500
+},
+"primary_reason": "insufficient_savings",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"no_output_contract"
+],
+"input": [
+"savings_below_minimum"
+],
+"output": [
+"no_output_contract"
+],
+"outsider": [
+"destination_not_allowed",
+"savings_below_minimum"
+]
+},
+"selected": "direct"
+},
+"case_129": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 11550000,
+"direct": 28500000,
+"input": 21125000,
+"output": 18925000,
+"outsider": 20150000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_130": {
+"allowed": [
+"direct",
+"input",
+"output",
+"both"
+],
+"estimated_cost_nanos": {
+"both": 20612500,
+"direct": 47250000,
+"input": 30187500,
+"output": 37675000,
+"outsider": 28275000
+},
+"primary_reason": "lower_cost",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"direct": [
+"ranked_lower"
+],
+"input": [
+"ranked_lower"
+],
+"output": [
+"ranked_lower"
+],
+"outsider": [
+"destination_not_allowed"
+]
+},
+"selected": "both"
+},
+"case_131": {
+"allowed": [],
+"estimated_cost_nanos": {
+"both": 7562500,
+"direct": 20250000,
+"input": 17137500,
+"output": 10675000,
+"outsider": 16575000
+},
+"primary_reason": "permission",
+"rate_version": "routing-rates-synthetic-1",
+"rejected": {
+"both": [
+"data_class_not_allowed"
+],
+"direct": [
+"data_class_not_allowed"
+],
+"input": [
+"data_class_not_allowed"
+],
+"output": [
+"data_class_not_allowed"
+],
+"outsider": [
+"destination_not_allowed",
+"data_class_not_allowed"
+]
+},
+"selected": null
+}
+},
+"made_by": "zipthink_planner::select and estimate, run by a temporary test in crates/planner that was not committed",
+"source_digest": "f495818816958e3ec1e00bdf5b0f2c6a6becdf33a8cb480c2220c7b7b85b50fb",
+"sources": [
+"crates/planner/src/lib.rs",
+"crates/planner/src/cache.rs",
+"crates/planner/src/estimate.rs",
+"crates/planner/src/select.rs",
+"fixtures/research/routing/cases.json",
+"fixtures/research/routing/rates.json"
+],
+"synthetic": true
+}
