@@ -1,0 +1,81 @@
+{
+  "cases": [
+    {
+      "barrier": "before_reserve",
+      "mode": {"write": "BEFORE INSERT ON reservations"},
+      "request": "message",
+      "client_status": null,
+      "max_sends": 0,
+      "terminal_states": [],
+      "expected_holds": [],
+      "residue": [],
+      "restart_check": "nothing was recorded or sent"
+    },
+    {
+      "barrier": "after_reserve_before_dispatch",
+      "mode": {"write": "BEFORE UPDATE OF state ON attempts WHEN NEW.state = 'dispatch_intent'"},
+      "request": "message",
+      "client_status": null,
+      "max_sends": 0,
+      "terminal_states": ["completed"],
+      "expected_holds": ["released"],
+      "residue": ["hold", "release"],
+      "restart_check": "the hold was never sent, and the journal shows its release"
+    },
+    {
+      "barrier": "after_durable_dispatch",
+      "mode": {"provider": {"fault": "stall"}},
+      "request": "message",
+      "client_status": null,
+      "max_sends": 1,
+      "terminal_states": ["unresolved"],
+      "expected_holds": ["held"],
+      "residue": ["hold"],
+      "restart_check": "sent without a receipt: unresolved, still held, never sent again"
+    },
+    {
+      "barrier": "before_first_byte",
+      "mode": {"provider": {"response": {"headers": {"content-type": "text/event-stream"}, "chunks": [{"delay_ms": 600000, "text": "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"}]}}},
+      "request": "stream",
+      "client_status": 200,
+      "max_sends": 1,
+      "terminal_states": ["unresolved"],
+      "expected_holds": ["held"],
+      "residue": ["hold"],
+      "restart_check": "sent without a receipt: unresolved, still held, never sent again"
+    },
+    {
+      "barrier": "before_final_event",
+      "mode": {"provider": {"response": {"headers": {"content-type": "text/event-stream"}, "chunks": [{"text": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_j04\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"mock-small\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\n"}, {"delay_ms": 600000, "text": "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"}]}}},
+      "request": "stream",
+      "client_status": 200,
+      "max_sends": 1,
+      "terminal_states": ["unresolved"],
+      "expected_holds": ["held"],
+      "residue": ["hold"],
+      "restart_check": "the committed answer breaks off and nothing replaces it"
+    },
+    {
+      "barrier": "during_settlement",
+      "mode": {"write": "BEFORE INSERT ON ledger_journal WHEN NEW.kind = 'charge'"},
+      "request": "message",
+      "client_status": null,
+      "max_sends": 1,
+      "terminal_states": ["unresolved"],
+      "expected_holds": ["held"],
+      "residue": ["hold"],
+      "restart_check": "a receipt that was not recorded settles nothing"
+    },
+    {
+      "barrier": "during_policy_update",
+      "mode": {"write": "BEFORE INSERT ON policy_active"},
+      "request": "policy",
+      "client_status": null,
+      "max_sends": 0,
+      "terminal_states": [],
+      "expected_holds": [],
+      "residue": [],
+      "restart_check": "no half-activated policy: none is active and no activation is audited"
+    }
+  ]
+}

@@ -5,7 +5,7 @@
 use std::{
     ffi::OsString,
     fs::{self, DirBuilder, OpenOptions},
-    io::{self, Read},
+    io,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::Arc,
@@ -21,6 +21,9 @@ use crate::{
     sqlite::{DATABASE_FILE, sync_directory},
     store_error,
 };
+
+/// The migration that added workspace members and tokens.
+const ACCESS_SCHEMA: i64 = 19;
 
 /// The files a restore reads. The lists are the current ones, never copies
 /// taken with the backup.
@@ -185,7 +188,7 @@ fn copy(from: &Path, to: &Path) -> io::Result<()> {
     if !fs::symlink_metadata(from)?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let mut from = fs::File::open(from)?.take(u64::MAX);
+    let mut from = fs::File::open(from)?;
     let mut to = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -233,6 +236,20 @@ async fn check(database: &Path) -> Result<i64, RestoreError> {
             return Err(RestoreError::Schema);
         }
         schema = schema.max(version);
+    }
+    // Members or tokens with no list recorded for them: what was replaced or
+    // revoked is unknown, and any list offered would be adopted as theirs.
+    if schema >= ACCESS_SCHEMA {
+        let unlisted: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM workspace_access) AND NOT EXISTS \
+             (SELECT 1 FROM workspace_audit WHERE action = 'revocation_list')",
+        )
+        .fetch_one(&mut c)
+        .await
+        .map_err(damaged)?;
+        if unlisted {
+            return Err(RestoreError::Revocations);
+        }
     }
     c.close().await.map_err(damaged)?;
     Ok(schema)
