@@ -40,6 +40,9 @@ fn plan() -> SamplePlan {
         pilot_discordance_basis_points: 500,
         families_target: 982,
         p95_budget_ms: 3_000,
+        cohort_basis_points: 500,
+        window_ms: 1_000,
+        cohort_runs: 10,
         created_at_unix_ms: 1_000,
         expires_at_unix_ms: 10_000,
     }

@@ -1,30 +1,83 @@
 //! Freezes what a job recorded into the plain inputs of [`crate::metrics`].
 //! It only reads: nothing is recovered, run or settled.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use zipthink_accounting::{AccountBasis, Category, Charge, HoldState};
-use zipthink_core::{JobId, ProjectId, StoreError, policy::Usd};
+use zipthink_core::{
+    JobId, NativeEnvelope, ProjectId, Protocol, StoreError, capability::NativeFeatures, policy::Usd,
+};
 
-use super::{CellState, JobError, JobEvent, JobMode, Jobs};
+use super::{CellState, JobError, JobEvent, JobMode, Jobs, MAX_OUTPUT_TOKENS};
 use crate::{
+    cases::Split,
     metrics::{self, Amount, Outcome, ReportInput, ReportV1, Settlement, Spend, Times, Tokens},
     score::ScoreStage,
-    variants::{CacheSeen, Group, compact::wrong_answer, pairings},
+    variants::{CacheSeen, Controls, Group, compact::wrong_answer, original_request, pairings},
 };
 
 impl Jobs {
     /// The report of a job as recorded now. Its ID is the job's ID. Another
     /// project's job is `NotFound`.
     pub async fn report(&self, project: &ProjectId, job: JobId) -> Result<ReportV1, JobError> {
-        let record = self.parts.queue.job(project.clone(), job.clone()).await?;
+        self.report_on(project, job, false).await
+    }
+
+    /// The report over held-out cases only, which is what a promotion may rest
+    /// on. The judge's cost stays that of the whole job.
+    pub async fn report_held_out(
+        &self,
+        project: &ProjectId,
+        job: JobId,
+    ) -> Result<ReportV1, JobError> {
+        self.report_on(project, job, true).await
+    }
+
+    /// Every request feature the suite's held-out cases use, or `None` if the
+    /// suite cannot be loaded or a case has a request nothing recognizes.
+    pub async fn held_out_features(&self, digest: &str, model: &str) -> Option<BTreeSet<String>> {
+        let suite = self.suite(digest).await?;
+        let controls = Controls {
+            model: model.to_owned(),
+            cheap_model: None,
+            effort: None,
+            max_output_tokens: MAX_OUTPUT_TOKENS,
+            helper: None,
+            renderer: None,
+        };
+        let mut used = BTreeSet::new();
+        for case in suite.cases().iter().filter(|c| c.split() == Split::HeldOut) {
+            let request = original_request(&case.provider_input(), &controls);
+            let native = NativeEnvelope::parse(Protocol::AnthropicMessages, request).ok()?;
+            let features = NativeFeatures::of(&native);
+            used.extend(features.features()?.iter().map(|f| f.as_str().to_owned()));
+        }
+        Some(used)
+    }
+
+    async fn report_on(
+        &self,
+        project: &ProjectId,
+        job: JobId,
+        held_out: bool,
+    ) -> Result<ReportV1, JobError> {
+        let mut record = self.parts.queue.job(project.clone(), job.clone()).await?;
         let suite = self.suite(&record.suite_digest).await;
         let suite = suite.ok_or(JobError::Invalid {
             field: "suite",
             reason: "not_available",
         })?;
-        let trials = self.trials(project, job.clone()).await?;
-        let scores = self.scores(project, job.clone()).await?;
+        let mut trials = self.trials(project, job.clone()).await?;
+        let mut scores = self.scores(project, job.clone()).await?;
+        if held_out {
+            record.cells.retain(|cell| {
+                let case = suite.case(&cell.case_id);
+                case.is_some_and(|c| c.split() == Split::HeldOut)
+            });
+            let kept: BTreeSet<u32> = record.cells.iter().map(|c| c.ordinal).collect();
+            trials.retain(|t| kept.contains(&t.ordinal));
+            scores.retain(|s| kept.contains(&s.score.trial.ordinal));
+        }
         let (events, _) = self.events(project, job.clone(), 0, u32::MAX).await?;
         let pairs = pairings(&record.cells, &trials);
         // Every trial of an arm asks for the same model, so a failed one has it

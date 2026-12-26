@@ -9,6 +9,7 @@ pub mod content;
 pub mod history;
 mod memory;
 mod policies;
+mod promotions;
 mod redact;
 mod responses;
 mod restore;
@@ -27,6 +28,7 @@ pub use history::{
 };
 pub use memory::MemoryStore;
 pub use policies::{ActivePointer, POLICY_LIST_LIMIT, PolicyEvent, PolicyRevision};
+pub use promotions::{PromotionGuard, PromotionRow};
 pub use responses::ResponseOwner;
 pub use restore::{RestoreError, RestoreSource, Restoring};
 pub use revocations::{ACCESS_REVOCATION_FILE, AccessRevocations};

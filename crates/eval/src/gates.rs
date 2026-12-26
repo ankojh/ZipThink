@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use zipthink_core::Fingerprint;
 
 use crate::{
     cases::TaskProfile,
@@ -34,6 +35,18 @@ pub const DRILLS: [&str; 9] = [
     "rollback",
     "compatibility",
 ];
+
+/// A revision that changes whenever one of these sources does.
+pub fn source_revision(sources: &[&[u8]]) -> String {
+    let digest = Fingerprint::of(sources);
+    let hex = digest.as_bytes()[..8].iter().map(|b| format!("{b:02x}"));
+    format!("src-{}", hex.collect::<String>())
+}
+
+/// The revision of the deterministic scorer.
+pub fn scorer_revision() -> String {
+    source_revision(&[include_bytes!("score.rs")])
+}
 
 /// Everything one result holds for. A change to any field is another result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +107,11 @@ pub struct SamplePlan {
     pub families_target: u64,
     /// The largest p95 end-to-end time of the candidate.
     pub p95_budget_ms: u64,
+    /// The share of tasks a first activation optimizes, in basis points.
+    pub cohort_basis_points: u32,
+    /// How long, and how many optimized runs, before the cohort may grow.
+    pub window_ms: u64,
+    pub cohort_runs: u64,
     pub created_at_unix_ms: u64,
     pub expires_at_unix_ms: u64,
 }

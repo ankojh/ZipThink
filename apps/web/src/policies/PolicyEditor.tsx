@@ -8,6 +8,7 @@ import { QueryStatus } from "../app/QueryStatus";
 import { useSession } from "../app/SessionProvider";
 import { Link, useSearch } from "../app/router";
 import { useQuery } from "../app/query";
+import { Gates } from "../experiments/gates/Gates";
 import { ConflictReview, type Theirs } from "./ConflictReview";
 import { DiffTable } from "./DiffTable";
 import { FieldRow } from "./FieldRow";
@@ -54,6 +55,12 @@ export function PolicyEditor({ id }: { id: string }) {
   const connections = useQuery<{ items: { alias: string }[] }>("connections", (signal) =>
     api.listConnections({ signal }),
   );
+  const promotions = useQuery<Schemas["PromotionList"]>(
+    "/zipthink/v1/promotions",
+    (signal) => api.listPromotions({ signal }),
+    { fresh: true },
+  );
+  const [evidence, setEvidence] = useState("");
   // `null` for a policy with no revision yet.
   const [server, setServer] = useState<Shown | null>();
   const [edit, setEdit] = useState<Loaded>();
@@ -267,12 +274,17 @@ export function PolicyEditor({ id }: { id: string }) {
     });
 
   const current = saved?.key === key ? saved.revision : null;
+  const approval = promotions.data?.promotions.find((p) => p.id === evidence);
   const result = checked?.key === key ? checked : undefined;
 
   const activate = () =>
     run(async () => {
       try {
-        await api.activatePolicy(id, { revision: current!, expected_active: edit.base });
+        await api.activatePolicy(id, {
+          revision: current!,
+          expected_active: edit.base,
+          evidence_id: needsApproval ? approval?.id : null,
+        });
       } catch (error) {
         if (error instanceof ZipThinkError && error.reason === "promotion_not_approved") {
           setBlocked(problem(error));
@@ -280,6 +292,7 @@ export function PolicyEditor({ id }: { id: string }) {
         await read();
         return;
       }
+      promotions.reload();
       // Only what the server then says is shown as active.
       const shown = await read();
       if (shown?.active === current) {
@@ -310,13 +323,15 @@ export function PolicyEditor({ id }: { id: string }) {
   };
 
   const locked = busy || stale;
+  const needsApproval = result?.after.needs_approval !== false;
   const off = (): string | undefined => {
     if (blocked) return blocked;
     if (stale) return "Review the newer revision first.";
     if (!result) return "Check the draft first.";
-    // An answer that does not say counts as not approved.
-    if (result.after.needs_approval !== false) {
-      return "Not approved: active mode with this strategy needs a promotion approval, and this release has no way to give one.";
+    // An answer that does not say counts as needing approval. The server
+    // decides whether the chosen record gives it.
+    if (needsApproval && !approval) {
+      return "Not approved: active mode with this strategy needs a promotion approval.";
     }
     if (!current) return "Save the draft first.";
     return current === active ? "This revision is already active." : undefined;
@@ -386,6 +401,28 @@ export function PolicyEditor({ id }: { id: string }) {
           </fieldset>
         ))}
       </form>
+      {result && needsApproval && (
+        <label className="field">
+          Promotion record
+          <select
+            value={evidence}
+            onChange={(event) => {
+              setEvidence(event.target.value);
+              setBlocked(undefined);
+              setRefused(undefined);
+            }}
+          >
+            <option value="">None chosen</option>
+            {promotions.data?.promotions
+              .filter((p) => p.blockers.length === 0)
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.id} (workload {p.policy_id})
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
       <p className="actions">
         <button type="button" disabled={busy} onClick={() => void check()}>
           Check draft
@@ -415,6 +452,7 @@ export function PolicyEditor({ id }: { id: string }) {
         />
       )}
       <Preview id={id} revision={current} />
+      <Gates workload={id} records={promotions.data} reload={promotions.reload} />
     </>
   );
 }

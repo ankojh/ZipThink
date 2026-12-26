@@ -295,6 +295,11 @@ impl Controls {
         }
     }
 
+    /// The policies, for the send path and for withdrawing an approval.
+    pub(crate) fn policies(&self) -> Option<&Arc<Policies>> {
+        self.policies.as_ref()
+    }
+
     /// The project this gateway serves.
     pub fn project(&self) -> &ProjectId {
         &self.parts.project

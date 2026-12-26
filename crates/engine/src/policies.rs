@@ -15,43 +15,21 @@ use http::{HeaderMap, header};
 use tokio::sync::Mutex;
 use zipthink_core::{
     AuditId, Clock, ErrorCode, EvidenceRef, FieldError, InstallationConfig, PrincipalId, ProjectId,
-    Protocol, ReasonCode, StoreError,
+    ReasonCode, StoreError,
     capability::Registry,
     config::Connection,
     policy::{Alias, EffectivePolicy, Mode, PartialPolicy, Storage, Strategy, compile_policy},
 };
+use zipthink_eval::gates::EvidenceKey;
 use zipthink_store::{ActivePointer, PolicyEvent, PolicyRevision, SqliteStore};
 
+use crate::promotion::{Declined, Promotion, Promotions};
+
 /// The policy of a request that names none.
-const DEFAULT_ID: &str = "default";
+pub(crate) const DEFAULT_ID: &str = "default";
 const MAX_ID: usize = 64;
 /// The longest document the parser takes.
 const MAX_DOCUMENT_BYTES: usize = 64 * 1024;
-
-/// What a promotion approval would have to cover.
-#[derive(Debug, Clone, Copy)]
-pub struct GateAsk<'a> {
-    pub workload: &'a str,
-    /// The effective main model, `requested` for the client's own.
-    pub model: &'a str,
-    pub protocol: Protocol,
-    /// The effective revision, as runs record it.
-    pub policy_revision: &'a str,
-}
-
-/// Whether live optimization has passed its promotion gate.
-pub trait Gate: Send + Sync {
-    fn approves(&self, ask: &GateAsk<'_>) -> bool;
-}
-
-/// Nothing is approved until there is evidence to judge.
-pub struct DenyAll;
-
-impl Gate for DenyAll {
-    fn approves(&self, _: &GateAsk<'_>) -> bool {
-        false
-    }
-}
 
 /// An active policy: its snapshot, or why it no longer compiles.
 type Slot = Result<Arc<EffectivePolicy>, FieldError>;
@@ -101,7 +79,8 @@ pub struct Policies {
     pub base: Arc<EffectivePolicy>,
     connections: Vec<Connection>,
     registry: Registry,
-    gate: Box<dyn Gate>,
+    /// Without it nothing that needs approval can be activated.
+    promotions: Option<Arc<Promotions>>,
     pub store: Arc<SqliteStore>,
     clock: Arc<dyn Clock>,
     live: RwLock<BTreeMap<String, Slot>>,
@@ -125,7 +104,7 @@ impl Policies {
             base: Arc::new(config.effective_policy().clone()),
             connections: config.connections.clone(),
             registry,
-            gate: Box::new(DenyAll),
+            promotions: None,
             store,
             clock,
             live: RwLock::default(),
@@ -170,9 +149,9 @@ impl Policies {
         if document.revision() != pointer.revision {
             return Err(rejected("$", "stored_document_changed"));
         }
-        let effective = self.compile(&document)?;
-        self.gated(&pointer.policy_id, &effective)?;
-        Ok(Arc::new(effective))
+        // An approval that has lapsed does not stop the policy from loading:
+        // each request is admitted or sent as it came.
+        Ok(Arc::new(self.compile(&document)?))
     }
 
     /// The document over the installation policy, refusing whatever could not
@@ -245,17 +224,47 @@ impl Policies {
         policy.mode == Mode::Active && policy.strategy != Strategy::Direct
     }
 
-    fn gated(&self, id: &str, effective: &EffectivePolicy) -> Result<(), FieldError> {
-        let ask = GateAsk {
-            workload: id,
-            model: effective.policy().main_model.as_str(),
-            protocol: Protocol::AnthropicMessages,
-            policy_revision: effective.revision(),
-        };
-        if Self::needs_approval(effective) && !self.gate.approves(&ask) {
-            return Err(rejected("mode", "promotion_not_approved"));
+    /// What a stored revision resolves to under the installation policy.
+    pub async fn effective(&self, id: &str, revision: &str) -> Result<EffectivePolicy, Refused> {
+        let document = self.document(id, revision).await?;
+        let document = PartialPolicy::from_json(document.as_bytes()).map_err(|_| Refused::Store)?;
+        self.compile(&document)
+            .map_err(|field| invalid("revision", &field.reason))
+    }
+
+    pub fn with_promotions(mut self, promotions: Arc<Promotions>) -> Self {
+        self.promotions = Some(promotions);
+        self
+    }
+
+    pub fn promotions(&self) -> Option<&Arc<Promotions>> {
+        self.promotions.as_ref()
+    }
+
+    /// The approval that activating `effective` under `evidence` rests on: the
+    /// records, the one named, and what would run.
+    fn approval(
+        &self,
+        id: &str,
+        effective: &EffectivePolicy,
+        evidence: Option<&EvidenceRef>,
+    ) -> Result<(&Arc<Promotions>, String, EvidenceKey), FieldError> {
+        let policy = effective.policy();
+        if !matches!(policy.strategy, Strategy::Input | Strategy::Adaptive) {
+            return Err(rejected("strategy", "strategy_has_no_live_route"));
         }
-        Ok(())
+        let none = || rejected("mode", "promotion_not_approved");
+        let promotions = self.promotions.as_ref().ok_or_else(none)?;
+        let record = evidence
+            .and_then(|e| promotions.get(e.as_str()).ok())
+            .ok_or_else(none)?;
+        let model = policy.main_model.as_str();
+        let model = (model != Alias::REQUESTED).then_some(model);
+        let now = promotions.activation_key(&record, id, effective.revision(), model);
+        match promotions.blockers(&record, Some(&now)).first() {
+            Some(first) => Err(rejected("evidence_id", first)),
+            None => Ok((promotions, record.id, now)),
+        }
     }
 
     pub fn read(
@@ -331,7 +340,13 @@ impl Policies {
         let unprocessable = |error| Refused::Invalid(ErrorCode::Unsupported, error);
         let document = PartialPolicy::from_json(document.as_bytes()).map_err(unprocessable)?;
         let effective = self.compile(&document).map_err(unprocessable)?;
-        self.gated(id, &effective).map_err(unprocessable)?;
+        let approval = match Self::needs_approval(&effective) {
+            true => Some(
+                self.approval(id, &effective, change.evidence.as_ref())
+                    .map_err(unprocessable)?,
+            ),
+            false => None,
+        };
         let audit_id: String = AuditId::generate().map_err(|_| Refused::Store)?.into();
         let event = PolicyEvent {
             audit_id: audit_id.clone(),
@@ -348,10 +363,29 @@ impl Policies {
             reason_code: change.reason,
             at_unix_ms: self.now()?,
         };
-        let written = self
-            .store
-            .activate_policy(&self.project, id, change.expected, event);
-        match written.await {
+        let written = match approval {
+            None => {
+                let store = &self.store;
+                store
+                    .activate_policy(&self.project, id, change.expected, event)
+                    .await
+            }
+            Some((promotions, record, now)) => {
+                let (revision, expected) = (&event.revision, change.expected.as_deref());
+                let row = promotions
+                    .activation_row(&record, revision, expected, &event.actor)
+                    .map_err(|_| Refused::Store)?;
+                let guard = promotions.guard(&record, now);
+                let written = self
+                    .store
+                    .activate_promoted(&self.project, id, change.expected, event, row, guard)
+                    .await;
+                promotions.refresh().await?;
+                promotions.clear_samples(&record);
+                written
+            }
+        };
+        match written {
             Ok(()) => {
                 self.install(id, Some(Ok(Arc::new(effective))));
                 Ok(audit_id)
@@ -365,6 +399,62 @@ impl Policies {
                 _ => Err(Refused::Store),
             },
         }
+    }
+
+    /// Withdraws an approval after a critical event. Memory first, so that no
+    /// further request is optimized even if the write fails; then the record,
+    /// and the pointer back to a rollback target that needs no approval.
+    pub async fn withdraw(
+        &self,
+        record_id: &str,
+        reason: &str,
+        actor: &PrincipalId,
+    ) -> Result<(), Declined> {
+        let promotions = self.promotions.as_ref().ok_or(Declined::NotFound)?;
+        let record = promotions.get(record_id)?;
+        promotions.mark_withdrawn(record_id, reason);
+        let _held = self.changes.lock().await;
+        let actor = String::from(actor.clone());
+        let row = promotions.withdrawal_row(record_id, reason, &actor)?;
+        let workload = record.plan.key.workload.clone();
+        let rollback = self.rollback_of(&record, reason, actor).await;
+        self.store
+            .withdraw_promotion(&self.project, row, rollback)
+            .await?;
+        promotions.refresh().await?;
+        self.refresh(&workload).await?;
+        Ok(())
+    }
+
+    /// The pointer move of a withdrawal, if the target can be served without
+    /// approval.
+    async fn rollback_of(
+        &self,
+        record: &Promotion,
+        reason: &str,
+        actor: String,
+    ) -> Option<(String, String, PolicyEvent)> {
+        let cohort = record.cohort.as_ref()?;
+        let workload = record.plan.key.workload.clone();
+        let target = cohort.rollback.clone()?;
+        let document = self.document(&workload, &target).await.ok()?;
+        let document = PartialPolicy::from_json(document.as_bytes()).ok()?;
+        let effective = self.compile(&document).ok()?;
+        if Self::needs_approval(&effective) {
+            return None;
+        }
+        let event = PolicyEvent {
+            audit_id: AuditId::generate().ok()?.into(),
+            action: "rollback".into(),
+            revision: target,
+            previous: None,
+            effective_revision: effective.revision().into(),
+            evidence_id: Some(record.id.clone()),
+            actor,
+            reason_code: reason.into(),
+            at_unix_ms: self.now().ok()?,
+        };
+        Some((workload, cohort.revision.clone(), event))
     }
 
     /// Reads the pointer behind all queued writes and serves what it names. On

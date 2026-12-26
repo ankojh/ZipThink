@@ -2,6 +2,7 @@
 //! counts, amounts and times, never content, principals or keys.
 
 use std::{
+    collections::BTreeSet,
     ffi::OsString,
     path::{Path, PathBuf},
     process::ExitCode,
@@ -17,7 +18,8 @@ use zipthink_core::{
 };
 use zipthink_server::SystemClock;
 use zipthink_store::{
-    BypassChange, ContentStore, RestoreSource, Restoring, SqliteStore, sqlite::DATABASE_FILE,
+    BypassChange, ContentStore, PromotionRow, RestoreSource, Restoring, SqliteStore,
+    sqlite::DATABASE_FILE,
 };
 
 use crate::{native::DATA_DIRECTORY, usage};
@@ -223,7 +225,7 @@ async fn restore(
 }
 
 /// The restored ledger must replay to its totals, and the gateway must start in
-/// bypass. Holds of attempts that were never marked for dispatch are released.
+/// bypass, with every promotion invalidated. Holds of attempts that were never marked for dispatch are released.
 async fn verify_and_bypass(
     store: Arc<SqliteStore>,
     clock: Arc<dyn Clock>,
@@ -251,5 +253,20 @@ async fn verify_and_bypass(
         .set_bypass(&project, current.map_or(0, |c| c.revision), &change)
         .await
         .map_err(failed)?;
+    // What was withdrawn after the backup is not in it, so nothing restored
+    // approves anything.
+    let rows = store.promotion_rows(&project).await.map_err(failed)?;
+    let records: BTreeSet<String> = rows.into_iter().map(|r| r.record_id).collect();
+    for record_id in records {
+        let row = PromotionRow {
+            record_id,
+            kind: "invalidated".into(),
+            body: json!({ "reason": "restored" }).to_string(),
+            actor: change.principal.clone().into(),
+            at_unix_ms: i64::try_from(change.at_unix_ms).unwrap_or(i64::MAX),
+        };
+        let appended = store.append_promotion(&project, row, Box::new(|_| true));
+        appended.await.map_err(failed)?;
+    }
     Ok(figures)
 }

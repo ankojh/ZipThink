@@ -498,6 +498,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/zipthink/v1/promotions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPromotions"];
+        put?: never;
+        post: operations["planPromotion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/zipthink/v1/promotions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPromotion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/zipthink/v1/promotions/{id}/job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["attachPromotionJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/zipthink/v1/promotions/{id}/attestations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["attestPromotion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/zipthink/v1/promotions/{id}/critical": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reportCriticalEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/zipthink/v1/promotions/{id}/grow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["growPromotion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/messages": {
         parameters: {
             query?: never;
@@ -1549,6 +1645,77 @@ export interface components {
             };
             alerts: components["schemas"]["OperationAlert"][];
             export: boolean;
+        };
+        Promotion: {
+            id: string;
+            policy_id: string;
+            revision: string;
+            /** @description The frozen sample plan and its evidence key. */
+            plan: Record<string, never>;
+            job_id: string | null;
+            evidence: string | null;
+            studies: Record<string, never>[];
+            decision: {
+                /** @enum {string} */
+                verdict: "pass" | "fail" | "inconclusive";
+                checks: {
+                    name: string;
+                    /** @enum {string} */
+                    verdict: "pass" | "fail" | "inconclusive";
+                    reason?: string | null;
+                    attested?: unknown;
+                }[];
+            } | null;
+            attested: {
+                drill: string;
+                reference: string;
+                date: string;
+                actor: string;
+            }[];
+            invalidated: string | null;
+            /** @description Why the record approves nothing now. Empty if it does. */
+            blockers: string[];
+            cohort: {
+                revision: string;
+                basis_points: number;
+                started_at_unix_ms: number;
+                rollback: string | null;
+                paused: string | null;
+                runs: number;
+            } | null;
+            active: boolean;
+        };
+        PromotionList: {
+            promotions: components["schemas"]["Promotion"][];
+            drills: string[];
+        };
+        PromotionPlan: {
+            policy_id: string;
+            revision: string;
+            main_model: string;
+            population: string;
+            suite_digest: string;
+            variant: string;
+            pilot_discordance_basis_points: number;
+            p95_budget_ms: number;
+            expires_in_days: number;
+            cohort_basis_points: number;
+            window_ms: number;
+            cohort_runs: number;
+        };
+        PromotionJob: {
+            job_id: string;
+        };
+        PromotionAttestation: {
+            drill: string;
+            reference: string;
+            date: string;
+        };
+        PromotionCritical: {
+            reason_code?: string | null;
+        };
+        PromotionGrowth: {
+            basis_points: number;
         };
         /** SafeError */
         "error.schema": {
@@ -2995,6 +3162,190 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PolicyConflict"];
+                };
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    listPromotions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionList"];
+                };
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    planPromotion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionPlan"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Promotion"];
+                };
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    getPromotion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Promotion"];
+                };
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    attachPromotionJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionJob"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Promotion"];
+                };
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    attestPromotion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionAttestation"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Promotion"];
+                };
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    reportCriticalEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionCritical"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Promotion"];
+                };
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    growPromotion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionGrowth"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Promotion"];
                 };
             };
             default: components["responses"]["Refused"];
