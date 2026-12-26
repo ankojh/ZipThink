@@ -24,7 +24,7 @@
         "client_version": "LoopbackClient / hyper 1.13.1",
         "client_revision": "5873dfa4077272e1720bf9f48bd241fb3d2dabcbd894da14f3f66bae9eae977f",
         "adapter_revision": "bdd9bac0a391372a915baa553c35e0f2591e2b1b6a5aacc89514f7742cd12b12",
-        "dependencies": "0b9520e5933bd7233efd1fe4e3ca5363953bdf1734b67eb449ae399c58c697e6",
+        "dependencies": "9bad9a767d2238b7e03caac74cb80c826562a50dff836403b71236af97f45412",
         "test_path": "crates/server/tests/compat.rs",
         "test_revision": "41ea6165e31ed912778b3e9129a26d80e0d292a2dee02619306039457aa77827"
       },
@@ -56,7 +56,7 @@
         "client_version": "LoopbackClient / hyper 1.13.1",
         "client_revision": "5873dfa4077272e1720bf9f48bd241fb3d2dabcbd894da14f3f66bae9eae977f",
         "adapter_revision": "bdd9bac0a391372a915baa553c35e0f2591e2b1b6a5aacc89514f7742cd12b12",
-        "dependencies": "0b9520e5933bd7233efd1fe4e3ca5363953bdf1734b67eb449ae399c58c697e6",
+        "dependencies": "9bad9a767d2238b7e03caac74cb80c826562a50dff836403b71236af97f45412",
         "test_path": "crates/server/tests/compat.rs",
         "test_revision": "41ea6165e31ed912778b3e9129a26d80e0d292a2dee02619306039457aa77827"
       },
@@ -85,7 +85,7 @@
         "client_version": "LoopbackClient / hyper 1.13.1",
         "client_revision": "5873dfa4077272e1720bf9f48bd241fb3d2dabcbd894da14f3f66bae9eae977f",
         "adapter_revision": "d6222a49b9e2927860221161e973d7653828bd4daca41c780922b6b95296e311",
-        "dependencies": "0b9520e5933bd7233efd1fe4e3ca5363953bdf1734b67eb449ae399c58c697e6",
+        "dependencies": "9bad9a767d2238b7e03caac74cb80c826562a50dff836403b71236af97f45412",
         "test_path": "crates/server/tests/compat.rs",
         "test_revision": "41ea6165e31ed912778b3e9129a26d80e0d292a2dee02619306039457aa77827"
       },
@@ -114,7 +114,7 @@
         "client_version": "LoopbackClient / hyper 1.13.1",
         "client_revision": "5873dfa4077272e1720bf9f48bd241fb3d2dabcbd894da14f3f66bae9eae977f",
         "adapter_revision": "2d297d4367103540f563bfd6c26c6ba2675599f8d61fda82e08896ec23f25f34",
-        "dependencies": "0b9520e5933bd7233efd1fe4e3ca5363953bdf1734b67eb449ae399c58c697e6",
+        "dependencies": "9bad9a767d2238b7e03caac74cb80c826562a50dff836403b71236af97f45412",
         "test_path": "crates/server/tests/compat.rs",
         "test_revision": "41ea6165e31ed912778b3e9129a26d80e0d292a2dee02619306039457aa77827"
       },
