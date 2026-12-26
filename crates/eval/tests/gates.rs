@@ -2,7 +2,10 @@
 
 use zipthink_eval::{
     cases::TaskProfile,
-    gates::{Attestation, DRILLS, EvidenceKey, Record, SamplePlan, Study, Verdict, assess},
+    gates::{
+        Attestation, DRILLS, EvidenceKey, Record, SamplePlan, Study, Verdict, assess,
+        families_needed,
+    },
     metrics::{Evidence, Exact},
 };
 
@@ -125,4 +128,79 @@ fn test_j05_1() {
     assert_eq!(metered.blockers(&key(), false, 10_000), ["expired"]);
     let kept: Record = serde_json::from_slice(&serde_json::to_vec(&metered).unwrap()).unwrap();
     assert_eq!(kept, metered);
+}
+
+/// The verdict of one study and the reasons of the checks that did not pass.
+fn judged(change: impl FnOnce(&mut Study)) -> (Verdict, Vec<String>) {
+    let mut changed = study(Evidence::Metered);
+    change(&mut changed);
+    let decision = assess(&plan(), &[changed], &attested());
+    let reasons = decision.checks.into_iter().filter_map(|c| c.reason);
+    (decision.verdict, reasons.collect())
+}
+
+#[test]
+fn test_j05_2() {
+    use Verdict::{Fail, Inconclusive, Pass};
+    let found = |verdict, reason: &str| (verdict, vec![reason.to_owned()]);
+
+    // Equality at every limit passes.
+    assert_eq!(judged(|_| {}), (Pass, Vec::new()));
+    // A five-point pilot discordance needs 982 families.
+    assert_eq!(families_needed(500), 982);
+
+    assert_eq!(
+        judged(|s| s.success_change_lower = Some(-210)),
+        found(Inconclusive, "quality_uncertain"),
+    );
+    // 36.47% cheaper and five points worse.
+    assert_eq!(
+        judged(|s| {
+            s.savings_percent = exact(3_647, 100);
+            s.savings_lower = Some(3_000);
+            s.success_change_points = exact(-5, 1);
+            s.success_change_lower = Some(-700);
+        }),
+        found(Fail, "quality_loss"),
+    );
+    // A zero baseline or no success gives no saving to prove.
+    assert_eq!(
+        judged(|s| (s.savings_percent, s.savings_lower) = (None, None)),
+        found(Inconclusive, "savings_unknown"),
+    );
+    assert_eq!(
+        judged(|s| s.savings_percent = exact(1_999, 100)),
+        found(Fail, "savings_below_target"),
+    );
+    assert_eq!(
+        judged(|s| s.p95_ratio = exact(121, 100)),
+        found(Fail, "latency_regression"),
+    );
+    assert_eq!(
+        judged(|s| s.p95_ms = Some(3_001)),
+        found(Fail, "latency_over_budget"),
+    );
+    assert_eq!(
+        judged(|s| s.families = 981),
+        found(Inconclusive, "too_few_families"),
+    );
+    assert_eq!(
+        judged(|s| s.incomplete = vec!["unknown_charges".into()]),
+        found(Inconclusive, "unknown_charges"),
+    );
+    assert_eq!(
+        judged(|s| s.success_interval_degenerate = true),
+        found(Inconclusive, "quality_uncertain"),
+    );
+    // One critical failure fails whatever else is missing.
+    let (verdict, reasons) = judged(|s| {
+        s.critical_failures = 1;
+        s.families = 1;
+    });
+    assert_eq!(verdict, Fail);
+    assert_eq!(reasons, ["critical_failure", "too_few_families"]);
+
+    // A drill nobody attests leaves the whole result open.
+    let decision = assess(&plan(), &[study(Evidence::Metered)], &attested()[1..]);
+    assert_eq!(decision.verdict, Inconclusive);
 }
