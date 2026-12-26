@@ -9,14 +9,16 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sqlx::SqliteConnection;
 use std::sync::Arc;
 use zipthink_core::{PrincipalId, ProjectId, StoreError};
-use zipthink_store::{SqliteStore, store_error};
+use zipthink_store::{AccessRevocations, SqliteStore, store_error};
 
 #[derive(Clone)]
 pub(crate) struct Access {
     pub store: Arc<SqliteStore>,
     pub project: ProjectId,
+    pub revoked: Arc<AccessRevocations>,
 }
 
 #[derive(Clone)]
@@ -98,9 +100,14 @@ impl Access {
         admin: String,
     ) -> Result<(), StoreError> {
         let project = self.project.to_string();
+        let revoked = self.revoked.clone();
         self.store
             .write(move |c| {
                 Box::pin(async move {
+                    let (project_id, admin_subject) = (project.clone(), admin);
+                    // Before anything is served: an older copy of the database
+                    // gets no revoked principal back.
+                    revoked.apply(c).await?;
                     let created = sqlx::query("INSERT OR IGNORE INTO workspace VALUES(?,?,?)")
                         .bind(&project)
                         .bind(&issuer)
@@ -115,7 +122,7 @@ impl Access {
                              VALUES(?,?,0,?,'admin',0,unixepoch()+31536000,1,NULL)",
                         )
                         .bind(&project)
-                        .bind(admin)
+                        .bind(&admin_subject)
                         .bind(principal()?)
                         .execute(&mut *c)
                         .await
@@ -124,12 +131,13 @@ impl Access {
                         sqlx::query(
                             "SELECT 1 FROM workspace WHERE project=? AND issuer=? AND client=?",
                         )
-                        .bind(project)
+                        .bind(&project)
                         .bind(issuer)
                         .bind(client)
                         .fetch_one(&mut *c)
                         .await
                         .map_err(store_error)?;
+                        recover_admin(c, &revoked, &project_id, &admin_subject).await?;
                     }
                     Ok(())
                 })
@@ -180,6 +188,79 @@ impl Access {
             expires,
         })
     }
+}
+
+/// A listed principal that the database still calls an administrator was ended
+/// by [`AccessRevocations::apply`]: a crash cut a change short, or this is an
+/// older copy. If that leaves no administrator, the configured subject gets a
+/// new grant, so that a restore or a crash locks nobody out for good. A change
+/// through the API never leaves that state, and expiry does not either.
+async fn recover_admin(
+    c: &mut SqliteConnection,
+    revoked: &AccessRevocations,
+    project: &str,
+    admin: &str,
+) -> Result<(), StoreError> {
+    let ended: Vec<(String, String)> = sqlx::query_as(
+        "SELECT subject,principal FROM workspace_access WHERE project=? AND service=0 AND \
+         role='admin' AND expires=0",
+    )
+    .bind(project)
+    .fetch_all(&mut *c)
+    .await
+    .map_err(store_error)?;
+    let ended: Vec<_> = ended
+        .into_iter()
+        .filter(|(_, id)| revoked.contains(id))
+        .collect();
+    if ended.is_empty() {
+        return Ok(());
+    }
+    let active = sqlx::query(
+        "SELECT 1 FROM workspace_access WHERE project=? AND service=0 AND role='admin' AND \
+         expires>unixepoch()",
+    )
+    .bind(project)
+    .fetch_optional(&mut *c)
+    .await
+    .map_err(store_error)?;
+    // Dealt with: a later expiry of every administrator is not this case.
+    for (subject, _) in ended {
+        sqlx::query(
+            "UPDATE workspace_access SET principal=? WHERE project=? AND service=0 AND subject=?",
+        )
+        .bind(principal()?)
+        .bind(project)
+        .bind(subject)
+        .execute(&mut *c)
+        .await
+        .map_err(store_error)?;
+    }
+    if active.is_some() {
+        return Ok(());
+    }
+    let target = principal()?;
+    sqlx::query(
+        "INSERT INTO workspace_access VALUES(?,?,0,?,'admin',0,unixepoch()+31536000,1,NULL) \
+         ON CONFLICT(project,service,subject) DO UPDATE SET principal=excluded.principal, \
+         role='admin', content=0, expires=excluded.expires, revision=revision+1",
+    )
+    .bind(project)
+    .bind(admin)
+    .bind(&target)
+    .execute(&mut *c)
+    .await
+    .map_err(store_error)?;
+    sqlx::query(
+        "INSERT INTO workspace_audit(project,actor,action,target,result) \
+         VALUES(?,'system','recover_admin',?,'ok')",
+    )
+    .bind(project)
+    .bind(target)
+    .execute(c)
+    .await
+    .map_err(store_error)?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -252,6 +333,7 @@ pub(crate) async fn change(
     };
     let verifier = secret.as_deref().map(|s| digest(s).to_vec());
     let project = access.project.to_string();
+    let revoked = access.revoked.clone();
     let result: Result<(), StoreError> = access
         .store
         .write(move |c| {
@@ -267,6 +349,16 @@ pub(crate) async fn change(
                 .bind(expires)
                 .bind(expires)
                 .fetch_one(&mut *c)
+                .await
+                .map_err(store_error)?;
+                let replaced: Option<String> = sqlx::query_scalar(
+                    "SELECT principal FROM workspace_access WHERE project=? AND service=? AND \
+                     subject=?",
+                )
+                .bind(&project)
+                .bind(service)
+                .bind(&subject)
+                .fetch_optional(&mut *c)
                 .await
                 .map_err(store_error)?;
                 let target = principal()?;
@@ -314,6 +406,12 @@ pub(crate) async fn change(
                 .execute(c)
                 .await
                 .map_err(store_error)?;
+                // Last, after every check, and on disk before the commit that
+                // the answer acknowledges.
+                if let Some(replaced) = replaced {
+                    let id = PrincipalId::new(replaced).map_err(|_| StoreError::Unavailable)?;
+                    revoked.add(&id)?;
+                }
                 Ok(())
             })
         })

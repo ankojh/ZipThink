@@ -159,6 +159,9 @@ pub fn run(
                     let Some(store) = native.storage() else {
                         return refuse("remote requires persistent storage");
                     };
+                    if let Err(error) = store.access_revocations().await {
+                        return refuse(&format!("remote access: {error}"));
+                    }
                     let Some(settings) =
                         zipthink_server::Remote::open(config.project.clone(), store, env).await
                     else {

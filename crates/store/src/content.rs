@@ -17,8 +17,6 @@ use std::{
     collections::HashSet,
     ffi::OsString,
     fmt,
-    fs::File,
-    io::{Read, Seek, SeekFrom, Write},
     path::Path,
     sync::{Arc, Mutex, MutexGuard, RwLock},
     time::Duration,
@@ -41,13 +39,13 @@ use zipthink_core::{
 use crate::{
     MemoryStore, OpenError, SqliteStore, millis, now,
     redact::{RULE, redact},
-    sqlite::{private_file, sync_directory},
+    revocations::ListFile,
     store_error,
 };
 
 /// The revocation list inside the data directory.
 pub const REVOCATION_FILE: &str = "content.revoked";
-const LIST_HEADER: &str = "zipthink-revocations 1 ";
+pub(crate) const LIST_HEADER: &str = "zipthink-revocations 1 ";
 /// Largest item that is captured.
 pub const MAX_ITEM_BYTES: usize = 8 * 1024 * 1024;
 /// Most items one cleanup call handles.
@@ -404,9 +402,7 @@ pub(crate) async fn check_key(
 /// The revocation list: a header naming it, then per line `project run`, or
 /// the digest of one source handle.
 pub(crate) struct RevocationList {
-    file: File,
-    /// Where the last complete entry ends.
-    end: u64,
+    file: ListFile,
     pub(crate) revoked: HashSet<(ProjectId, RunId)>,
     /// Digests of single source handles.
     pub(crate) revoked_sources: HashSet<String>,
@@ -417,38 +413,11 @@ impl RevocationList {
     /// `None` for a database that never had one, which may create it.
     fn open(directory: &Path, expected: Option<&str>) -> Result<(Self, String), ContentError> {
         let refused = ContentError::Revocations;
-        let path = directory.join(REVOCATION_FILE);
-        let mut file = private_file(&path, expected.is_none())
-            .map_err(|_| refused)?
-            .ok_or(refused)?;
-        let mut text = String::new();
-        file.read_to_string(&mut text).map_err(|_| refused)?;
-        // A line cut short by a crash was never acted on.
-        let complete = text.rfind('\n').map_or(0, |end| end + 1);
-        text.truncate(complete);
-        file.set_len(complete as u64).map_err(|_| refused)?;
-        file.seek(SeekFrom::End(0)).map_err(|_| refused)?;
-        if text.is_empty() {
-            if expected.is_some() {
-                return Err(refused);
-            }
-            let mut id = [0u8; 16];
-            getrandom::fill(&mut id).map_err(|_| refused)?;
-            text = format!("{LIST_HEADER}{:032x}\n", u128::from_be_bytes(id));
-            file.write_all(text.as_bytes())
-                .and_then(|()| file.sync_all())
-                .map_err(|_| refused)?;
-            sync_directory(directory).map_err(|_| refused)?;
-        }
-        let mut lines = text.lines();
-        let id = lines.next().and_then(|l| l.strip_prefix(LIST_HEADER));
-        let id = id.ok_or(refused)?.to_owned();
-        if expected.is_some_and(|expected| expected != id) {
-            return Err(refused);
-        }
+        let (file, id, entries) =
+            ListFile::open(directory, REVOCATION_FILE, LIST_HEADER, expected)?;
         let mut revoked = HashSet::new();
         let mut revoked_sources = HashSet::new();
-        for line in lines {
+        for line in entries.lines() {
             match line.split_once(' ') {
                 Some((project, run)) => {
                     let project = ProjectId::new(project).map_err(|_| refused)?;
@@ -460,10 +429,8 @@ impl RevocationList {
                 None => return Err(refused),
             }
         }
-        let end = text.len() as u64;
         let list = Self {
             file,
-            end,
             revoked,
             revoked_sources,
         };
@@ -476,7 +443,7 @@ impl RevocationList {
         if self.revoked.contains(&key) {
             return Ok(());
         }
-        self.append(&format!("{project} {run}\n"))?;
+        self.file.append(&format!("{project} {run}\n"))?;
         self.revoked.insert(key);
         Ok(())
     }
@@ -484,21 +451,9 @@ impl RevocationList {
     /// As [`Self::add`], for one source handle's digest.
     pub(crate) fn add_source(&mut self, digest: &str) -> Result<(), ContentError> {
         if !self.revoked_sources.contains(digest) {
-            self.append(&format!("{digest}\n"))?;
+            self.file.append(&format!("{digest}\n"))?;
             self.revoked_sources.insert(digest.to_owned());
         }
-        Ok(())
-    }
-
-    fn append(&mut self, line: &str) -> Result<(), ContentError> {
-        // Drops what an earlier failed write, on a full disk, left behind.
-        self.file
-            .set_len(self.end)
-            .and_then(|()| self.file.seek(SeekFrom::Start(self.end)))
-            .and_then(|_| self.file.write_all(line.as_bytes()))
-            .and_then(|()| self.file.sync_data())
-            .map_err(|_| ContentError::Unavailable)?;
-        self.end += line.len() as u64;
         Ok(())
     }
 }

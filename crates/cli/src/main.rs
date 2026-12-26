@@ -10,6 +10,7 @@ mod inspect;
 mod native;
 mod policy;
 mod report;
+mod restore;
 mod serve;
 
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
@@ -26,6 +27,9 @@ const USAGE: &str = "usage: zipthink --version
        zipthink compare --suite NAME --policies LIST [--offline] [--repeat N] [--seed N]
                         [--effort LEVEL] [--config PATH]
        zipthink compare ... --metered --max-spend USD --price-revision REV
+       zipthink backup --to FILE [--config PATH]
+       zipthink restore --from FILE --into DIR --content-revocations FILE
+                        --access-revocations FILE [--config PATH]
        zipthink report JOB_ID [--group-by workload] [--config PATH] [--json]
        zipthink bypass on|off|status [--reason CODE] [--listen IP:PORT] [--config PATH]
        zipthink policy list [ID] | validate|import ID FILE | export ID [--revision REV]
@@ -86,6 +90,10 @@ fn main() -> ExitCode {
     }
     if command == "report" {
         return report::run(rest, &env);
+    }
+    if command == "backup" || command == "restore" {
+        let command = if command == "backup" { "backup" } else { "restore" };
+        return restore::run(command, rest, &env);
     }
     if command == "bypass" {
         return bypass::run(rest, &env);

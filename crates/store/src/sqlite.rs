@@ -286,9 +286,9 @@ impl SqliteStore {
         }
     }
 
-    /// Writes a consistent copy of the database to a new private file. To
-    /// restore it, stop the store and copy it as [`DATABASE_FILE`] into an
-    /// empty private directory.
+    /// Writes a consistent copy of the database to a new private file. The
+    /// revocation lists are not copied: restore with [`crate::Restoring`] and
+    /// the current lists.
     pub async fn backup(&self, to: &Path) -> Result<(), StoreError> {
         let unavailable = |_| StoreError::Unavailable;
         let file = OpenOptions::new()
