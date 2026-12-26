@@ -119,17 +119,17 @@ Median 25.6 µs, p95 28.0 µs over 12000 choices. One measurement, Python, one m
 - Seed 2; 72 training rows from prj_a, prj_b, prj_c; price revision routing-rates-synthetic-1.
 - Split digest `25496c2d27ef04bd10bb8388b13e45c496369af7022a7014af153ac66fd1a972`
 - Dataset revision `8a33d9dd6e40ce67a918c4cea6df62c801d711da7c08a1aa5e78834854e4bc7d`
-- Model revision `8e3435daa8edf1aad8e862eb7f8ae99ab19d38fc613044d387d57132e4ae64c5`
+- Model revision `d4683a3afcd144950130640b1fbfbcd26b26293dff1a3898a6c9c2276b37eee9`
 - G02 source digest `f495818816958e3ec1e00bdf5b0f2c6a6becdf33a8cb480c2220c7b7b85b50fb`
 - Withdrawing prj_a gives dataset revision `17c7b030f20542c6…`, and this model is flagged for retraining.
 
 ## How the G02 fixture was made
 
-A temporary Rust test in `crates/planner/tests`, not committed, read `cases.json` and `rates.json`, built five candidates per case (`direct`; `input` with a helper reading the input and the main model 2/5 of it; `output` with 200 main tokens and a renderer; `both`; `outsider`, an `input` whose helper is on a disallowed connection), ran `estimate` with certain stage probability and fixed output tokens, then `select` with `Purpose::Comparison`, `strategy: adaptive` and the case's spend cap. `allowed` is every route with no permission or limit reason. Supported capability resolutions were assumed.
+`research/routing/freeze_g02.rs` (steps in its header; not part of the Cargo workspace) reads `cases.json` and `rates.json`, builds five candidates per case (`direct`; `input` with a helper reading the input and the main model 2/5 of it; `output` with 200 main tokens and a renderer; `both`; `outsider`, an `input` whose helper is on a disallowed connection), runs `estimate` with certain stage probability and fixed output tokens, then `select` with `Purpose::Comparison`, `strategy: adaptive` and the case's spend cap. `allowed` is every route with no permission or limit reason. Supported capability resolutions were assumed.
 
 ## Not verified
 
 - No real outcome, price, usage or latency, and no consent from a real team.
 - The hidden rule depends on the same facts the predictor reads, which flatters it.
 - Only G02's selection is real; its estimator ran on invented sizes and prices.
-- The fixture cannot be remade from a committed program; the digest only detects that it is stale.
+- The freeze program is not compiled by any check, so a planner API change can break it unnoticed until the next freeze.

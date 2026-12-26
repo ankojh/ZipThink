@@ -7,6 +7,7 @@ the real `zipthink_planner::select`. Nothing here imitates it.
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,6 +53,19 @@ def g02_decisions(frozen=None):
     if frozen["source_digest"] != source_digest():
         raise Refused("stale_g02_fixture", "the planner or the cases changed; freeze G02's decisions again")
     return frozen["decisions"]
+
+
+def freeze(decisions_path):
+    """Writes g02.json from the output of research/routing/freeze_g02.rs."""
+    frozen = {
+        "synthetic": True,
+        "made_by": "zipthink_planner::select and estimate, run by research/routing/freeze_g02.rs",
+        "source_digest": source_digest(),
+        "sources": list(G02_SOURCES),
+        "decisions": json.loads(Path(decisions_path).read_text(encoding="utf-8")),
+    }
+    with open(FIXTURES / "g02.json", "w", encoding="utf-8") as out:
+        json.dump(frozen, out, sort_keys=True, indent=0)
 
 
 def features(row, decision):
@@ -151,3 +165,7 @@ def flag_artifacts(artifacts, dataset):
         if not set(artifact["trained_on"]) <= held:
             artifact["retrain_required"] = True
     return [a for a in artifacts if a["retrain_required"]]
+
+
+if __name__ == "__main__":
+    freeze(sys.argv[1])

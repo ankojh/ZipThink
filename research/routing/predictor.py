@@ -71,7 +71,9 @@ def fit(dataset, frozen_split, decisions, outcomes, seed=SEED):
         "projects": sorted({r["project"] for r in train}),
         "retrain_required": False,
     }
-    model["revision"] = digest({k: model[k] for k in ("weights", "split_digest", "seed")})
+    # Rounded, so that a libm that differs in the last bit names the same model.
+    rounded = {route: [round(w, 9) for w in row] for route, row in model["weights"].items()}
+    model["revision"] = digest({"weights": rounded, "split_digest": model["split_digest"], "seed": seed})
     return model
 
 

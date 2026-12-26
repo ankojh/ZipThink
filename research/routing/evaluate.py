@@ -37,7 +37,7 @@ def per_success(items):
 
 
 def best_fixed(train, decisions, outcomes):
-    """Chosen on the training rows alone: most successes, then cheapest each."""
+    """Chosen on the training rows alone: lowest cost per success."""
     def score(route):
         items = [outcomes[r["id"]][fallback(route, decisions[r["id"]])] for r in train if decisions[r["id"]]["allowed"]]
         return per_success(items) or float("inf")
@@ -345,9 +345,10 @@ def render(result, timing):
         "",
         "## How the G02 fixture was made",
         "",
-        "A temporary Rust test in `crates/planner/tests`, not committed, read `cases.json` and `rates.json`, built five "
+        "`research/routing/freeze_g02.rs` (steps in its header; not part of the Cargo workspace) reads `cases.json` and "
+        "`rates.json`, builds five "
         "candidates per case (`direct`; `input` with a helper reading the input and the main model 2/5 of it; `output` with "
-        "200 main tokens and a renderer; `both`; `outsider`, an `input` whose helper is on a disallowed connection), ran "
+        "200 main tokens and a renderer; `both`; `outsider`, an `input` whose helper is on a disallowed connection), runs "
         "`estimate` with certain stage probability and fixed output tokens, then `select` with `Purpose::Comparison`, "
         "`strategy: adaptive` and the case's spend cap. `allowed` is every route with no permission or limit reason. "
         "Supported capability resolutions were assumed.",
@@ -357,7 +358,7 @@ def render(result, timing):
         "- No real outcome, price, usage or latency, and no consent from a real team.",
         "- The hidden rule depends on the same facts the predictor reads, which flatters it.",
         "- Only G02's selection is real; its estimator ran on invented sizes and prices.",
-        "- The fixture cannot be remade from a committed program; the digest only detects that it is stale.",
+        "- The freeze program is not compiled by any check, so a planner API change can break it unnoticed until the next freeze.",
     ]
     return "\n".join(lines) + "\n"
 
