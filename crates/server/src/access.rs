@@ -68,7 +68,15 @@ impl Grant {
                 | "/v1/responses",
             ) => run,
             ("GET", "/reports/{id}" | "/operations" | "/metrics") => run,
-            ("GET", "/access" | "/policies" | "/policies/{id}" | "/policies/{id}/export")
+            (
+                "GET",
+                "/access"
+                | "/policies"
+                | "/policies/{id}"
+                | "/policies/{id}/export"
+                | "/promotions"
+                | "/promotions/{id}",
+            )
             | (
                 "POST",
                 "/access"
@@ -76,7 +84,12 @@ impl Grant {
                 | "/policies/{id}/validate"
                 | "/policies/{id}/revisions"
                 | "/policies/{id}/activate"
-                | "/policies/{id}/rollback",
+                | "/policies/{id}/rollback"
+                | "/promotions"
+                | "/promotions/{id}/job"
+                | "/promotions/{id}/attestations"
+                | "/promotions/{id}/critical"
+                | "/promotions/{id}/grow",
             )
             | ("PUT", "/bypass")
             | ("DELETE", "/traces/{id}/content") => admin,

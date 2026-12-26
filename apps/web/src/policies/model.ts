@@ -68,7 +68,7 @@ export const short = (revision: string) => revision.slice(0, 19);
 
 const REASONS: Record<string, string> = {
   promotion_not_approved:
-    "Not approved: active mode with this strategy needs a promotion approval, and this release has no way to give one.",
+    "Not approved: active mode with this strategy needs a promotion approval for exactly this workload and revision.",
   stale: "The active revision changed meanwhile. Look at it and try again.",
 };
 

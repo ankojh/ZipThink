@@ -9,6 +9,8 @@ export const policyRoute = (id: string) => `${PREFIX}/policies/${segment(id)}`;
 export const exportPolicyPath = (id: string, revision: string) =>
   `${policyRoute(id)}/export${query({ revision })}`;
 
+const promotionRoute = (id: string) => `${PREFIX}/promotions/${segment(id)}`;
+
 export function localMethods(send: Send) {
   return {
     preview: async (body: Schemas["PreviewRequest"], { signal }: CallOptions = {}) =>
@@ -38,5 +40,19 @@ export function localMethods(send: Send) {
       send<Schemas["PolicyActivated"]>(`${policyRoute(id)}/activate`, { method: "POST", body, signal }),
     rollbackPolicy: async (id: string, body: Schemas["PolicyActivation"], { signal }: CallOptions = {}) =>
       send<Schemas["PolicyActivated"]>(`${policyRoute(id)}/rollback`, { method: "POST", body, signal }),
+    listPromotions: async ({ signal }: CallOptions = {}) =>
+      send<Schemas["PromotionList"]>(`${PREFIX}/promotions`, { signal }),
+    getPromotion: async (id: string, { signal }: CallOptions = {}) =>
+      send<Schemas["Promotion"]>(promotionRoute(id), { signal }),
+    planPromotion: async (body: Schemas["PromotionPlan"], { signal }: CallOptions = {}) =>
+      send<Schemas["Promotion"]>(`${PREFIX}/promotions`, { method: "POST", body, signal }),
+    attachPromotionJob: async (id: string, body: Schemas["PromotionJob"], { signal }: CallOptions = {}) =>
+      send<Schemas["Promotion"]>(`${promotionRoute(id)}/job`, { method: "POST", body, signal }),
+    attestPromotion: async (id: string, body: Schemas["PromotionAttestation"], { signal }: CallOptions = {}) =>
+      send<Schemas["Promotion"]>(`${promotionRoute(id)}/attestations`, { method: "POST", body, signal }),
+    reportCriticalEvent: async (id: string, body: Schemas["PromotionCritical"], { signal }: CallOptions = {}) =>
+      send<Schemas["Promotion"]>(`${promotionRoute(id)}/critical`, { method: "POST", body, signal }),
+    growPromotion: async (id: string, body: Schemas["PromotionGrowth"], { signal }: CallOptions = {}) =>
+      send<Schemas["Promotion"]>(`${promotionRoute(id)}/grow`, { method: "POST", body, signal }),
   };
 }

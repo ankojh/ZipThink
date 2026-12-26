@@ -14,6 +14,9 @@ use zipthink_core::{Fingerprint, policy::Usd};
 
 use crate::{
     cases::TaskProfile,
+    gates::{
+        MAX_P95_RATIO_TENTHS, MIN_SAVINGS_PERCENT, MIN_SUCCESS_CHANGE_POINTS, Standing, stands,
+    },
     jobs::{CellState, JobMode, JobState, Stratum},
     variants::{BASELINE, CacheSeen, Group, Verdict},
 };
@@ -27,11 +30,6 @@ pub const BOOTSTRAP_DRAWS: u32 = 2_000;
 pub const CONFIDENCE_PERCENT: u32 = 95;
 /// Fewer independent families than this give no interval.
 pub const MIN_FAMILIES: usize = 10;
-/// The proposed gates of `tickets/RELEASES.md`.
-const MIN_SUCCESS_CHANGE_POINTS: i64 = -2;
-const MIN_SAVINGS_PERCENT: i64 = 20;
-/// The largest p95 end-to-end ratio to direct, in tenths.
-const MAX_P95_RATIO_TENTHS: i64 = 12;
 /// Resampled values are kept to this fraction of their unit, rounded down.
 const SCALE: i128 = 1_000_000;
 
@@ -181,7 +179,7 @@ impl Spend {
 }
 
 /// A fraction in lowest terms, and the same rounded half away from zero.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Exact {
     pub numerator: i64,
     pub denominator: u64,
@@ -422,7 +420,7 @@ pub struct InputDigests {
     pub times: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Evidence {
     Offline,
@@ -952,10 +950,10 @@ fn compare(
     let [savings_low, change_low, _] = uncertainty.bounds;
     let [_, _, p95_high] = uncertainty.upper;
     if let Some(value) = &savings_percent.value {
-        if below(value, MIN_SAVINGS_PERCENT, 1) {
-            reasons.push("savings_below_target");
-        } else if savings_low.is_none_or(|low| low < i128::from(MIN_SAVINGS_PERCENT) * SCALE) {
-            reasons.push("savings_uncertain");
+        match stands(value, savings_low, SCALE, (MIN_SAVINGS_PERCENT, 1), 1) {
+            Standing::Missed => reasons.push("savings_below_target"),
+            Standing::Uncertain => reasons.push("savings_uncertain"),
+            Standing::Met => {}
         }
     } else if let Some(reason @ ("no_successes" | "zero_baseline" | "too_large")) =
         savings_percent.reason
@@ -963,28 +961,24 @@ fn compare(
         reasons.push(reason);
     }
     if let Some(value) = &success_change_points.value {
-        let margin = i128::from(MIN_SUCCESS_CHANGE_POINTS) * SCALE;
         let interval = &uncertainty.intervals.success_change_points;
-        if below(value, MIN_SUCCESS_CHANGE_POINTS, 1) {
-            reasons.push("quality_loss");
-        } else if change_low.is_none_or(|low| low < margin) {
-            reasons.push("quality_uncertain");
-        } else if interval.lower == interval.upper {
+        match stands(value, change_low, SCALE, (MIN_SUCCESS_CHANGE_POINTS, 1), 1) {
+            Standing::Missed => reasons.push("quality_loss"),
+            Standing::Uncertain => reasons.push("quality_uncertain"),
             // Resamples that never differ are no proof of zero risk.
-            reasons.push("degenerate_quality_interval");
+            Standing::Met if interval.lower == interval.upper => {
+                reasons.push("degenerate_quality_interval");
+            }
+            Standing::Met => {}
         }
     }
     match &p95_end_to_end_ratio.value {
         None => reasons.push("latency_unknown"),
-        Some(value) if above(value, MAX_P95_RATIO_TENTHS, 10) => {
-            reasons.push("latency_regression");
-        }
-        Some(_) => {
-            let limit = i128::from(MAX_P95_RATIO_TENTHS) * SCALE / 10;
-            if p95_high.is_none_or(|high| high > limit) {
-                reasons.push("latency_uncertain");
-            }
-        }
+        Some(value) => match stands(value, p95_high, SCALE, (MAX_P95_RATIO_TENTHS, 10), -1) {
+            Standing::Missed => reasons.push("latency_regression"),
+            Standing::Uncertain => reasons.push("latency_uncertain"),
+            Standing::Met => {}
+        },
     }
 
     ReportGroup {
@@ -1013,17 +1007,6 @@ fn compare(
             reasons,
         },
     }
-}
-
-/// Whether `value < numerator / denominator`.
-fn below(value: &Exact, numerator: i64, denominator: i64) -> bool {
-    i128::from(value.numerator) * i128::from(denominator)
-        < i128::from(numerator) * i128::from(value.denominator)
-}
-
-fn above(value: &Exact, numerator: i64, denominator: i64) -> bool {
-    i128::from(value.numerator) * i128::from(denominator)
-        > i128::from(numerator) * i128::from(value.denominator)
 }
 
 struct Resampled {

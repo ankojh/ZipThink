@@ -34,6 +34,8 @@ const USAGE: &str = "usage: zipthink --version
        zipthink bypass on|off|status [--reason CODE] [--listen IP:PORT] [--config PATH]
        zipthink policy list [ID] | validate|import ID FILE | export ID [--revision REV]
        zipthink policy activate|rollback ID REV [--expected REV|none] [--evidence ID]
+       zipthink policy promotions [ID] | plan FILE | attach ID JOB_ID | attest ID FILE
+                       | critical ID | grow ID BASIS_POINTS
                        (all: [--reason CODE] [--listen IP:PORT] [--config PATH] [--json])";
 
 #[derive(Default)]

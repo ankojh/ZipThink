@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use crate::{bypass::Gateway, usage};
 
 const ROUTE: &str = "/zipthink/v1/policies";
+const PROMOTIONS: &str = "/zipthink/v1/promotions";
 /// The largest policy document.
 const MAX_FILE: u64 = 64 * 1024;
 
@@ -74,7 +75,9 @@ pub fn run(args: &[OsString], env: &dyn Fn(&str) -> Option<OsString>) -> ExitCod
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let in_route = [&arguments.revision, &arguments.reason];
     let in_route = in_route.into_iter().flatten().map(String::as_str);
-    if !words.get(1).into_iter().copied().chain(in_route).all(plain) {
+    // The file that `plan` names is not part of a route.
+    let id = words.get(1).filter(|_| words.first() != Some(&"plan"));
+    if !id.into_iter().copied().chain(in_route).all(plain) {
         return fail(2, "an ID, revision or reason code holds other characters");
     }
     let changes = matches!(words.first(), Some(&("activate" | "rollback")));
@@ -121,6 +124,26 @@ pub fn run(args: &[OsString], env: &dyn Fn(&str) -> Option<OsString>) -> ExitCod
         [action @ ("activate" | "rollback"), id, revision] => {
             change(&gateway, action, id, revision, &arguments)
         }
+        ["promotions"] => call(&gateway, "GET", PROMOTIONS, None)
+            .map(|answer| (promotions(&answer["promotions"]), answer)),
+        ["promotions", id] => promotion(call(&gateway, "GET", &route_of(id, ""), None)),
+        ["plan", file] => promotion(posted(&gateway, PROMOTIONS, file)),
+        ["attest", id, file] => promotion(posted(&gateway, &route_of(id, "/attestations"), file)),
+        ["attach", id, job] => {
+            let body = json!({ "job_id": job });
+            promotion(post(&gateway, &route_of(id, "/job"), &body))
+        }
+        ["critical", id] => {
+            let body = json!({ "reason_code": arguments.reason });
+            promotion(post(&gateway, &route_of(id, "/critical"), &body))
+        }
+        ["grow", id, share] => {
+            let Ok(share) = share.parse::<u32>() else {
+                return usage();
+            };
+            let body = json!({ "basis_points": share });
+            promotion(post(&gateway, &route_of(id, "/grow"), &body))
+        }
         _ => return usage(),
     };
     match done {
@@ -129,6 +152,72 @@ pub fn run(args: &[OsString], env: &dyn Fn(&str) -> Option<OsString>) -> ExitCod
         Err(message) => return fail(1, &message),
     }
     ExitCode::SUCCESS
+}
+
+fn route_of(id: &str, action: &str) -> String {
+    format!("{PROMOTIONS}/{id}{action}")
+}
+
+fn post(gateway: &Gateway, route: &str, body: &Value) -> Result<Value, String> {
+    let body = body.to_string();
+    let body = Some(("application/json", body.as_bytes()));
+    call(gateway, "POST", route, body)
+}
+
+/// Sends a JSON file as written.
+fn posted(gateway: &Gateway, route: &str, file: &str) -> Result<Value, String> {
+    let mut body = Vec::new();
+    File::open(file)
+        .and_then(|f| f.take(MAX_FILE + 1).read_to_end(&mut body))
+        .map_err(|_| "cannot read the file".to_string())?;
+    let body: Value = serde_json::from_slice(&body).map_err(|_| "the file is not JSON")?;
+    post(gateway, route, &body)
+}
+
+fn promotion(done: Result<Value, String>) -> Result<(String, Value), String> {
+    done.map(|answer| (promotions(&json!([answer])), answer))
+}
+
+/// The server's decision and reasons, as it gave them.
+fn promotions(records: &Value) -> String {
+    let mut shown = String::new();
+    for record in records.as_array().into_iter().flatten() {
+        let decision = record["decision"]["verdict"].as_str().unwrap_or("no study");
+        let active = match record["active"].as_bool() {
+            Some(true) => " active",
+            _ => "",
+        };
+        shown.push_str(&format!(
+            "{} {} {}: {decision}{active}\n",
+            text(&record["id"]),
+            text(&record["policy_id"]),
+            text(&record["revision"]),
+        ));
+        for check in record["decision"]["checks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            if check["verdict"] != "pass" {
+                let (name, reason) = (text(&check["name"]), text(&check["reason"]));
+                shown.push_str(&format!("  check {name} {reason}\n"));
+            }
+        }
+        for blocker in record["blockers"].as_array().into_iter().flatten() {
+            shown.push_str(&format!("  blocked {}\n", text(blocker)));
+        }
+        let cohort = &record["cohort"];
+        if !cohort.is_null() {
+            let paused = cohort["paused"].as_str().map(|r| format!(" paused {r}"));
+            shown.push_str(&format!(
+                "  cohort {} of 10000, {} runs{}\n",
+                cohort["basis_points"],
+                cohort["runs"],
+                paused.unwrap_or_default(),
+            ));
+        }
+    }
+    shown
 }
 
 fn fail(code: u8, message: &str) -> ExitCode {

@@ -1758,6 +1758,340 @@
         }
       }
     },
+    "/zipthink/v1/promotions": {
+      "get": {
+        "operationId": "listPromotions",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotionList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      },
+      "post": {
+        "operationId": "planPromotion",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionPlan"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Promotion"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/promotions/{id}": {
+      "get": {
+        "operationId": "getPromotion",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Promotion"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/promotions/{id}/job": {
+      "post": {
+        "operationId": "attachPromotionJob",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionJob"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Promotion"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/promotions/{id}/attestations": {
+      "post": {
+        "operationId": "attestPromotion",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionAttestation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Promotion"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/promotions/{id}/critical": {
+      "post": {
+        "operationId": "reportCriticalEvent",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionCritical"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Promotion"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/promotions/{id}/grow": {
+      "post": {
+        "operationId": "growPromotion",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionGrowth"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Promotion"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
     "/v1/messages": {
       "post": {
         "operationId": "runMessages",
@@ -6851,6 +7185,341 @@
             "type": "boolean"
           }
         }
+      },
+      "Promotion": {
+        "type": "object",
+        "required": [
+          "id",
+          "policy_id",
+          "revision",
+          "plan",
+          "job_id",
+          "evidence",
+          "studies",
+          "decision",
+          "attested",
+          "invalidated",
+          "blockers",
+          "cohort",
+          "active"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "policy_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "object",
+            "description": "The frozen sample plan and its evidence key."
+          },
+          "job_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "studies": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "decision": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "verdict",
+                  "checks"
+                ],
+                "properties": {
+                  "verdict": {
+                    "type": "string",
+                    "enum": [
+                      "pass",
+                      "fail",
+                      "inconclusive"
+                    ]
+                  },
+                  "checks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "verdict"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "verdict": {
+                          "type": "string",
+                          "enum": [
+                            "pass",
+                            "fail",
+                            "inconclusive"
+                          ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "attested": {}
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attested": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "drill",
+                "reference",
+                "date",
+                "actor"
+              ],
+              "properties": {
+                "drill": {
+                  "type": "string"
+                },
+                "reference": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "actor": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "invalidated": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Why the record approves nothing now. Empty if it does."
+          },
+          "cohort": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "revision",
+                  "basis_points",
+                  "started_at_unix_ms",
+                  "rollback",
+                  "paused",
+                  "runs"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "string"
+                  },
+                  "basis_points": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "started_at_unix_ms": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "rollback": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "paused": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PromotionList": {
+        "type": "object",
+        "required": [
+          "promotions",
+          "drills"
+        ],
+        "properties": {
+          "promotions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Promotion"
+            }
+          },
+          "drills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PromotionPlan": {
+        "type": "object",
+        "required": [
+          "policy_id",
+          "revision",
+          "main_model",
+          "population",
+          "suite_digest",
+          "variant",
+          "pilot_discordance_basis_points",
+          "p95_budget_ms",
+          "expires_in_days",
+          "cohort_basis_points",
+          "window_ms",
+          "cohort_runs"
+        ],
+        "properties": {
+          "policy_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "main_model": {
+            "type": "string"
+          },
+          "population": {
+            "type": "string"
+          },
+          "suite_digest": {
+            "type": "string"
+          },
+          "variant": {
+            "type": "string"
+          },
+          "pilot_discordance_basis_points": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "p95_budget_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expires_in_days": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cohort_basis_points": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "window_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cohort_runs": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "PromotionJob": {
+        "type": "object",
+        "required": [
+          "job_id"
+        ],
+        "properties": {
+          "job_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PromotionAttestation": {
+        "type": "object",
+        "required": [
+          "drill",
+          "reference",
+          "date"
+        ],
+        "properties": {
+          "drill": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PromotionCritical": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PromotionGrowth": {
+        "type": "object",
+        "required": [
+          "basis_points"
+        ],
+        "properties": {
+          "basis_points": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       }
     }
   }

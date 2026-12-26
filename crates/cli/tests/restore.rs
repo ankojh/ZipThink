@@ -157,7 +157,7 @@ async fn test_j04_3() {
     // A backup made by this build needs no migration.
     assert_eq!(
         (&report["schema"], &report["backup_schema"]),
-        (&json!(20), &json!(20))
+        (&json!(21), &json!(21))
     );
     eprintln!("restore took {} ms", report["duration_ms"]);
 

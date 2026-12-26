@@ -75,7 +75,7 @@ fn pointer(row: &SqliteRow) -> Result<ActivePointer, StoreError> {
     })
 }
 
-async fn active_revision(
+pub(crate) async fn active_revision(
     connection: &mut SqliteConnection,
     project: &str,
     policy: &str,
@@ -88,6 +88,51 @@ async fn active_revision(
     .fetch_optional(connection)
     .await
     .map_err(store_error)
+}
+
+/// Moves the pointer from `expected` and records why.
+pub(crate) async fn point(
+    connection: &mut SqliteConnection,
+    project: &str,
+    policy: &str,
+    expected: Option<String>,
+    event: PolicyEvent,
+) -> Result<(), StoreError> {
+    if active_revision(connection, project, policy).await? != expected {
+        return Err(StoreError::Conflict);
+    }
+    sqlx::query(
+        "INSERT INTO policy_active VALUES (?1, ?2, ?3, ?4) \
+         ON CONFLICT (project_id, policy_id) \
+         DO UPDATE SET revision = ?3, audit_id = ?4",
+    )
+    .bind(project)
+    .bind(policy)
+    .bind(&event.revision)
+    .bind(&event.audit_id)
+    .execute(&mut *connection)
+    .await
+    .map_err(store_error)?;
+    sqlx::query(
+        "INSERT INTO policy_events SELECT ?1, ?2, COALESCE(MAX(sequence), 0) + 1, \
+         ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 FROM policy_events \
+         WHERE project_id = ?1 AND policy_id = ?2",
+    )
+    .bind(project)
+    .bind(policy)
+    .bind(event.audit_id)
+    .bind(event.action)
+    .bind(event.revision)
+    .bind(expected)
+    .bind(event.effective_revision)
+    .bind(event.evidence_id)
+    .bind(event.actor)
+    .bind(event.reason_code)
+    .bind(event.at_unix_ms)
+    .execute(connection)
+    .await
+    .map_err(store_error)?;
+    Ok(())
 }
 
 impl SqliteStore {
@@ -294,44 +339,9 @@ impl SqliteStore {
     ) -> Result<(), StoreError> {
         let (project, policy) = (project.clone(), policy.to_owned());
         self.write(move |connection| {
-            Box::pin(async move {
-                let project = project.as_str();
-                if active_revision(connection, project, &policy).await? != expected {
-                    return Err(StoreError::Conflict);
-                }
-                sqlx::query(
-                    "INSERT INTO policy_active VALUES (?1, ?2, ?3, ?4) \
-                     ON CONFLICT (project_id, policy_id) \
-                     DO UPDATE SET revision = ?3, audit_id = ?4",
-                )
-                .bind(project)
-                .bind(&policy)
-                .bind(&event.revision)
-                .bind(&event.audit_id)
-                .execute(&mut *connection)
-                .await
-                .map_err(store_error)?;
-                sqlx::query(
-                    "INSERT INTO policy_events SELECT ?1, ?2, COALESCE(MAX(sequence), 0) + 1, \
-                     ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 FROM policy_events \
-                     WHERE project_id = ?1 AND policy_id = ?2",
-                )
-                .bind(project)
-                .bind(&policy)
-                .bind(event.audit_id)
-                .bind(event.action)
-                .bind(event.revision)
-                .bind(expected)
-                .bind(event.effective_revision)
-                .bind(event.evidence_id)
-                .bind(event.actor)
-                .bind(event.reason_code)
-                .bind(event.at_unix_ms)
-                .execute(connection)
-                .await
-                .map_err(store_error)?;
-                Ok(())
-            })
+            Box::pin(
+                async move { point(connection, project.as_str(), &policy, expected, event).await },
+            )
         })
         .await
     }

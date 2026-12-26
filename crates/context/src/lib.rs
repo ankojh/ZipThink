@@ -9,6 +9,21 @@
 //! This crate does no I/O and makes no model call; time comes only from an
 //! injected clock.
 
+/// Every source of this crate. A result measured with one version of them says
+/// nothing about another.
+pub const SOURCES: [&[u8]; 10] = [
+    include_bytes!("lib.rs"),
+    include_bytes!("blocks.rs"),
+    include_bytes!("brief.rs"),
+    include_bytes!("dedup.rs"),
+    include_bytes!("extract.rs"),
+    include_bytes!("protect.rs"),
+    include_bytes!("restore.rs"),
+    include_bytes!("sources.rs"),
+    include_bytes!("splice.rs"),
+    include_bytes!("verify.rs"),
+];
+
 pub mod blocks;
 pub mod brief;
 pub mod dedup;

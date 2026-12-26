@@ -24,7 +24,7 @@ use zipthink_core::{
     changes::Answer as SentAnswer,
     config::{Connection, DEFAULT_DATA_CLASS},
     events::Route,
-    policy::{EffectivePolicy, PartialPolicy, Storage, Usd},
+    policy::{EffectivePolicy, PartialPolicy, Storage, Strategy, Usd},
 };
 use zipthink_providers::{
     CancellationToken, SendRequest, Transport, anthropic::messages::Stop,
@@ -41,6 +41,8 @@ use crate::{
     chat::ChatCompletions,
     controls::{Controls, Overrides, POLICY},
     dialect::{self, Dialect, Facts, Served, Whole},
+    policies::{DEFAULT_ID, Policies},
+    promotion::{Admitted as PromotionAdmitted, Ask, Promotions, Sample},
     relay::{self, Body, Ended, Relayed, Reply, Sender},
     responses::{Continuation, Responses},
 };
@@ -101,6 +103,8 @@ pub struct Accepted {
     /// The policy of this request, with one upstream call at most.
     pub policy: Arc<PolicyV1>,
     policy_revision: String,
+    /// The workload policy and its revision before the request's headers.
+    workload: Option<(String, String)>,
     /// With the request's overrides, for the planner.
     pub effective: Option<EffectivePolicy>,
 }
@@ -302,6 +306,7 @@ impl Messages {
                 .transpose()
                 .map_err(|_| invalid(TASK_HEADER))?,
         };
+        let mut workload = None;
         let effective = match &self.controls {
             _ if under.is_some() => under,
             None => None,
@@ -314,6 +319,8 @@ impl Messages {
                 let base = controls
                     .base(overrides.policy.as_deref())
                     .map_err(|(code, reason)| refuse(code, POLICY.header, reason))?;
+                let name = overrides.policy.as_deref().unwrap_or(DEFAULT_ID);
+                workload = Some((name.to_owned(), base.revision().to_owned()));
                 let effective = overrides
                     .apply(&base)
                     .map_err(|(name, reason)| refused(name.header, reason))?;
@@ -375,6 +382,7 @@ impl Messages {
             handles,
             policy,
             policy_revision,
+            workload,
             effective,
         })
     }
@@ -399,6 +407,62 @@ impl Messages {
                 }
             }
         }
+    }
+
+    fn bypassed(&self) -> bool {
+        self.controls.as_ref().is_some_and(|c| c.switch().is_on())
+    }
+
+    /// Admission to the optimized route, for a request whose policy asks for
+    /// it. `None` for any other request.
+    #[allow(clippy::type_complexity)]
+    fn admit_promoted(
+        &self,
+        accepted: &Accepted,
+    ) -> Option<Result<(Arc<Policies>, PromotionAdmitted), &'static str>> {
+        let controls = self.controls.as_ref().filter(|_| self.dialect.plans())?;
+        let effective = accepted.effective.as_ref()?;
+        if !Policies::needs_approval(effective) {
+            return None;
+        }
+        let strategy = effective.policy().strategy;
+        let admitted = || {
+            if !matches!(strategy, Strategy::Input | Strategy::Adaptive) {
+                return Err("strategy_has_no_live_route");
+            }
+            let policies = controls.policies().ok_or("promotion_not_approved")?;
+            let promotions = policies.promotions().ok_or("promotion_not_approved")?;
+            let (workload, revision) = accepted.workload.as_ref().ok_or("unknown_policy")?;
+            let admitted = promotions.admit(&Ask {
+                workload,
+                policy_revision: revision,
+                model: &accepted.model,
+                native: &accepted.native,
+                task: accepted.handles.task.as_ref().map(TaskId::as_str),
+                bypass: self.bypassed(),
+            })?;
+            Ok((policies.clone(), admitted))
+        };
+        Some(admitted())
+    }
+
+    /// Counts one finished run toward its cohort.
+    async fn watched(&self, watch: Watch, evidence: Option<&Evidence>) {
+        let Ok(at) = self.parts.clock.now() else {
+            return;
+        };
+        let cost_nanos = match evidence {
+            Some(Evidence::Usage { charge, .. }) if charge.gaps.is_empty() => {
+                Some(charge.known_amount.nanos())
+            }
+            _ => None,
+        };
+        let sample = Sample {
+            optimized: watch.optimized,
+            latency_ms: at.unix_ms.saturating_sub(watch.started_unix_ms),
+            cost_nanos,
+        };
+        watch.promotions.observe(&watch.record_id, sample).await;
     }
 
     fn query<'a>(&'a self, model: &'a str, facts: &'a Facts, location: &'a str) -> Query<'a> {
@@ -700,14 +764,32 @@ impl Messages {
             .budget(spec, accepted.policy.clone(), &cancel)?
             .with_request(run.clone());
         let bound = self.bound(&accepted);
+        let promoted = self.admit_promoted(&accepted);
+        let optimize = match &promoted {
+            Some(Ok((_, admitted))) => admitted.refused.is_none(),
+            _ => self.local_input,
+        };
         // The client's request stays what is recorded, captured and reported.
-        let (reduced, input, plan) = match self.local_input {
-            true => {
+        let (mut reduced, input, plan) = match (optimize, &promoted) {
+            (true, _) => {
                 let (body, code, plan) = self.reduce(&run, &accepted.native);
                 (body, reason(code), plan)
             }
-            false => (None, planned.as_deref().and_then(reason), None),
+            (false, Some(Ok((_, admitted)))) => (None, admitted.refused.and_then(reason), None),
+            (false, Some(Err(why))) => (None, reason(why), None),
+            (false, None) => (None, planned.as_deref().and_then(reason), None),
         };
+        let watched = promoted.and_then(Result::ok);
+        // A transform that broke an invariant is a critical event.
+        if reduced.is_none()
+            && input.as_ref().map(ReasonCode::as_str) == Some("invariant_failed")
+            && let Some((policies, admitted)) = &watched
+            && let Ok(gate) = PrincipalId::new("prn_gate")
+        {
+            let withdrawn = policies.withdraw(&admitted.record_id, "critical_failure", &gate);
+            // Memory holds it even if the write fails.
+            let _ = withdrawn.await;
+        }
         // A plan that was made and could not be used.
         if reduced.is_none()
             && input.as_ref().map(ReasonCode::as_str) == Some("invariant_failed")
@@ -726,8 +808,8 @@ impl Messages {
                 .await;
         }
         // Why this body went, not what observe would have done.
-        let why = match (&reduced, self.local_input, &input) {
-            (_, true, Some(code)) => code.as_str().to_owned(),
+        let mut why = match &input {
+            Some(code) if self.local_input || watched.is_some() => code.as_str().to_owned(),
             _ => "not_optimized".to_owned(),
         };
         self.record(&run, Stage::Dispatch, EventKind::DispatchIntent, |e| {
@@ -735,6 +817,24 @@ impl Messages {
         })
         .await
         .map_err(|error| error.with_delivery(DeliveryState::NotSent))?;
+        // The last moment before the send: a withdrawn approval sends the
+        // request as it came.
+        if let Some((policies, admitted)) = &watched
+            && let Some(promotions) = policies.promotions()
+            && reduced.is_some()
+            && (!promotions.still(&admitted.record_id) || self.bypassed())
+        {
+            reduced = None;
+            why = "approval_withdrawn".to_owned();
+        }
+        let watch = watched.and_then(|(policies, admitted)| {
+            Some(Watch {
+                promotions: policies.promotions()?.clone(),
+                record_id: admitted.record_id,
+                optimized: reduced.is_some(),
+                started_unix_ms: parts.clock.now().ok()?.unix_ms,
+            })
+        });
         let call = Call {
             kind: Kind::Main,
             // `accept` refused the request if there is none.
@@ -796,6 +896,7 @@ impl Messages {
                 budget,
                 kept,
                 meter,
+                watch,
             };
             // Tracked, so that a shutdown waits for it to be finalized.
             self.tasks.spawn(self.clone().relay(stream, sender));
@@ -836,6 +937,9 @@ impl Messages {
             continuation.keep(run.scope(), model, kept).await;
         }
         let evidence = self.evidence(&attempt, &accepted, &answer);
+        if let (Some(watch), 200..=299) = (watch, status) {
+            self.watched(watch, evidence.as_ref()).await;
+        }
         // A failed write keeps the hold; the provider's answer still stands.
         let _ = attempt.finish(evidence).await;
 
@@ -882,6 +986,7 @@ impl Messages {
             budget,
             kept,
             mut meter,
+            watch,
         } = stream;
         let capture = self.parts.capture.is_some() && accepted.policy.capture_content;
         let mut observer = self.dialect.observer(capture.then_some(MAX_ITEM_BYTES));
@@ -922,6 +1027,11 @@ impl Messages {
         if let Some(scheduler) = self.parts.coordinator.scheduler() {
             let usage = measured.as_ref().map(Measurement::usage);
             scheduler.meter().usage(usage.as_ref());
+        }
+        if let Some(watch) = watch
+            && complete
+        {
+            self.watched(watch, evidence.as_ref()).await;
         }
         // Closes the connection and frees the permit. Anything but final
         // usage keeps the hold.
@@ -1037,6 +1147,15 @@ struct Stream {
     budget: RunBudget,
     kept: Option<AttemptId>,
     meter: Option<RunMeter>,
+    watch: Option<Watch>,
+}
+
+/// A run of a promoted workload, to be counted when it ends.
+struct Watch {
+    promotions: Arc<Promotions>,
+    record_id: String,
+    optimized: bool,
+    started_unix_ms: u64,
 }
 
 fn is_model_name(model: &str) -> bool {

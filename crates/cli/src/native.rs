@@ -21,10 +21,11 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, environment_lookup};
 use zipthink_runtime::{Class, Coordinator, Limits, Scheduler};
 use zipthink_server::{
-    Controls, ControlsParts, Messages, MessagesParts, Operations, OperationsParts, Planner,
-    Playground, PlaygroundParts, Policies, SelectedTarget, allowance_routes, chat_routes,
-    compare_routes, content_routes, control_api, messages_routes, playground_routes,
-    privacy_routes, reports_routes, responses_routes, reviews_routes, trace_routes,
+    Controls, ControlsParts, LiveRoute, Messages, MessagesParts, Operations, OperationsParts,
+    Planner, Playground, PlaygroundParts, Policies, Promotions, SelectedTarget, allowance_routes,
+    chat_routes, compare_routes, content_routes, control_api, messages_routes, playground_routes,
+    privacy_routes, promotion_routes, reports_routes, responses_routes, reviews_routes,
+    trace_routes,
 };
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 
@@ -306,6 +307,22 @@ pub async fn open(
             let policies = Policies::open(config, registry.clone(), store.clone(), clock.clone())
                 .await
                 .map_err(|_| "cannot read the workload policies".to_string())?;
+            // The route as configured: a built-in mock is given an address
+            // only after this.
+            let route = config
+                .connection(config.selected.as_str())
+                .map(|c| LiveRoute::of(c, prices.version()))
+                .ok_or("the selected connection does not exist")?;
+            let promotions = Promotions::open(
+                config.project.clone(),
+                route,
+                registry.clone(),
+                store.clone(),
+                clock.clone(),
+            )
+            .await
+            .map_err(|_| "cannot read the promotion records".to_string())?;
+            let policies = policies.with_promotions(promotions);
             controls.with_policies(Arc::new(policies))
         }
     };
@@ -575,6 +592,8 @@ impl Native {
         let privacy = privacy_routes(config, self.content.clone());
         let content = content.merge(privacy);
         let content = content.merge(playground_routes(self.playground.clone()));
+        let promotions = promotion_routes(self.controls.clone(), self.jobs.clone());
+        let content = content.merge(promotions);
         Some(content.merge(traces).merge(allowances).merge(compare))
     }
 

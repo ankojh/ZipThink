@@ -22,6 +22,8 @@ mod messages;
 mod metrics;
 mod playground;
 mod policies;
+mod promotions;
+pub use promotions::promotion_routes;
 mod preview;
 mod privacy;
 mod relay;
@@ -56,7 +58,7 @@ pub use router::{Access, Gateway, MAX_REQUEST_BYTES, TRACE_HEADER};
 pub use traces::{MAX_PAGE_LIMIT, trace_routes};
 /// The service behind these routes, which `zipthink-engine` holds.
 pub use zipthink_engine::{
-    AllowableChanges, Bypass, CandidateRoute, Change, Controls, ControlsParts, DenyAll, Gate,
-    GateAsk, MAX_PLANNED_BYTES, MESSAGES_PATH, Messages, MessagesParts, Plan, PlanInput, Planner,
-    Policies, Projection, ProtectedCounts, Revisions, SESSION_HEADER, Span, TASK_HEADER,
+    AllowableChanges, Bypass, CandidateRoute, Change, Controls, ControlsParts, LiveRoute,
+    MAX_PLANNED_BYTES, MESSAGES_PATH, Messages, MessagesParts, Plan, PlanInput, Planner, Policies,
+    Projection, Promotions, ProtectedCounts, Revisions, SESSION_HEADER, Span, TASK_HEADER,
 };

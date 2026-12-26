@@ -4011,6 +4011,7 @@ dependencies = [
  "zipthink-accounting",
  "zipthink-context",
  "zipthink-core",
+ "zipthink-eval",
  "zipthink-planner",
  "zipthink-providers",
  "zipthink-runtime",

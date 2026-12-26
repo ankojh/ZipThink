@@ -13,6 +13,7 @@ mod dialect;
 mod messages;
 mod policies;
 mod preview;
+mod promotion;
 mod relay;
 mod responses;
 
@@ -25,12 +26,15 @@ pub use messages::{
     TASK_HEADER, Unsent,
 };
 pub use policies::{
-    Change as PolicyChange, DenyAll, Gate, GateAsk, Policies, Refused as PolicyRefused, invalid,
-    policy_id, reason_code,
+    Change as PolicyChange, Policies, Refused as PolicyRefused, invalid, policy_id, reason_code,
 };
 pub use preview::{
     AllowableChanges, CandidateRoute, Change, MAX_PLANNED_BYTES, Plan, PlanInput, Planner,
     Projection, ProtectedCounts, Revisions, Span,
+};
+pub use promotion::{
+    Admitted as PromotionAdmitted, Ask as PromotionAsk, Cohort, Declined, LiveRoute, Promotion,
+    Promotions, Sample, adapter_revision,
 };
 pub use relay::{Body, Cut, Reply};
 pub use zipthink_providers::CancellationToken;
