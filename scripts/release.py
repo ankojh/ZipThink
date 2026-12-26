@@ -298,8 +298,14 @@ def package_container(source: Path, binary: Path, work: Path, out: Path,
         (context / "data").mkdir()
         shutil.copy2(binary, context / "bin/zipthink")
         shutil.copy2(source / "packaging/Containerfile", context / "Containerfile")
+        # Fetched only when missing, so that a rebuild contacts no registry.
+        recipe = (context / "Containerfile").read_text()
+        base = re.search(r"^FROM (\S+)", recipe, re.M)[1]
+        exists = [podman, "image", "exists", base]
+        if subprocess.run(exists, env=env, check=False).returncode:
+            run([podman, "pull", "--platform", "linux/amd64", base], env=env)
         run(
-            [podman, "build", "--platform", "linux/amd64", "--timestamp", mtime,
+            [podman, "build", "--pull=never", "--timestamp", mtime,
              "--file", context / "Containerfile", "--tag", image, context],
             env=env,
         )
