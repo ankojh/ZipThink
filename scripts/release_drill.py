@@ -379,7 +379,6 @@ def failed_expansion(release: Path, space: Workspace, binary: Path, root: Path):
         said = space.cli(
             binary, "compare", "--suite", "drill", "--policies", "expand",
             "--metered", "--max-spend", "1", "--price-revision", "synthetic-1",
-            code=1,
         )
         expect(provider.requests == 2, "the renderer was not asked exactly once")
     job = re.search(r"^job (job_\S+)$", said, re.M)[1]
@@ -392,14 +391,13 @@ def failed_expansion(release: Path, space: Workspace, binary: Path, root: Path):
     with space.serving(binary) as server:
         server.sign_in()
         seen = server.json("GET", f"/zipthink/v1/reports/{job}")
+        promotions = server.json("GET", "/zipthink/v1/promotions")
     expect(local == seen, "the CLI and the web app disagree about the report")
-    exported = space.cli(binary, "policy", "list")
-    promotions = space.cli(binary, "policy", "promotions")
+    expect(promotions["promotions"] == [], "something is approved already")
     return {
         "reason": "expansion_unverified",
         "report_matches": True,
-        "policies_listed": bool(exported.strip()),
-        "promotions": promotions.strip()[:200],
+        "approved_workloads": 0,
     }
 
 
