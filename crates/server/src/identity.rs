@@ -158,7 +158,12 @@ impl Remote {
                 .set_redirect_uri(
                     RedirectUrl::new(format!("{origin}/zipthink/v1/oidc/callback")).ok()?,
                 );
-        let access = Access { project, store };
+        let revoked = Arc::new(store.access_revocations().await.ok()?);
+        let access = Access {
+            project,
+            store,
+            revoked,
+        };
         access
             .initialize(issuer.to_string(), client, admin)
             .await

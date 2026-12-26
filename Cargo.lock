@@ -3946,6 +3946,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sqlx",
  "tempfile",
  "tokio",
  "zipthink-accounting",

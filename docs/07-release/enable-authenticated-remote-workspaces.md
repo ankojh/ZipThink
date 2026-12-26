@@ -42,3 +42,8 @@ work may finish. Browser sign-out ends that session only.
 To roll back, disable proxy ingress, stop the process to discard sessions,
 unset `ZIPTHINK_REMOTE` and restart on loopback. Revoke durable grants before
 reenabling ingress if they should no longer work.
+
+Ended grants are also listed in `access.revoked` in the data directory, so a
+[restore](../runbooks/restore.md) does not bring them back. Keep its newest copy
+apart from backups; a lost list stops startup. If a restore leaves no active
+admin, the configured admin subject is granted admin again, without content.

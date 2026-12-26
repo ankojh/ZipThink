@@ -28,6 +28,7 @@ tokio = { version = "=1.55.0", features = ["rt-multi-thread", "signal"] }
 [dev-dependencies]
 pip-consumer = { path = "../../examples/pip-consumer" }
 jsonschema = { version = "=0.67.0", default-features = false }
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
 tempfile = "=3.27.0"
 zipthink-test-support = { path = "../test-support" }
 tokio = { version = "=1.55.0", features = ["macros"] }

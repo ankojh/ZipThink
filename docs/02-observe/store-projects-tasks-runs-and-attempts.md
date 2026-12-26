@@ -32,10 +32,9 @@ be on a local disk. Commits are synced (`synchronous=FULL`). One process owns
 it. Opening upgrades the schema and turns every `dispatch_intent` attempt into
 `unresolved`. Nothing is resent. There is no down migration.
 
-`backup(path)` writes a consistent copy. To restore, stop the store and copy it
-to `zipthink.db` in an empty 0700 directory. If content was ever opened,
-also copy the current `content.revoked`
-([content guide](control-content-capture-and-deletion.md)).
+`zipthink backup` writes a consistent copy while `serve` is stopped. Restore it
+with `zipthink restore`, never by copying files: see the
+[runbook](../runbooks/restore.md).
 
 ## Failure response
 

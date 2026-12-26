@@ -30,9 +30,9 @@ kind with no registered purger stays pending.
 
 - Backups keep the ciphertext. ZipThink does not track or expire them: delete
   them yourself, or destroy the key, which loses all content.
-- Deletions are also listed in `content.revoked`, which `backup()` does not
-  copy. To restore, copy the database and the **current** list. Without its list
-  a database is refused, but an older copy of the list cannot be detected.
+- Deletions are also listed in `content.revoked`, which a backup does not copy.
+  Restore with the **current** list, as the [runbook](../runbooks/restore.md)
+  describes. An older copy of the list cannot be detected.
 - Expiry relies on the system clock; setting it back revives unpurged content.
 - `secure_delete` overwrites freed pages and cleanup truncates the WAL when no
   reader blocks it. Filesystem snapshots and SSD blocks may keep old bytes.
