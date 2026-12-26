@@ -34,7 +34,7 @@ mod router;
 mod traces;
 
 pub use allowances::allowance_routes;
-pub use assets::asset_routes;
+pub use assets::{asset_digest, asset_routes, embedded_asset_routes};
 pub use auth::{
     Authenticator, CSRF_HEADER, Client, Identity, LoginCode, ProjectKeyError, SESSION_TTL,
 };

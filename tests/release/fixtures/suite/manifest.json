@@ -1,0 +1,16 @@
+{
+  "version": "1",
+  "suite_id": "drill",
+  "revision": 1,
+  "rubric_version": "rubric-1",
+  "seed": 20260101,
+  "cases": [
+    {
+      "case_id": "auth-01-allow",
+      "family_id": "authorization",
+      "split": "development",
+      "path": "cases/auth-01-allow.json",
+      "digest": "sha256:9ceaff39e7d47868c954f2cae583549ad32c35312e7eeda79723f69e89fef324"
+    }
+  ]
+}
