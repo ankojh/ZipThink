@@ -1,0 +1,179 @@
+{
+  "provenance": "synthetic, written by hand; no model produced any of this",
+  "main_usage": {
+    "cost": 1000,
+    "input_tokens": 400,
+    "output_tokens": 120,
+    "visible_tokens": 120,
+    "millis": 900
+  },
+  "checker_usage": {
+    "cost": 150,
+    "input_tokens": 420,
+    "output_tokens": 30,
+    "visible_tokens": 0,
+    "millis": 200
+  },
+  "checker": {
+    "in_2386dbdcd5505b202ff897f5": [
+      {
+        "verdict": "missing",
+        "requested_refs": [
+          "src_db33b6e330fe3ceb15afc31bda091033455fd5c378e007dde82e809160dd05ed"
+        ],
+        "error_type": "missing_citation"
+      },
+      {
+        "verdict": "sufficient",
+        "requested_refs": [],
+        "error_type": null
+      }
+    ],
+    "in_25dd3bbe53fc71054bf532ed": [
+      {
+        "verdict": "missing",
+        "requested_refs": [
+          "src_01dc032cdeb22d8014b662f91d6cc507078e0feea86941432c72d1bbe7f335d8"
+        ],
+        "error_type": "missing_receipt"
+      }
+    ],
+    "in_4b0c167f3b35dd95f05ec3ce": [
+      {
+        "verdict": "sufficient",
+        "requested_refs": [],
+        "error_type": null
+      }
+    ],
+    "in_5a158e6a19425f11f5210c9e": [
+      {
+        "verdict": "missing",
+        "requested_refs": [
+          "src_0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "error_type": "missing_fact"
+      }
+    ],
+    "in_5bef2c73d2839b64117dacff": [
+      {
+        "verdict": "missing",
+        "requested_refs": [
+          "src_b8f7d23357372813ca838297c264c199c8aeb3454891bc007b3cef47aed13345"
+        ],
+        "error_type": "missing_fact"
+      },
+      {
+        "verdict": "sufficient",
+        "requested_refs": [],
+        "error_type": null
+      }
+    ],
+    "in_640a2708bc6e1850ab48d14f": [
+      {
+        "verdict": "sufficient",
+        "requested_refs": [],
+        "error_type": null
+      }
+    ],
+    "in_af96901851199cb5b8b29821": [
+      {
+        "verdict": "missing",
+        "requested_refs": [
+          "src_7770a5c1fa4401bce4c14af8027be376b379b0b879b37caee6aa718b69440def"
+        ],
+        "error_type": "missing_receipt"
+      }
+    ],
+    "in_b96b0e5e285621dc964e70fa": [
+      {
+        "verdict": "missing",
+        "requested_refs": [
+          "src_24d9f2b6d82ba1a93dd1f796c0b23b644ef81572ec82f3a9e880697dcce926c4"
+        ],
+        "error_type": "missing_exception"
+      },
+      {
+        "verdict": "sufficient",
+        "requested_refs": [],
+        "error_type": null
+      }
+    ],
+    "in_c419610c1750d12343aac780": [
+      {
+        "verdict": "missing",
+        "requested_refs": [
+          "src_cb50f7c4c8693ad8a8fe771bd39d021697886e15624e35b48b64ad2ae02e732b"
+        ],
+        "error_type": "missing_fact"
+      },
+      {
+        "verdict": "sufficient",
+        "requested_refs": [],
+        "error_type": null
+      }
+    ],
+    "in_c7cbaf80175fc502ed7014de": [
+      {
+        "verdict": "missing",
+        "requested_refs": [
+          "src_d7f094fe0c9bf175c85eb30cb7e052a4876da5c06a1ca73b9d52f1be66348bca"
+        ],
+        "error_type": "missing_citation"
+      },
+      {
+        "verdict": "sufficient",
+        "requested_refs": [],
+        "error_type": null
+      }
+    ],
+    "in_e0dbf9f8e62e5cb8e9d34317": [
+      {
+        "verdict": "sufficient",
+        "requested_refs": [],
+        "error_type": null
+      }
+    ],
+    "in_e2949373252666fcf48008ef": [
+      {
+        "verdict": "sufficient",
+        "requested_refs": [],
+        "error_type": null
+      }
+    ],
+    "in_f2210e3613963d4e40cc918f": [
+      {
+        "verdict": "uncertain",
+        "requested_refs": [],
+        "error_type": null
+      }
+    ],
+    "in_f222dfa42dadb9d9f238b8a7": [
+      {
+        "verdict": "missing",
+        "requested_refs": [
+          "src_86e528355c4820b96e035be7b2f3974867d5db1d6da49440e13a576cad6481ac"
+        ],
+        "error_type": "missing_citation"
+      },
+      {
+        "verdict": "sufficient",
+        "requested_refs": [],
+        "error_type": null
+      }
+    ],
+    "in_f98abdf991f940029bca4eb2": [
+      {
+        "verdict": "missing",
+        "requested_refs": [
+          "src_c0eac027ddf26d96346a11f6331fedea8d9410495db9e250ad52f1e0b21b52e3"
+        ],
+        "error_type": "missing_fact"
+      },
+      {
+        "verdict": "sufficient",
+        "requested_refs": [],
+        "error_type": null
+      }
+    ]
+  }
+}

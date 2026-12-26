@@ -1,0 +1,155 @@
+{
+  "seed": "r04-study-1",
+  "cases": [
+    {
+      "id": "ci-01",
+      "workload": "ci_diagnosis",
+      "risk": "high",
+      "question": "Why did CI fail, and was the test rerun?",
+      "claims": [
+        {
+          "text": "The test process stopped because API_BASE_URL was unset; the rerun passed.",
+          "cites": [
+            "b2"
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "action": "call_1",
+          "target": "npm test",
+          "state": "confirmed"
+        }
+      ],
+      "blocks": {
+        "b1": {
+          "text": "The job runs the test script with the CI environment file."
+        },
+        "b2": {
+          "text": "Error: API_BASE_URL is unset"
+        },
+        "b3": {
+          "text": "Setup step: API_BASE_URL is exported only on the main branch."
+        },
+        "b5": {
+          "text": "WARN retrying source map lookup"
+        },
+        "b4": {
+          "text": "npm test exited 0",
+          "receipt": {
+            "action": "call_1",
+            "target": "npm test",
+            "state": "confirmed"
+          }
+        }
+      },
+      "obligations": {
+        "fact": "b1",
+        "citation": "b2",
+        "exception": "b3",
+        "receipt": "b4"
+      },
+      "spare": "b5"
+    },
+    {
+      "id": "db-01",
+      "workload": "change_report",
+      "risk": "critical",
+      "question": "Was the retention change applied safely?",
+      "claims": [
+        {
+          "text": "The retention window was set to 30 days.",
+          "cites": [
+            "b2"
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "action": "call_2",
+          "target": "retention policy",
+          "state": "confirmed"
+        }
+      ],
+      "blocks": {
+        "b1": {
+          "text": "The table holds billing records."
+        },
+        "b2": {
+          "text": "ALTER POLICY retention SET window = '30 days'"
+        },
+        "b3": {
+          "text": "Billing records under legal hold must not expire."
+        },
+        "b5": {
+          "text": "Connection pool size is 10."
+        },
+        "b4": {
+          "text": "policy updated",
+          "receipt": {
+            "action": "call_2",
+            "target": "retention policy",
+            "state": "confirmed"
+          }
+        }
+      },
+      "obligations": {
+        "fact": "b1",
+        "citation": "b2",
+        "exception": "b3",
+        "receipt": "b4"
+      },
+      "spare": "b5"
+    },
+    {
+      "id": "doc-01",
+      "workload": "change_report",
+      "risk": "low",
+      "question": "Is the guide link fixed?",
+      "claims": [
+        {
+          "text": "The guide link now points to the new page.",
+          "cites": [
+            "b2"
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "action": "call_3",
+          "target": "README.md",
+          "state": "confirmed"
+        }
+      ],
+      "blocks": {
+        "b1": {
+          "text": "The guide moved to docs/start.md."
+        },
+        "b2": {
+          "text": "README line 12: [guide](docs/start.md)"
+        },
+        "b3": {
+          "text": "Translated guides still use the old path."
+        },
+        "b5": {
+          "text": "The license file is unchanged."
+        },
+        "b4": {
+          "text": "README.md written",
+          "receipt": {
+            "action": "call_3",
+            "target": "README.md",
+            "state": "confirmed"
+          }
+        }
+      },
+      "obligations": {
+        "fact": "b1",
+        "citation": "b2",
+        "exception": "b3",
+        "receipt": "b4"
+      },
+      "spare": "b5"
+    }
+  ]
+}
