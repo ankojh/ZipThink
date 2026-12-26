@@ -597,6 +597,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/zipthink/v1/operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The operations figures, for a signed-in browser; an operator or admin of a remote workspace. Service tokens cannot read them. */
+        get: operations["getOperations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/zipthink/v1/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The same counters in the Prometheus text format, for a local pull. Served only with metrics.export, and not beyond this machine under privacy.local_only. */
+        get: operations["getMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1426,6 +1460,95 @@ export interface components {
         };
         AccessResult: {
             secret: string | null;
+        };
+        OperationSpend: {
+            confirmed_nanousd: number;
+        };
+        OperationHeld: {
+            in_progress_nanousd: number;
+            unknown_nanousd: number;
+            unknown_attempts: number;
+        };
+        OperationAlert: {
+            /** @enum {string} */
+            name: "unknown_spend" | "throttling" | "stuck_cleanup" | "database_pressure" | "policy_errors";
+            /** @enum {string} */
+            state: "ok" | "firing" | "unavailable";
+            value: number | null;
+            threshold: number;
+            window_seconds: number;
+            runbook: string;
+        };
+        OperationSnapshot: {
+            window: {
+                since_unix_ms: number;
+                at_unix_ms: number;
+            };
+            readiness: {
+                /** @enum {string} */
+                connection: "ready" | "not_ready";
+                /** @enum {string} */
+                storage: "ok" | "pressure" | "unavailable";
+                /** @enum {string} */
+                provider: "unknown" | "answering" | "failing";
+            };
+            queue: {
+                running: number;
+                queued_live: number;
+                queued_jobs: number;
+                buffered_bytes: number;
+                overloaded: number;
+                expired: number;
+                limit_global: number;
+                limit_project: number;
+                limit_provider: number;
+                saturation_percent: number;
+            };
+            attempts: {
+                runs_admitted: number;
+                runs_delivered: number;
+                runs_failed: number;
+                runs_client_gone: number;
+                runs_per_minute: number;
+                dispatched: number;
+                settled: number;
+                unresolved: number;
+                retries: number;
+                retry_percent: number;
+            };
+            failures: {
+                refusals: number;
+                rejected_transforms: number;
+                recent_traces: string[];
+            };
+            spend: components["schemas"]["OperationSpend"] | null;
+            held: components["schemas"]["OperationHeld"] | null;
+            fallback: {
+                attempts: number;
+                percent: number;
+            };
+            purge_pending: number | null;
+            bypass: {
+                enabled: boolean;
+                revision: number;
+                changed_at_unix_ms: number | null;
+            };
+            latency: {
+                /** @enum {string} */
+                name: "queue" | "first_useful" | "end_to_end";
+                protocol: string;
+                count: number;
+                mean_ms: number;
+                p95_under_ms: number | null;
+            }[];
+            cache: {
+                input_tokens: number;
+                cache_read_tokens: number;
+                cache_write_tokens: number;
+                unreported_runs: number;
+            };
+            alerts: components["schemas"]["OperationAlert"][];
+            export: boolean;
         };
         /** SafeError */
         "error.schema": {
@@ -3231,6 +3354,50 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    getOperations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationSnapshot"];
+                };
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    getMetrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            default: components["responses"]["Refused"];
         };
     };
 }

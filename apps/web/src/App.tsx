@@ -11,6 +11,7 @@ import { NewExperiment } from "./experiments/NewExperiment";
 import { ReviewPage } from "./review/ReviewPage";
 import { SessionProvider, useSession } from "./app/SessionProvider";
 import { SessionList } from "./sessions/SessionList";
+import { OperationsPage } from "./operations/OperationsPage";
 import { ConnectionSetup } from "./setup/ConnectionSetup";
 import { LoginView } from "./setup/LoginView";
 import { TraceView } from "./traces/TraceView";
@@ -147,6 +148,12 @@ function Routes() {
       return (
         <Page key="policies" title="Policies">
           <PolicyList />
+        </Page>
+      );
+    case "/operations":
+      return (
+        <Page key="operations" title="Operations">
+          <OperationsPage />
         </Page>
       );
     case "/settings":

@@ -24,6 +24,11 @@ server:
 # every paid call. No request or command can raise it.
 spending:
   project_limit_usd: "0.00"
+# How many provider calls may be open at once (1 to 64, default 64 each). Lower
+# them to throttle; see docs/runbooks/throttling.md.
+# limits: {global: 64, project: 64, provider: 64}
+# Lets /zipthink/v1/metrics be pulled from this gateway. Off unless true.
+# metrics: {export: true}
 connections:
   - alias: mock
     provider: mock

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use zipthink_accounting::{Ledger, RateSheet};
 use zipthink_core::{
-    Clock, InstallationConfig, Limit, LimitScope, RunStore,
+    Clock, InstallationConfig, Limit, LimitScope, ProjectId, RunStore,
     capability::Registry,
     config::{Connection, Endpoint, LOCAL_PROVIDER, MOCK_PROVIDER, OPENAI_PROVIDER},
 };
@@ -21,10 +21,10 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, environment_lookup};
 use zipthink_runtime::{Class, Coordinator, Limits, Scheduler};
 use zipthink_server::{
-    Controls, ControlsParts, Messages, MessagesParts, Planner, Playground, PlaygroundParts,
-    Policies, SelectedTarget, allowance_routes, chat_routes, compare_routes, content_routes,
-    control_api, messages_routes, playground_routes, privacy_routes, reports_routes,
-    responses_routes, reviews_routes, trace_routes,
+    Controls, ControlsParts, Messages, MessagesParts, Operations, OperationsParts, Planner,
+    Playground, PlaygroundParts, Policies, SelectedTarget, allowance_routes, chat_routes,
+    compare_routes, content_routes, control_api, messages_routes, playground_routes,
+    privacy_routes, reports_routes, responses_routes, reviews_routes, trace_routes,
 };
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 
@@ -69,6 +69,8 @@ pub struct Native {
     /// The mocks of the playground's example.
     examples: [MockServer; 2],
     scheduler: Scheduler,
+    project: ProjectId,
+    ledger: Option<Ledger>,
 }
 
 /// The playground's answer: a diagnosis of the sample CI log, whatever is sent.
@@ -178,7 +180,12 @@ pub async fn installation(
     let prices = RateSheet::parse(sheet).map_err(|_| "a built-in price sheet is invalid")?;
     // Live requests and comparison jobs share these limits. Jobs cannot use
     // the permits kept for live requests.
-    let scheduler = Scheduler::new(clock.clone(), Limits::default());
+    let mut limits = Limits::default();
+    let set = config.limits;
+    limits.global = set.global.unwrap_or(limits.global);
+    limits.project = set.project.unwrap_or(limits.project);
+    limits.provider = set.provider.unwrap_or(limits.provider);
+    let scheduler = Scheduler::new(clock.clone(), limits);
     let queue = match &store {
         Some(store) => JobQueue::durable(store.clone(), clock.clone()),
         None => JobQueue::memory(clock.clone())
@@ -378,7 +385,7 @@ pub async fn open(
         registry,
         clock: clock.clone(),
         store: runs,
-        ledger,
+        ledger: ledger.clone(),
         capture: content.clone().filter(|_| capturing),
         example: [examples[0].addr(), examples[1].addr()],
         selected,
@@ -402,6 +409,8 @@ pub async fn open(
         playground,
         examples,
         scheduler,
+        project: config.project.clone(),
+        ledger,
     })
 }
 
@@ -529,6 +538,21 @@ impl Native {
         control_api(self.controls.clone())
     }
 
+    /// What the operations screen, the metrics route and the alerts read.
+    pub fn operations(&self, ready: bool, export: bool) -> Arc<Operations> {
+        Operations::new(OperationsParts {
+            project: self.project.clone(),
+            scheduler: self.scheduler.clone(),
+            store: self.store.clone(),
+            ledger: self.ledger.clone(),
+            content: self.content.clone(),
+            controls: self.controls.clone(),
+            clock: self.clock.clone(),
+            ready,
+            export,
+        })
+    }
+
     /// Routes for the gateway's native router.
     pub fn native_routes(&self) -> Router {
         messages_routes(self.messages.clone())
@@ -582,6 +606,8 @@ impl Native {
             playground,
             examples,
             scheduler,
+            project: _,
+            ledger,
         } = self;
         // Accepted calls get the grace period; what is left is cancelled.
         scheduler.shutdown().await;
@@ -598,7 +624,7 @@ impl Native {
             cleanup.abort();
             let _ = cleanup.await;
         }
-        drop((messages, chat, responses, playground, jobs, content));
+        drop((messages, chat, responses, playground, jobs, content, ledger));
         if let Some(store) = store.and_then(Arc::into_inner) {
             store.close().await;
         }

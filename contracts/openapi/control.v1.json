@@ -2248,6 +2248,71 @@
           }
         ]
       }
+    },
+    "/zipthink/v1/operations": {
+      "get": {
+        "operationId": "getOperations",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationSnapshot"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        },
+        "description": "The operations figures, for a signed-in browser; an operator or admin of a remote workspace. Service tokens cannot read them."
+      }
+    },
+    "/zipthink/v1/metrics": {
+      "get": {
+        "operationId": "getMetrics",
+        "security": [
+          {
+            "projectKey": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        },
+        "description": "The same counters in the Prometheus text format, for a local pull. Served only with metrics.export, and not beyond this machine under privacy.local_only."
+      }
     }
   },
   "components": {
@@ -6347,6 +6412,443 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "OperationSpend": {
+        "type": "object",
+        "required": [
+          "confirmed_nanousd"
+        ],
+        "properties": {
+          "confirmed_nanousd": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "OperationHeld": {
+        "type": "object",
+        "required": [
+          "in_progress_nanousd",
+          "unknown_nanousd",
+          "unknown_attempts"
+        ],
+        "properties": {
+          "in_progress_nanousd": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unknown_nanousd": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unknown_attempts": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "OperationAlert": {
+        "type": "object",
+        "required": [
+          "name",
+          "state",
+          "value",
+          "threshold",
+          "window_seconds",
+          "runbook"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "unknown_spend",
+              "throttling",
+              "stuck_cleanup",
+              "database_pressure",
+              "policy_errors"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "firing",
+              "unavailable"
+            ]
+          },
+          "value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "threshold": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "window_seconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "runbook": {
+            "type": "string"
+          }
+        }
+      },
+      "OperationSnapshot": {
+        "type": "object",
+        "required": [
+          "window",
+          "readiness",
+          "queue",
+          "attempts",
+          "failures",
+          "spend",
+          "held",
+          "fallback",
+          "purge_pending",
+          "bypass",
+          "latency",
+          "cache",
+          "alerts",
+          "export"
+        ],
+        "properties": {
+          "window": {
+            "type": "object",
+            "required": [
+              "since_unix_ms",
+              "at_unix_ms"
+            ],
+            "properties": {
+              "since_unix_ms": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "at_unix_ms": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "readiness": {
+            "type": "object",
+            "required": [
+              "connection",
+              "storage",
+              "provider"
+            ],
+            "properties": {
+              "connection": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "not_ready"
+                ]
+              },
+              "storage": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "pressure",
+                  "unavailable"
+                ]
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "unknown",
+                  "answering",
+                  "failing"
+                ]
+              }
+            }
+          },
+          "queue": {
+            "type": "object",
+            "required": [
+              "running",
+              "queued_live",
+              "queued_jobs",
+              "buffered_bytes",
+              "overloaded",
+              "expired",
+              "limit_global",
+              "limit_project",
+              "limit_provider",
+              "saturation_percent"
+            ],
+            "properties": {
+              "running": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "queued_live": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "queued_jobs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "buffered_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "overloaded": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expired": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "limit_global": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "limit_project": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "limit_provider": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "saturation_percent": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "attempts": {
+            "type": "object",
+            "required": [
+              "runs_admitted",
+              "runs_delivered",
+              "runs_failed",
+              "runs_client_gone",
+              "runs_per_minute",
+              "dispatched",
+              "settled",
+              "unresolved",
+              "retries",
+              "retry_percent"
+            ],
+            "properties": {
+              "runs_admitted": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "runs_delivered": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "runs_failed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "runs_client_gone": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "runs_per_minute": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "dispatched": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "settled": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unresolved": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "retries": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "retry_percent": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "failures": {
+            "type": "object",
+            "required": [
+              "refusals",
+              "rejected_transforms",
+              "recent_traces"
+            ],
+            "properties": {
+              "refusals": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rejected_transforms": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "recent_traces": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "spend": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OperationSpend"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "held": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OperationHeld"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fallback": {
+            "type": "object",
+            "required": [
+              "attempts",
+              "percent"
+            ],
+            "properties": {
+              "attempts": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "percent": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "purge_pending": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "bypass": {
+            "type": "object",
+            "required": [
+              "enabled",
+              "revision",
+              "changed_at_unix_ms"
+            ],
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "changed_at_unix_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          },
+          "latency": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "protocol",
+                "count",
+                "mean_ms",
+                "p95_under_ms"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "enum": [
+                    "queue",
+                    "first_useful",
+                    "end_to_end"
+                  ]
+                },
+                "protocol": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "mean_ms": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "p95_under_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "cache": {
+            "type": "object",
+            "required": [
+              "input_tokens",
+              "cache_read_tokens",
+              "cache_write_tokens",
+              "unreported_runs"
+            ],
+            "properties": {
+              "input_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cache_read_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cache_write_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unreported_runs": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperationAlert"
+            }
+          },
+          "export": {
+            "type": "boolean"
           }
         }
       }

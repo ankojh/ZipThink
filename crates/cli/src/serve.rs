@@ -9,13 +9,18 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
+    time::Duration,
 };
 
 use tokio::signal::unix::{SignalKind, signal};
-use zipthink_core::{Clock, InstallationConfig, builtin_registry};
+use zipthink_core::{
+    Clock, InstallationConfig, builtin_registry,
+    config::{Endpoint, LOCAL_PROVIDER, stays_local},
+};
 use zipthink_server::{
-    Access, Authenticator, CHAT_PATH, Gateway, MESSAGES_BODY_LIMIT, MESSAGES_PATH, RESPONSES_PATH,
-    Shutdown, SystemClock, asset_routes, connection_routes,
+    Access, Authenticator, CHAT_PATH, Gateway, MESSAGES_BODY_LIMIT, MESSAGES_PATH, Operations,
+    RESPONSES_PATH, Shutdown, SystemClock, asset_routes, connection_routes, metrics_routes,
+    operations_routes,
 };
 
 use crate::native::{self, Native};
@@ -23,6 +28,9 @@ use crate::native::{self, Native};
 /// Where `npm run build` puts the web app in the checkout this binary was built
 /// from. `--web` names another directory. Never the working directory.
 const WEB_BUILD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/web/dist");
+
+/// How often the alerts read their figures.
+const ALERT_INTERVAL: Duration = Duration::from_secs(10);
 
 /// Arguments and values are never echoed: they can contain a secret.
 fn refuse(message: &str) -> ExitCode {
@@ -126,9 +134,27 @@ pub fn run(
                     eprintln!("serve failed: the operating system cannot supply randomness");
                     return ExitCode::from(1);
                 };
+                // Figures may be pulled from outside only where the policy
+                // lets data leave this machine.
+                let origin = match remote {
+                    true => env("ZIPTHINK_PUBLIC_ORIGIN").and_then(|v| v.into_string().ok()),
+                    // The port does not decide, and may still be unassigned.
+                    false => Some(format!("http://{}", SocketAddr::new(address.ip(), 80))),
+                };
+                let origin = origin.as_deref().and_then(Endpoint::parse);
+                let local_only = config.effective_policy().policy().local_only;
+                let export = config.metrics_export
+                    && (!local_only || stays_local(LOCAL_PROVIDER, origin.as_ref()));
+                if config.metrics_export && !export {
+                    eprintln!("metrics export is off: privacy.local_only keeps figures here");
+                }
+                let operations = native.operations(ready, export);
+                let control = control
+                    .merge(connections)
+                    .merge(operations_routes(operations.clone()));
                 let mut gateway = Gateway::new(Arc::new(auth))
                     .ready(ready)
-                    .control_routes(control.merge(connections));
+                    .control_routes(control);
                 if remote {
                     let Some(store) = native.storage() else {
                         return refuse("remote requires persistent storage");
@@ -144,14 +170,20 @@ pub fn run(
                     return refuse("comparison jobs unavailable");
                 }
 
-                serve(address, gateway, native, &web).await
+                serve(address, gateway, native, operations, &web).await
             }
             Err(message) => refuse(&message),
         }
     })
 }
 
-async fn serve(address: SocketAddr, gateway: Gateway, native: Native, web: &Path) -> ExitCode {
+async fn serve(
+    address: SocketAddr,
+    gateway: Gateway,
+    native: Native,
+    operations: Arc<Operations>,
+    web: &Path,
+) -> ExitCode {
     // Registered before listening, so that no signal is missed.
     let (Ok(mut interrupt), Ok(mut terminate)) = (
         signal(SignalKind::interrupt()),
@@ -198,10 +230,12 @@ async fn serve(address: SocketAddr, gateway: Gateway, native: Native, web: &Path
         // Turns new work away, and cancels what outlasts the grace period.
         scheduler.shutdown().await;
     });
+    let metrics = metrics_routes(operations.clone());
+    let alerts = tokio::spawn(operations.watch(ALERT_INTERVAL));
     gateway
         .access_log(log)
         .native_routes(native.native_routes())
-        .local_routes(native.local_routes())
+        .local_routes(native.local_routes().merge(metrics))
         .web_app(asset_routes(web))
         .route_body_limit(MESSAGES_PATH, MESSAGES_BODY_LIMIT)
         // Images arrive inline here too.
@@ -209,6 +243,9 @@ async fn serve(address: SocketAddr, gateway: Gateway, native: Native, web: &Path
         .route_body_limit(RESPONSES_PATH, MESSAGES_BODY_LIMIT)
         .serve(listener, shutdown)
         .await;
+    // It holds the store, which `close` must be the last to hold.
+    alerts.abort();
+    let _ = alerts.await;
     native.close().await;
     println!("zipthink stopped");
     ExitCode::SUCCESS

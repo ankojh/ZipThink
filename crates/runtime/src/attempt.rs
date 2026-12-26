@@ -24,6 +24,7 @@ use zipthink_providers::{
 
 use crate::{
     cancel::{RunBudget, RunSpec, Shared},
+    meter::{Labels, Latency, Meter, Metric, Outcome},
     queue::{Class, PermitSet, Refused, Scheduler},
     switch::{REFUSED, Switch},
 };
@@ -112,6 +113,8 @@ pub(crate) struct Guard {
     bound: Option<Reservation>,
     /// The run, and whether the attempt answers, while its result is unknown.
     run: Option<(Arc<Shared>, bool)>,
+    /// Set once the attempt is counted as sent, until its end is counted.
+    meter: Option<(Meter, Labels)>,
 }
 
 impl Guard {
@@ -127,6 +130,13 @@ impl Guard {
             run.state().open -= 1;
         }
         run
+    }
+
+    /// Counts how a dispatched attempt's cost ended, once.
+    fn counted(meter: Option<(Meter, Labels)>, outcome: Outcome) {
+        if let Some((meter, labels)) = meter {
+            meter.count(Metric::AttemptsFinished, labels, None, outcome);
+        }
     }
 
     /// Notes in the run that this attempt has no settled cost.
@@ -158,6 +168,7 @@ impl Guard {
     fn release(&mut self, not_sent: Option<RunError>) -> Option<tokio::task::JoinHandle<()>> {
         self.close();
         self.phase = Phase::Finished;
+        Self::counted(self.meter.take(), Outcome::Released);
         self.spawn(|ledger, project, attempt| async move {
             let released = ledger
                 .release_unsent(project.clone(), attempt.clone(), not_sent.as_ref())
@@ -189,6 +200,7 @@ impl Guard {
                 run.state().ambiguous |= answers && self.phase == Phase::Sent;
             }
             self.phase = Phase::Finished;
+            Self::counted(self.meter.take(), Outcome::Settled);
             return self.spawn(|ledger, project, attempt| async move {
                 let settled = ledger.settle(project.clone(), attempt.clone(), zero).await;
                 if settled.is_err() {
@@ -198,6 +210,7 @@ impl Guard {
         }
         self.record_unresolved();
         self.phase = Phase::Unresolved;
+        Self::counted(self.meter.take(), Outcome::Unresolved);
         self.spawn(|ledger, project, attempt| async move {
             // A failed write leaves the hold, and a restart marks it.
             let _ = ledger.mark_unresolved(project, attempt).await;
@@ -331,6 +344,7 @@ impl Attempt {
         };
         let run = guard.close();
         guard.advance(Phase::Finished);
+        let meter = guard.meter.take();
         let task = guard.spawn(|ledger, project, attempt| async move {
             let settled = ledger
                 .settle(project.clone(), attempt.clone(), evidence)
@@ -338,6 +352,14 @@ impl Attempt {
             let charged = matches!(
                 settled,
                 Ok(Settlement::Charged | Settlement::Adjusted | Settlement::Duplicate)
+            );
+            Guard::counted(
+                meter,
+                if charged {
+                    Outcome::Settled
+                } else {
+                    Outcome::Unresolved
+                },
             );
             if !charged {
                 let _ = ledger.mark_unresolved(project, attempt.clone()).await;
@@ -392,6 +414,10 @@ impl Coordinator {
 
     pub fn scheduler(&self) -> Option<&Scheduler> {
         self.admission.as_ref().map(|(scheduler, _)| scheduler)
+    }
+
+    fn meter(&self) -> Option<&Meter> {
+        self.scheduler().map(Scheduler::meter)
     }
 
     /// While `switch` is on, only a main call with the request as it came and
@@ -471,6 +497,15 @@ impl Coordinator {
                 Ok(outcome) => outcome,
                 // The repeat could not start, so the earlier outcome stands.
                 Err(error) => {
+                    if let Some(meter) = self.meter() {
+                        let stage = Some(error.safe().stage);
+                        meter.count(
+                            Metric::Refusals,
+                            labels(budget, &call),
+                            stage,
+                            Outcome::None,
+                        );
+                    }
                     budget.check()?;
                     return previous.unwrap_or(Err(error));
                 }
@@ -514,7 +549,14 @@ impl Coordinator {
         };
         let admitted = match &self.admission {
             Some((scheduler, class)) => {
-                Some(admit(scheduler, *class, budget, call.transport).await?)
+                let before = self.clock.now();
+                let permits = admit(scheduler, *class, budget, call.transport).await?;
+                if let (Ok(before), Ok(after)) = (before, self.clock.now()) {
+                    let waited = after.monotonic.saturating_sub(before.monotonic);
+                    let protocol = call.native.protocol();
+                    scheduler.meter().observe(Latency::Queue, protocol, waited);
+                }
+                Some(permits)
             }
             None => None,
         };
@@ -594,6 +636,18 @@ impl Coordinator {
             return Err(budget.refused(ErrorCode::Unsupported, "storage", "gate_needs_ledger"));
         }
 
+        if let Some(meter) = self.meter() {
+            let labels = labels(budget, call);
+            meter.count(Metric::Attempts, labels, None, Outcome::None);
+            if retry {
+                meter.count(Metric::Retries, labels, None, Outcome::None);
+            }
+            if call.kind == Kind::Fallback {
+                meter.count(Metric::Fallbacks, labels, None, Outcome::None);
+            }
+            guard.meter = Some((meter.clone(), labels));
+        }
+
         let token = budget.token();
         // Stopped while marking: a cancelled send proves nothing left.
         let still = budget.may_dispatch();
@@ -615,6 +669,12 @@ impl Coordinator {
                 }
             }
         };
+        // A send that was stopped says nothing about the provider.
+        if let Some(meter) = self.meter()
+            && stopped.is_none()
+        {
+            meter.upstream(sent.as_ref().is_ok_and(|r| r.status() < 500));
+        }
         match sent {
             Ok(response) => {
                 if (500..600).contains(&response.status()) && call.kind.answers() {
@@ -681,6 +741,7 @@ impl Coordinator {
             phase: Phase::Queued,
             bound: bound.as_ref().ok().cloned(),
             run: None,
+            meter: None,
         };
         let cap = Limit::Cap(budget.0.policy.max_spend);
         let Some(ledger) = ledger else {
@@ -713,6 +774,13 @@ impl Coordinator {
                 Err(ledger_error(error, budget))
             }
         }
+    }
+}
+
+fn labels(budget: &RunBudget, call: &Call<'_>) -> Labels {
+    Labels {
+        protocol: call.native.protocol(),
+        strategy: budget.0.policy.strategy,
     }
 }
 

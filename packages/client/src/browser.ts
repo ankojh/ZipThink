@@ -115,6 +115,7 @@ export function createBrowserClient() {
       send<Schemas["Session"]>(`${PREFIX}/session`, { signal, anonymous: true }),
     signOut: async ({ signal }: CallOptions = {}) =>
       send<void>(`${PREFIX}/session`, { method: "DELETE", signal }),
+    getOperations: async (call?: CallOptions) => get<Schemas["OperationSnapshot"]>("/operations", call),
     listAccess: () => get<Schemas["AccessList"]>("/access"),
     changeAccess: (change: Schemas["AccessChange"]) => post<Schemas["AccessResult"]>("/access", change),
     listConnections: async (call?: CallOptions) => get<Schemas["ConnectionList"]>("/connections", call),

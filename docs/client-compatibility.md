@@ -1,15 +1,15 @@
 # Tested clients
 
-Mock results for LoopbackClient / hyper 1.13.1 on 2026-12-25 UTC. Local runtime and live providers are unverified.
+Mock results for LoopbackClient / hyper 1.13.1 on 2026-12-26 UTC. Local runtime and live providers are unverified.
 
 Only the linked single-request examples are certified. Other combinations are unsupported. Observe mode preserves the original request. No edits are certified.
 
 | Provider | Endpoint | API | Model revision | Features | Delivery | Adapter¹ | Mock evidence |
 |---|---|---|---|---|---|---|---|
-| mock | `/v1/messages` | 2023-06-01 | mock-small-2026-01-01 | text | whole JSON | `a864f69822a5` | [mock-text](../config/capabilities/fixtures/mock-text.json) · [native_only](../examples/clients/evidence.json) |
-| mock | `/v1/messages` | 2023-06-01 | mock-small-2026-01-01 | text, tool_use, tool_result, tools | whole JSON | `a864f69822a5` | [mock-tool-loop](../config/capabilities/fixtures/mock-tool-loop.json) · [native_only](../examples/clients/evidence.json) |
-| mock | `/v1/chat/completions` | v1 | mock-small-2026-01-01 | text | whole JSON | `82131f527946` | [mock-chat-text](../config/capabilities/fixtures/mock-chat-text.json) · [native_only](../examples/clients/evidence.json) |
-| mock | `/v1/responses` | v1 | mock-small-2026-01-01 | text | whole JSON | `818d1a18715e` | [mock-responses-text](../config/capabilities/fixtures/mock-responses-text.json) · [native_only](../examples/clients/evidence.json) |
+| mock | `/v1/messages` | 2023-06-01 | mock-small-2026-01-01 | text | whole JSON | `bdd9bac0a391` | [mock-text](../config/capabilities/fixtures/mock-text.json) · [native_only](../examples/clients/evidence.json) |
+| mock | `/v1/messages` | 2023-06-01 | mock-small-2026-01-01 | text, tool_use, tool_result, tools | whole JSON | `bdd9bac0a391` | [mock-tool-loop](../config/capabilities/fixtures/mock-tool-loop.json) · [native_only](../examples/clients/evidence.json) |
+| mock | `/v1/chat/completions` | v1 | mock-small-2026-01-01 | text | whole JSON | `d6222a49b9e2` | [mock-chat-text](../config/capabilities/fixtures/mock-chat-text.json) · [native_only](../examples/clients/evidence.json) |
+| mock | `/v1/responses` | v1 | mock-small-2026-01-01 | text | whole JSON | `2d297d436710` | [mock-responses-text](../config/capabilities/fixtures/mock-responses-text.json) · [native_only](../examples/clients/evidence.json) |
 
 ¹ Adapter SHA-256 prefix. The [report](../examples/clients/evidence.json) includes full client, fixture, adapter, dependency and test digests.
 

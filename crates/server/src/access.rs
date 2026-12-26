@@ -65,7 +65,7 @@ impl Grant {
                 | "/v1/chat/completions"
                 | "/v1/responses",
             ) => run,
-            ("GET", "/reports/{id}") => run,
+            ("GET", "/reports/{id}" | "/operations" | "/metrics") => run,
             ("GET", "/access" | "/policies" | "/policies/{id}" | "/policies/{id}/export")
             | (
                 "POST",

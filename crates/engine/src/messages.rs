@@ -31,8 +31,8 @@ use zipthink_providers::{
     openai::responses::MAX_INPUT_TOKENS,
 };
 use zipthink_runtime::{
-    Attempt, Call, Coordinator, Input, InputOptions, InputRecord, Kind, RunBudget, RunSpec,
-    plan_input,
+    Attempt, Call, Coordinator, Counted, Input, InputOptions, InputRecord, Kind, Labels, Metric,
+    RunBudget, RunMeter, RunSpec, plan_input,
 };
 use zipthink_store::{ContentStage, ContentStore, MAX_ITEM_BYTES, SqliteStore};
 
@@ -245,6 +245,29 @@ impl Messages {
     /// Everything that is refused before anything is recorded or sent. `under`
     /// replaces the policy that would otherwise apply.
     pub fn accept(
+        &self,
+        trace: &TraceId,
+        headers: &HeaderMap,
+        body: Bytes,
+        under: Option<EffectivePolicy>,
+    ) -> Result<Accepted, RunError> {
+        let strategy = under
+            .as_ref()
+            .map_or(self.parts.policy.strategy, |p| p.policy().strategy);
+        let checked = self.checked(trace, headers, body, under);
+        if let (Err(error), Some(scheduler)) = (&checked, self.parts.coordinator.scheduler()) {
+            let labels = Labels {
+                protocol: self.dialect.protocol(),
+                strategy,
+            };
+            let stage = Some(error.safe().stage);
+            let meter = scheduler.meter();
+            meter.count(Metric::Refusals, labels, stage, Counted::None);
+        }
+        checked
+    }
+
+    fn checked(
         &self,
         trace: &TraceId,
         headers: &HeaderMap,
@@ -618,6 +641,15 @@ impl Messages {
             let found = parts.store.run(run.project_id().clone(), earlier).await;
             return Err(Unsent::Submitted(found.ok().map(|run| run.trace_id)));
         }
+        let mut meter = parts.coordinator.scheduler().map(|scheduler| {
+            let labels = Labels {
+                protocol: accepted.native.protocol(),
+                strategy: accepted.policy.strategy,
+            };
+            scheduler
+                .meter()
+                .run(labels, trace.clone(), parts.clock.clone())
+        });
         self.record(&run, Stage::Validation, EventKind::Admitted, |_| {})
             .await?;
         // History only: a route that cannot be written stops nothing. A model
@@ -676,6 +708,18 @@ impl Messages {
             }
             false => (None, planned.as_deref().and_then(reason), None),
         };
+        // A plan that was made and could not be used.
+        if reduced.is_none()
+            && input.as_ref().map(ReasonCode::as_str) == Some("invariant_failed")
+            && let Some(scheduler) = parts.coordinator.scheduler()
+        {
+            let labels = Labels {
+                protocol: accepted.native.protocol(),
+                strategy: accepted.policy.strategy,
+            };
+            let meter = scheduler.meter();
+            meter.count(Metric::RejectedTransforms, labels, None, Counted::None);
+        }
         // Kept only when it differs from the request.
         if let Some(reduced) = &reduced {
             self.capture(&run, &accepted.policy, ContentStage::Sent, reduced)
@@ -751,6 +795,7 @@ impl Messages {
                 attempt,
                 budget,
                 kept,
+                meter,
             };
             // Tracked, so that a shutdown waits for it to be finalized.
             self.tasks.spawn(self.clone().relay(stream, sender));
@@ -772,6 +817,16 @@ impl Messages {
         };
 
         let answer = self.dialect.answer(&body);
+        if let Some(meter) = &mut meter {
+            if (200..=299).contains(&status) && !answer.failed {
+                meter.first_useful();
+                meter.finished(Counted::Delivered);
+            }
+            if let Some(scheduler) = parts.coordinator.scheduler() {
+                let usage = answer.usage.as_ref().map(Measurement::usage);
+                scheduler.meter().usage(usage.as_ref());
+            }
+        }
         // Kept before the caller can learn the ID and continue from it.
         if let (Some(continuation), Some(kept), 200..=299) =
             (&self.continuation, answer.kept.clone(), status)
@@ -826,6 +881,7 @@ impl Messages {
             mut attempt,
             budget,
             kept,
+            mut meter,
         } = stream;
         let capture = self.parts.capture.is_some() && accepted.policy.capture_content;
         let mut observer = self.dialect.observer(capture.then_some(MAX_ITEM_BYTES));
@@ -851,6 +907,7 @@ impl Messages {
             &mut *observer,
             &mut sender,
             &*self.parts.clock,
+            meter.as_ref(),
             &keep,
         )
         .await;
@@ -862,6 +919,10 @@ impl Messages {
             .filter(|(_, billable)| *billable)
             .and_then(|(measured, _)| self.usage_evidence(&attempt, &accepted, measured));
         let measured = measured.map(|(measured, _)| measured);
+        if let Some(scheduler) = self.parts.coordinator.scheduler() {
+            let usage = measured.as_ref().map(Measurement::usage);
+            scheduler.meter().usage(usage.as_ref());
+        }
         // Closes the connection and frees the permit. Anything but final
         // usage keeps the hold.
         let _ = attempt.finish(evidence).await;
@@ -883,6 +944,13 @@ impl Messages {
             Ended::Eof if complete || observer.has_failed() => None,
             Ended::Eof => Some("incomplete_stream"),
         };
+        if let Some(meter) = &mut meter {
+            meter.finished(match failure {
+                None => Counted::Delivered,
+                Some("client_disconnected") => Counted::ClientGone,
+                Some(_) => Counted::Failed,
+            });
+        }
         let (kind, outcome, delivery) = match failure {
             Some(failure) => (EventKind::Failed, failure, DeliveryState::Incomplete),
             None => {
@@ -968,6 +1036,7 @@ struct Stream {
     attempt: Attempt,
     budget: RunBudget,
     kept: Option<AttemptId>,
+    meter: Option<RunMeter>,
 }
 
 fn is_model_name(model: &str) -> bool {

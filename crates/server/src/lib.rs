@@ -19,6 +19,7 @@ mod controls;
 mod error;
 mod listener;
 mod messages;
+mod metrics;
 mod playground;
 mod policies;
 mod preview;
@@ -42,6 +43,10 @@ pub use controls::control_api;
 pub use error::LocalError;
 pub use listener::{Listener, Shutdown, SystemClock, bind};
 pub use messages::{MESSAGES_BODY_LIMIT, messages_routes};
+pub use metrics::{
+    Alert, AlertChange, OperationSnapshot, Operations, OperationsParts, metrics_routes,
+    operations_routes,
+};
 pub use playground::{Playground, PlaygroundParts, SelectedTarget, playground_routes};
 pub use privacy::{content_routes, privacy_routes};
 pub use reports::reports_routes;
