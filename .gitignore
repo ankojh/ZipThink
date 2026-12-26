@@ -7,6 +7,7 @@ test-results/
 playwright-report/
 blob-report/
 *.tsbuildinfo
+__pycache__/
 
 # Credentials and local configuration
 .env

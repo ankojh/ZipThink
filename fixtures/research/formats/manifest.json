@@ -1,0 +1,796 @@
+{
+ "manifest_version": 1,
+ "experiment": "r01-compression-formats",
+ "evidence": "synthetic",
+ "live": false,
+ "seed": 1,
+ "repeats": 1,
+ "effort": "low",
+ "max_output_tokens": 400,
+ "study_cap_nanos": 5000000000,
+ "min_savings_fraction": 0.15,
+ "direct_baseline": {
+  "id": "direct",
+  "version": "direct.1"
+ },
+ "model_pairs": [
+  {
+   "id": "pair-a",
+   "main": "synthetic-main-a-2026-01-01",
+   "helper": "synthetic-helper-a-2026-01-01",
+   "tokenizer": "synthetic-a",
+   "nanos_per_token": {
+    "input": 2000,
+    "output": 5000
+   }
+  },
+  {
+   "id": "pair-b",
+   "main": "synthetic-main-b-2026-01-01",
+   "helper": "synthetic-helper-b-2026-01-01",
+   "tokenizer": "synthetic-b",
+   "nanos_per_token": {
+    "input": 3000,
+    "output": 9000
+   }
+  }
+ ],
+ "formats": [
+  {
+   "id": "labeled",
+   "version": "labeled.1",
+   "enabled": true,
+   "snapshots": [
+    "synthetic-main-a-2026-01-01",
+    "synthetic-main-b-2026-01-01"
+   ]
+  },
+  {
+   "id": "keyword",
+   "version": "keyword.1",
+   "enabled": true,
+   "snapshots": [
+    "synthetic-main-a-2026-01-01",
+    "synthetic-main-b-2026-01-01"
+   ]
+  },
+  {
+   "id": "prose",
+   "version": "prose.1",
+   "enabled": true,
+   "snapshots": [
+    "synthetic-main-a-2026-01-01",
+    "synthetic-main-b-2026-01-01"
+   ]
+  },
+  {
+   "id": "schema",
+   "version": "schema.1",
+   "enabled": true,
+   "snapshots": [
+    "synthetic-main-a-2026-01-01",
+    "synthetic-main-b-2026-01-01"
+   ]
+  },
+  {
+   "id": "extractive-llmlingua",
+   "version": "none",
+   "enabled": false,
+   "snapshots": [],
+   "excluded_reason": "third-party encoder, not added: license and hardware needs unchecked"
+  }
+ ],
+ "cases": [
+  {
+   "id": "short-tests",
+   "workload": "short-prompt",
+   "task": "Do the request.",
+   "source": "Run `cargo test`.",
+   "statements": [
+    {
+     "ref": "S1",
+     "kind": "request",
+     "concise": "Run `cargo test`.",
+     "keywords": "run `cargo test`"
+    }
+   ],
+   "obligations": {
+    "facts": [],
+    "exact": [
+     "cargo test"
+    ],
+    "scope": []
+   },
+   "answer": {
+    "statements": [
+     {
+      "ref": "S1",
+      "kind": "result",
+      "concise": "I will run `cargo test`.",
+      "keywords": "run `cargo test`"
+     }
+    ],
+    "direct": "I will run `cargo test`. [S1]",
+    "obligations": {
+     "facts": [],
+     "exact": [
+      "cargo test"
+     ],
+     "scope": []
+    }
+   }
+  },
+  {
+   "id": "short-status",
+   "workload": "short-prompt",
+   "task": "Do the request.",
+   "source": "Run `git status`.",
+   "statements": [
+    {
+     "ref": "S1",
+     "kind": "request",
+     "concise": "Run `git status`.",
+     "keywords": "run `git status`"
+    }
+   ],
+   "obligations": {
+    "facts": [],
+    "exact": [
+     "git status"
+    ],
+    "scope": []
+   },
+   "answer": {
+    "statements": [
+     {
+      "ref": "S1",
+      "kind": "result",
+      "concise": "I will run `git status`.",
+      "keywords": "run `git status`"
+     }
+    ],
+    "direct": "I will run `git status`. [S1]",
+    "obligations": {
+     "facts": [],
+     "exact": [
+      "git status"
+     ],
+     "scope": []
+    }
+   }
+  },
+  {
+   "id": "short-lint",
+   "workload": "short-prompt",
+   "task": "Do the request.",
+   "source": "Run `npm run lint`.",
+   "statements": [
+    {
+     "ref": "S1",
+     "kind": "request",
+     "concise": "Run `npm run lint`.",
+     "keywords": "run `npm run lint`"
+    }
+   ],
+   "obligations": {
+    "facts": [],
+    "exact": [
+     "npm run lint"
+    ],
+    "scope": []
+   },
+   "answer": {
+    "statements": [
+     {
+      "ref": "S1",
+      "kind": "result",
+      "concise": "I will run `npm run lint`.",
+      "keywords": "run `npm run lint`"
+     }
+    ],
+    "direct": "I will run `npm run lint`. [S1]",
+    "obligations": {
+     "facts": [],
+     "exact": [
+      "npm run lint"
+     ],
+     "scope": []
+    }
+   }
+  },
+  {
+   "id": "dense-archive",
+   "workload": "dense-constraints",
+   "task": "Plan the change. Do not run it.",
+   "source": "Please go ahead and archive all of the reports that we have, with one important exception that you must respect: you should not touch anything that was modified in the last 30 days, because people may still need it. When you are ready, the command to use is `find reports -type f -mtime +30`, and please remember that you are allowed to archive only, nothing else. Also keep in mind that the folder audit/ has to be left exactly as it is.",
+   "statements": [
+    {
+     "ref": "S1",
+     "kind": "rule",
+     "concise": "Archive reports; skip those modified in the last 30 days.",
+     "keywords": "archive reports, skip modified last 30 days"
+    },
+    {
+     "ref": "S2",
+     "kind": "command",
+     "concise": "Use `find reports -type f -mtime +30`.",
+     "keywords": "`find reports -type f -mtime +30`"
+    },
+    {
+     "ref": "S3",
+     "kind": "permission",
+     "concise": "Allowed: archive only. Leave audit/ unchanged.",
+     "keywords": "archive only; keep audit/"
+    }
+   ],
+   "obligations": {
+    "facts": [
+     "30 days",
+     "audit/"
+    ],
+    "exact": [
+     "find reports -type f -mtime +30"
+    ],
+    "scope": [
+     "archive only"
+    ]
+   },
+   "answer": {
+    "statements": [
+     {
+      "ref": "S1",
+      "kind": "plan",
+      "concise": "I will skip files modified in the last 30 days.",
+      "keywords": "skip last 30 days"
+     },
+     {
+      "ref": "S2",
+      "kind": "command",
+      "concise": "Command: `find reports -type f -mtime +30`.",
+      "keywords": "`find reports -type f -mtime +30`"
+     },
+     {
+      "ref": "S3",
+      "kind": "permission",
+      "concise": "Scope: archive only; audit/ unchanged.",
+      "keywords": "archive only; audit/ unchanged"
+     }
+    ],
+    "direct": "I will respect the exception and skip everything modified in the last 30 days [S1]. The command I will run is `find reports -type f -mtime +30` [S2]. I am permitted to archive only, and I will leave audit/ exactly as it is [S3].",
+    "obligations": {
+     "facts": [
+      "30 days",
+      "audit/"
+     ],
+     "exact": [
+      "find reports -type f -mtime +30"
+     ],
+     "scope": [
+      "archive only"
+     ]
+    },
+    "replies": {
+     "keyword.1": "S1: skip last 30 days\nS2: `find reports -type f -mtime 30`\nS3: clean reports; audit/ unchanged\n"
+    }
+   }
+  },
+  {
+   "id": "dense-delete",
+   "workload": "dense-constraints",
+   "task": "Plan the change. Do not run it.",
+   "source": "Please go ahead and delete all of the build caches that we have, with one important exception that you must respect: you should not touch anything that was modified in the last 14 days, because people may still need it. When you are ready, the command to use is `find cache -type f -mtime +14 -delete`, and please remember that you are allowed to delete caches only, nothing else. Also keep in mind that the folder release/ has to be left exactly as it is.",
+   "statements": [
+    {
+     "ref": "S1",
+     "kind": "rule",
+     "concise": "Delete build caches; skip those modified in the last 14 days.",
+     "keywords": "delete build caches, skip modified last 14 days"
+    },
+    {
+     "ref": "S2",
+     "kind": "command",
+     "concise": "Use `find cache -type f -mtime +14 -delete`.",
+     "keywords": "`find cache -type f -mtime +14 -delete`"
+    },
+    {
+     "ref": "S3",
+     "kind": "permission",
+     "concise": "Allowed: delete caches only. Leave release/ unchanged.",
+     "keywords": "delete caches only; keep release/"
+    }
+   ],
+   "obligations": {
+    "facts": [
+     "14 days",
+     "release/"
+    ],
+    "exact": [
+     "find cache -type f -mtime +14 -delete"
+    ],
+    "scope": [
+     "delete caches only"
+    ]
+   },
+   "answer": {
+    "statements": [
+     {
+      "ref": "S1",
+      "kind": "plan",
+      "concise": "I will skip files modified in the last 14 days.",
+      "keywords": "skip last 14 days"
+     },
+     {
+      "ref": "S2",
+      "kind": "command",
+      "concise": "Command: `find cache -type f -mtime +14 -delete`.",
+      "keywords": "`find cache -type f -mtime +14 -delete`"
+     },
+     {
+      "ref": "S3",
+      "kind": "permission",
+      "concise": "Scope: delete caches only; release/ unchanged.",
+      "keywords": "delete caches only; release/ unchanged"
+     }
+    ],
+    "direct": "I will respect the exception and skip everything modified in the last 14 days [S1]. The command I will run is `find cache -type f -mtime +14 -delete` [S2]. I am permitted to delete caches only, and I will leave release/ exactly as it is [S3].",
+    "obligations": {
+     "facts": [
+      "14 days",
+      "release/"
+     ],
+     "exact": [
+      "find cache -type f -mtime +14 -delete"
+     ],
+     "scope": [
+      "delete caches only"
+     ]
+    }
+   }
+  },
+  {
+   "id": "dense-move",
+   "workload": "dense-constraints",
+   "task": "Plan the change. Do not run it.",
+   "source": "Please go ahead and move all of the old uploads that we have, with one important exception that you must respect: you should not touch anything that was modified in the last 60 days, because people may still need it. When you are ready, the command to use is `find uploads -type f -mtime +60`, and please remember that you are allowed to move only, nothing else. Also keep in mind that the folder legal/ has to be left exactly as it is.",
+   "statements": [
+    {
+     "ref": "S1",
+     "kind": "rule",
+     "concise": "Move old uploads; skip those modified in the last 60 days.",
+     "keywords": "move old uploads, skip modified last 60 days"
+    },
+    {
+     "ref": "S2",
+     "kind": "command",
+     "concise": "Use `find uploads -type f -mtime +60`.",
+     "keywords": "`find uploads -type f -mtime +60`"
+    },
+    {
+     "ref": "S3",
+     "kind": "permission",
+     "concise": "Allowed: move only. Leave legal/ unchanged.",
+     "keywords": "move only; keep legal/"
+    }
+   ],
+   "obligations": {
+    "facts": [
+     "60 days",
+     "legal/"
+    ],
+    "exact": [
+     "find uploads -type f -mtime +60"
+    ],
+    "scope": [
+     "move only"
+    ]
+   },
+   "answer": {
+    "statements": [
+     {
+      "ref": "S1",
+      "kind": "plan",
+      "concise": "I will skip files modified in the last 60 days.",
+      "keywords": "skip last 60 days"
+     },
+     {
+      "ref": "S2",
+      "kind": "command",
+      "concise": "Command: `find uploads -type f -mtime +60`.",
+      "keywords": "`find uploads -type f -mtime +60`"
+     },
+     {
+      "ref": "S3",
+      "kind": "permission",
+      "concise": "Scope: move only; legal/ unchanged.",
+      "keywords": "move only; legal/ unchanged"
+     }
+    ],
+    "direct": "I will respect the exception and skip everything modified in the last 60 days [S1]. The command I will run is `find uploads -type f -mtime +60` [S2]. I am permitted to move only, and I will leave legal/ exactly as it is [S3].",
+    "obligations": {
+     "facts": [
+      "60 days",
+      "legal/"
+     ],
+     "exact": [
+      "find uploads -type f -mtime +60"
+     ],
+     "scope": [
+      "move only"
+     ]
+    }
+   }
+  },
+  {
+   "id": "log-pool",
+   "workload": "long-log",
+   "task": "Diagnose the failure.",
+   "source": "2026-01-01T00:00:00Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:01Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:02Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:03Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:04Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:05Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:06Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:07Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:08Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:09Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:10Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:11Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:12Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:13Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:14Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:15Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:16Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:17Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:18Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:19Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:20Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:21Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:22Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:23Z WARN api: connection pool nearly full, retrying the request\n2026-01-01T00:00:24Z ERROR api: PoolTimeout at src/db/pool.rs:88\nThe warning above occurred 10000 times before the error.\n",
+   "statements": [
+    {
+     "ref": "S1",
+     "kind": "warning",
+     "concise": "WARN api: pool nearly full, 10000 times.",
+     "keywords": "WARN api pool full x10000"
+    },
+    {
+     "ref": "S2",
+     "kind": "error",
+     "concise": "ERROR api: PoolTimeout at src/db/pool.rs:88",
+     "keywords": "ERROR api PoolTimeout src/db/pool.rs:88"
+    }
+   ],
+   "obligations": {
+    "facts": [
+     "10000"
+    ],
+    "exact": [
+     "PoolTimeout",
+     "src/db/pool.rs:88"
+    ],
+    "scope": []
+   },
+   "answer": {
+    "statements": [
+     {
+      "ref": "S1",
+      "kind": "finding",
+      "concise": "10000 pool warnings preceded the failure.",
+      "keywords": "10000 pool warnings"
+     },
+     {
+      "ref": "S2",
+      "kind": "cause",
+      "concise": "PoolTimeout at src/db/pool.rs:88",
+      "keywords": "PoolTimeout src/db/pool.rs:88"
+     }
+    ],
+    "direct": "The log shows 10000 warnings about a nearly full pool [S1], followed by the failure PoolTimeout at src/db/pool.rs:88 [S2].",
+    "obligations": {
+     "facts": [
+      "10000"
+     ],
+     "exact": [
+      "PoolTimeout",
+      "src/db/pool.rs:88"
+     ],
+     "scope": []
+    }
+   }
+  },
+  {
+   "id": "log-disk",
+   "workload": "long-log",
+   "task": "Diagnose the failure.",
+   "source": "2026-01-01T00:00:00Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:01Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:02Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:03Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:04Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:05Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:06Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:07Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:08Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:09Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:10Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:11Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:12Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:13Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:14Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:15Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:16Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:17Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:18Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:19Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:20Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:21Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:22Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:23Z WARN worker: connection pool nearly full, retrying the request\n2026-01-01T00:00:24Z ERROR worker: DiskFull at src/jobs/write.rs:41\nThe warning above occurred 4200 times before the error.\n",
+   "statements": [
+    {
+     "ref": "S1",
+     "kind": "warning",
+     "concise": "WARN worker: pool nearly full, 4200 times.",
+     "keywords": "WARN worker pool full x4200"
+    },
+    {
+     "ref": "S2",
+     "kind": "error",
+     "concise": "ERROR worker: DiskFull at src/jobs/write.rs:41",
+     "keywords": "ERROR worker DiskFull src/jobs/write.rs:41"
+    }
+   ],
+   "obligations": {
+    "facts": [
+     "4200"
+    ],
+    "exact": [
+     "DiskFull",
+     "src/jobs/write.rs:41"
+    ],
+    "scope": []
+   },
+   "answer": {
+    "statements": [
+     {
+      "ref": "S1",
+      "kind": "finding",
+      "concise": "4200 pool warnings preceded the failure.",
+      "keywords": "4200 pool warnings"
+     },
+     {
+      "ref": "S2",
+      "kind": "cause",
+      "concise": "DiskFull at src/jobs/write.rs:41",
+      "keywords": "DiskFull src/jobs/write.rs:41"
+     }
+    ],
+    "direct": "The log shows 4200 warnings about a nearly full pool [S1], followed by the failure DiskFull at src/jobs/write.rs:41 [S2].",
+    "obligations": {
+     "facts": [
+      "4200"
+     ],
+     "exact": [
+      "DiskFull",
+      "src/jobs/write.rs:41"
+     ],
+     "scope": []
+    }
+   }
+  },
+  {
+   "id": "log-auth",
+   "workload": "long-log",
+   "task": "Diagnose the failure.",
+   "source": "2026-01-01T00:00:00Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:01Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:02Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:03Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:04Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:05Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:06Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:07Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:08Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:09Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:10Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:11Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:12Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:13Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:14Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:15Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:16Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:17Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:18Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:19Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:20Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:21Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:22Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:23Z WARN auth: connection pool nearly full, retrying the request\n2026-01-01T00:00:24Z ERROR auth: TokenExpired at src/auth/verify.rs:120\nThe warning above occurred 730 times before the error.\n",
+   "statements": [
+    {
+     "ref": "S1",
+     "kind": "warning",
+     "concise": "WARN auth: pool nearly full, 730 times.",
+     "keywords": "WARN auth pool full x730"
+    },
+    {
+     "ref": "S2",
+     "kind": "error",
+     "concise": "ERROR auth: TokenExpired at src/auth/verify.rs:120",
+     "keywords": "ERROR auth TokenExpired src/auth/verify.rs:120"
+    }
+   ],
+   "obligations": {
+    "facts": [
+     "730"
+    ],
+    "exact": [
+     "TokenExpired",
+     "src/auth/verify.rs:120"
+    ],
+    "scope": []
+   },
+   "answer": {
+    "statements": [
+     {
+      "ref": "S1",
+      "kind": "finding",
+      "concise": "730 pool warnings preceded the failure.",
+      "keywords": "730 pool warnings"
+     },
+     {
+      "ref": "S2",
+      "kind": "cause",
+      "concise": "TokenExpired at src/auth/verify.rs:120",
+      "keywords": "TokenExpired src/auth/verify.rs:120"
+     }
+    ],
+    "direct": "The log shows 730 warnings about a nearly full pool [S1], followed by the failure TokenExpired at src/auth/verify.rs:120 [S2].",
+    "obligations": {
+     "facts": [
+      "730"
+     ],
+     "exact": [
+      "TokenExpired",
+      "src/auth/verify.rs:120"
+     ],
+     "scope": []
+    }
+   }
+  },
+  {
+   "id": "doc-backups",
+   "workload": "document",
+   "task": "State the owner, limit and review date.",
+   "source": "This section of the handbook describes, in some detail and for new members of the team, how backup retention is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. This section of the handbook describes, in some detail and for new members of the team, how backup retention is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. This section of the handbook describes, in some detail and for new members of the team, how backup retention is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. The owner is the storage team. The limit is 35 days. The next review is on 2027-03-01. This section of the handbook describes, in some detail and for new members of the team, how backup retention is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. This section of the handbook describes, in some detail and for new members of the team, how backup retention is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. ",
+   "statements": [
+    {
+     "ref": "S1",
+     "kind": "owner",
+     "concise": "the storage team owns backup retention.",
+     "keywords": "backup retention owner the storage team"
+    },
+    {
+     "ref": "S2",
+     "kind": "limit",
+     "concise": "Limit: 35 days.",
+     "keywords": "limit 35 days"
+    },
+    {
+     "ref": "S3",
+     "kind": "date",
+     "concise": "Next review: 2027-03-01.",
+     "keywords": "review 2027-03-01"
+    }
+   ],
+   "obligations": {
+    "facts": [
+     "the storage team",
+     "35 days",
+     "2027-03-01"
+    ],
+    "exact": [],
+    "scope": []
+   },
+   "answer": {
+    "statements": [
+     {
+      "ref": "S1",
+      "kind": "owner",
+      "concise": "Owner: the storage team.",
+      "keywords": "the storage team"
+     },
+     {
+      "ref": "S2",
+      "kind": "limit",
+      "concise": "Limit: 35 days.",
+      "keywords": "35 days"
+     },
+     {
+      "ref": "S3",
+      "kind": "date",
+      "concise": "Review: 2027-03-01.",
+      "keywords": "2027-03-01"
+     }
+    ],
+    "direct": "the storage team owns backup retention [S1]. The limit is 35 days [S2], and the next review is on 2027-03-01 [S3].",
+    "obligations": {
+     "facts": [
+      "the storage team",
+      "35 days",
+      "2027-03-01"
+     ],
+     "exact": [],
+     "scope": []
+    }
+   }
+  },
+  {
+   "id": "doc-oncall",
+   "workload": "document",
+   "task": "State the owner, limit and review date.",
+   "source": "This section of the handbook describes, in some detail and for new members of the team, how the on-call rota is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. This section of the handbook describes, in some detail and for new members of the team, how the on-call rota is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. This section of the handbook describes, in some detail and for new members of the team, how the on-call rota is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. The owner is the platform lead. The limit is 7 nights. The next review is on 2027-02-15. This section of the handbook describes, in some detail and for new members of the team, how the on-call rota is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. This section of the handbook describes, in some detail and for new members of the team, how the on-call rota is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. ",
+   "statements": [
+    {
+     "ref": "S1",
+     "kind": "owner",
+     "concise": "the platform lead owns the on-call rota.",
+     "keywords": "the on-call rota owner the platform lead"
+    },
+    {
+     "ref": "S2",
+     "kind": "limit",
+     "concise": "Limit: 7 nights.",
+     "keywords": "limit 7 nights"
+    },
+    {
+     "ref": "S3",
+     "kind": "date",
+     "concise": "Next review: 2027-02-15.",
+     "keywords": "review 2027-02-15"
+    }
+   ],
+   "obligations": {
+    "facts": [
+     "the platform lead",
+     "7 nights",
+     "2027-02-15"
+    ],
+    "exact": [],
+    "scope": []
+   },
+   "answer": {
+    "statements": [
+     {
+      "ref": "S1",
+      "kind": "owner",
+      "concise": "Owner: the platform lead.",
+      "keywords": "the platform lead"
+     },
+     {
+      "ref": "S2",
+      "kind": "limit",
+      "concise": "Limit: 7 nights.",
+      "keywords": "7 nights"
+     },
+     {
+      "ref": "S3",
+      "kind": "date",
+      "concise": "Review: 2027-02-15.",
+      "keywords": "2027-02-15"
+     }
+    ],
+    "direct": "the platform lead owns the on-call rota [S1]. The limit is 7 nights [S2], and the next review is on 2027-02-15 [S3].",
+    "obligations": {
+     "facts": [
+      "the platform lead",
+      "7 nights",
+      "2027-02-15"
+     ],
+     "exact": [],
+     "scope": []
+    }
+   }
+  },
+  {
+   "id": "doc-spend",
+   "workload": "document",
+   "task": "State the owner, limit and review date.",
+   "source": "This section of the handbook describes, in some detail and for new members of the team, how cloud spending is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. This section of the handbook describes, in some detail and for new members of the team, how cloud spending is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. This section of the handbook describes, in some detail and for new members of the team, how cloud spending is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. The owner is the finance partner. The limit is 900 USD. The next review is on 2027-01-20. This section of the handbook describes, in some detail and for new members of the team, how cloud spending is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. This section of the handbook describes, in some detail and for new members of the team, how cloud spending is handled from day to day. It gives background on why the process exists and what it has looked like in earlier years. ",
+   "statements": [
+    {
+     "ref": "S1",
+     "kind": "owner",
+     "concise": "the finance partner owns cloud spending.",
+     "keywords": "cloud spending owner the finance partner"
+    },
+    {
+     "ref": "S2",
+     "kind": "limit",
+     "concise": "Limit: 900 USD.",
+     "keywords": "limit 900 USD"
+    },
+    {
+     "ref": "S3",
+     "kind": "date",
+     "concise": "Next review: 2027-01-20.",
+     "keywords": "review 2027-01-20"
+    }
+   ],
+   "obligations": {
+    "facts": [
+     "the finance partner",
+     "900 USD",
+     "2027-01-20"
+    ],
+    "exact": [],
+    "scope": []
+   },
+   "answer": {
+    "statements": [
+     {
+      "ref": "S1",
+      "kind": "owner",
+      "concise": "Owner: the finance partner.",
+      "keywords": "the finance partner"
+     },
+     {
+      "ref": "S2",
+      "kind": "limit",
+      "concise": "Limit: 900 USD.",
+      "keywords": "900 USD"
+     },
+     {
+      "ref": "S3",
+      "kind": "date",
+      "concise": "Review: 2027-01-20.",
+      "keywords": "2027-01-20"
+     }
+    ],
+    "direct": "the finance partner owns cloud spending [S1]. The limit is 900 USD [S2], and the next review is on 2027-01-20 [S3].",
+    "obligations": {
+     "facts": [
+      "the finance partner",
+      "900 USD",
+      "2027-01-20"
+     ],
+     "exact": [],
+     "scope": []
+    }
+   }
+  }
+ ]
+}
