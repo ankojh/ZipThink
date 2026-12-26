@@ -1,0 +1,2969 @@
+{
+"note": "Written by a seeded script with a hidden rule. No model was called.",
+"outcomes": {
+"case_000": {
+"both": {
+"cost_nanos": 8382807,
+"failure": null,
+"latency_ms": 2314,
+"success": true
+},
+"direct": {
+"cost_nanos": 21239760,
+"failure": null,
+"latency_ms": 1833,
+"success": true
+},
+"input": {
+"cost_nanos": 19992325,
+"failure": null,
+"latency_ms": 2148,
+"success": true
+},
+"output": {
+"cost_nanos": 13576788,
+"failure": null,
+"latency_ms": 1859,
+"success": true
+}
+},
+"case_001": {
+"both": {
+"cost_nanos": 9459497,
+"failure": null,
+"latency_ms": 2213,
+"success": true
+},
+"direct": {
+"cost_nanos": 20725596,
+"failure": null,
+"latency_ms": 1717,
+"success": true
+},
+"input": {
+"cost_nanos": 18371062,
+"failure": null,
+"latency_ms": 2214,
+"success": true
+},
+"output": {
+"cost_nanos": 16557464,
+"failure": null,
+"latency_ms": 1631,
+"success": true
+}
+},
+"case_002": {
+"both": {
+"cost_nanos": 4694459,
+"failure": null,
+"latency_ms": 2026,
+"success": true
+},
+"direct": {
+"cost_nanos": 15081263,
+"failure": null,
+"latency_ms": 1478,
+"success": true
+},
+"input": {
+"cost_nanos": 12900753,
+"failure": null,
+"latency_ms": 2222,
+"success": true
+},
+"output": {
+"cost_nanos": 5834374,
+"failure": null,
+"latency_ms": 1522,
+"success": true
+}
+},
+"case_003": {
+"both": {
+"cost_nanos": 11284724,
+"failure": null,
+"latency_ms": 2285,
+"success": true
+},
+"direct": {
+"cost_nanos": 24633215,
+"failure": null,
+"latency_ms": 1532,
+"success": true
+},
+"input": {
+"cost_nanos": 18710473,
+"failure": null,
+"latency_ms": 2354,
+"success": true
+},
+"output": {
+"cost_nanos": 15675155,
+"failure": null,
+"latency_ms": 1760,
+"success": true
+}
+},
+"case_004": {
+"both": {
+"cost_nanos": 4755480,
+"failure": null,
+"latency_ms": 1967,
+"success": true
+},
+"direct": {
+"cost_nanos": 14778443,
+"failure": null,
+"latency_ms": 1687,
+"success": true
+},
+"input": {
+"cost_nanos": 10841176,
+"failure": null,
+"latency_ms": 2083,
+"success": true
+},
+"output": {
+"cost_nanos": 5943692,
+"failure": null,
+"latency_ms": 1803,
+"success": true
+}
+},
+"case_005": {
+"both": {
+"cost_nanos": 4537277,
+"failure": null,
+"latency_ms": 2075,
+"success": true
+},
+"direct": {
+"cost_nanos": 12072013,
+"failure": null,
+"latency_ms": 1702,
+"success": true
+},
+"input": {
+"cost_nanos": 14130101,
+"failure": null,
+"latency_ms": 2130,
+"success": true
+},
+"output": {
+"cost_nanos": 4547347,
+"failure": null,
+"latency_ms": 1806,
+"success": true
+}
+},
+"case_006": {
+"both": {
+"cost_nanos": 10618467,
+"failure": null,
+"latency_ms": 2258,
+"success": true
+},
+"direct": {
+"cost_nanos": 22944025,
+"failure": null,
+"latency_ms": 1754,
+"success": true
+},
+"input": {
+"cost_nanos": 17678701,
+"failure": "missing_fact",
+"latency_ms": 2147,
+"success": false
+},
+"output": {
+"cost_nanos": 15939193,
+"failure": "rejected_rendering",
+"latency_ms": 1940,
+"success": false
+}
+},
+"case_007": {
+"both": {
+"cost_nanos": 3960506,
+"failure": null,
+"latency_ms": 1960,
+"success": true
+},
+"direct": {
+"cost_nanos": 15717378,
+"failure": null,
+"latency_ms": 1558,
+"success": true
+},
+"input": {
+"cost_nanos": 12205471,
+"failure": null,
+"latency_ms": 2272,
+"success": true
+},
+"output": {
+"cost_nanos": 6065051,
+"failure": null,
+"latency_ms": 1611,
+"success": true
+}
+},
+"case_008": {
+"both": {
+"cost_nanos": 5604401,
+"failure": null,
+"latency_ms": 2210,
+"success": true
+},
+"direct": {
+"cost_nanos": 15921148,
+"failure": null,
+"latency_ms": 1768,
+"success": true
+},
+"input": {
+"cost_nanos": 14006220,
+"failure": null,
+"latency_ms": 2244,
+"success": true
+},
+"output": {
+"cost_nanos": 8911022,
+"failure": null,
+"latency_ms": 1771,
+"success": true
+}
+},
+"case_009": {
+"both": {
+"cost_nanos": 10366760,
+"failure": null,
+"latency_ms": 2106,
+"success": true
+},
+"direct": {
+"cost_nanos": 22330500,
+"failure": null,
+"latency_ms": 1712,
+"success": true
+},
+"input": {
+"cost_nanos": 19114257,
+"failure": "missing_fact",
+"latency_ms": 2294,
+"success": false
+},
+"output": {
+"cost_nanos": 14104353,
+"failure": "rejected_rendering",
+"latency_ms": 1690,
+"success": false
+}
+},
+"case_010": {
+"both": {
+"cost_nanos": 4604413,
+"failure": null,
+"latency_ms": 2246,
+"success": true
+},
+"direct": {
+"cost_nanos": 13808608,
+"failure": null,
+"latency_ms": 1464,
+"success": true
+},
+"input": {
+"cost_nanos": 11127654,
+"failure": null,
+"latency_ms": 2203,
+"success": true
+},
+"output": {
+"cost_nanos": 5371647,
+"failure": null,
+"latency_ms": 1494,
+"success": true
+}
+},
+"case_011": {
+"direct": {
+"cost_nanos": 26275159,
+"failure": null,
+"latency_ms": 1733,
+"success": true
+},
+"input": {
+"cost_nanos": 19730556,
+"failure": "missing_fact",
+"latency_ms": 2448,
+"success": false
+}
+},
+"case_012": {
+"both": {
+"cost_nanos": 3948921,
+"failure": "missing_fact",
+"latency_ms": 2237,
+"success": false
+},
+"direct": {
+"cost_nanos": 12878990,
+"failure": null,
+"latency_ms": 1534,
+"success": true
+},
+"input": {
+"cost_nanos": 12635185,
+"failure": null,
+"latency_ms": 2135,
+"success": true
+},
+"output": {
+"cost_nanos": 4447261,
+"failure": null,
+"latency_ms": 1536,
+"success": true
+}
+},
+"case_013": {
+"both": {
+"cost_nanos": 18351780,
+"failure": null,
+"latency_ms": 2527,
+"success": true
+},
+"direct": {
+"cost_nanos": 33078306,
+"failure": null,
+"latency_ms": 1827,
+"success": true
+},
+"input": {
+"cost_nanos": 29725167,
+"failure": "missing_fact",
+"latency_ms": 2664,
+"success": false
+},
+"output": {
+"cost_nanos": 36254641,
+"failure": null,
+"latency_ms": 2164,
+"success": true
+}
+},
+"case_014": {
+"both": {
+"cost_nanos": 16547524,
+"failure": null,
+"latency_ms": 2485,
+"success": true
+},
+"direct": {
+"cost_nanos": 39796096,
+"failure": null,
+"latency_ms": 1809,
+"success": true
+},
+"input": {
+"cost_nanos": 30125036,
+"failure": "missing_fact",
+"latency_ms": 2588,
+"success": false
+},
+"output": {
+"cost_nanos": 29897210,
+"failure": null,
+"latency_ms": 1923,
+"success": true
+}
+},
+"case_015": {
+"both": {
+"cost_nanos": 4253037,
+"failure": "missing_fact",
+"latency_ms": 2259,
+"success": false
+},
+"direct": {
+"cost_nanos": 14294968,
+"failure": null,
+"latency_ms": 1594,
+"success": true
+},
+"input": {
+"cost_nanos": 14742486,
+"failure": null,
+"latency_ms": 2200,
+"success": true
+},
+"output": {
+"cost_nanos": 5600850,
+"failure": null,
+"latency_ms": 1443,
+"success": true
+}
+},
+"case_016": {
+"both": {
+"cost_nanos": 6737677,
+"failure": "missing_fact",
+"latency_ms": 2303,
+"success": false
+},
+"direct": {
+"cost_nanos": 18404395,
+"failure": null,
+"latency_ms": 1523,
+"success": true
+},
+"input": {
+"cost_nanos": 16665834,
+"failure": "missing_fact",
+"latency_ms": 2172,
+"success": false
+},
+"output": {
+"cost_nanos": 9178127,
+"failure": null,
+"latency_ms": 1888,
+"success": true
+}
+},
+"case_017": {
+"direct": {
+"cost_nanos": 28371117,
+"failure": null,
+"latency_ms": 1599,
+"success": true
+},
+"input": {
+"cost_nanos": 19973685,
+"failure": "missing_fact",
+"latency_ms": 2478,
+"success": false
+}
+},
+"case_018": {
+"direct": {
+"cost_nanos": 11114640,
+"failure": null,
+"latency_ms": 1567,
+"success": true
+},
+"input": {
+"cost_nanos": 10218482,
+"failure": null,
+"latency_ms": 1929,
+"success": true
+}
+},
+"case_019": {
+"direct": {
+"cost_nanos": 17043858,
+"failure": null,
+"latency_ms": 1489,
+"success": true
+},
+"input": {
+"cost_nanos": 16913933,
+"failure": null,
+"latency_ms": 2218,
+"success": true
+}
+},
+"case_020": {
+"both": {
+"cost_nanos": 10247390,
+"failure": null,
+"latency_ms": 2412,
+"success": true
+},
+"direct": {
+"cost_nanos": 26132744,
+"failure": null,
+"latency_ms": 1678,
+"success": true
+},
+"input": {
+"cost_nanos": 17098379,
+"failure": "missing_fact",
+"latency_ms": 2212,
+"success": false
+},
+"output": {
+"cost_nanos": 15916379,
+"failure": null,
+"latency_ms": 1772,
+"success": true
+}
+},
+"case_021": {
+"both": {
+"cost_nanos": 4543870,
+"failure": null,
+"latency_ms": 2021,
+"success": true
+},
+"direct": {
+"cost_nanos": 13290511,
+"failure": null,
+"latency_ms": 1664,
+"success": true
+},
+"input": {
+"cost_nanos": 13360613,
+"failure": null,
+"latency_ms": 2268,
+"success": true
+},
+"output": {
+"cost_nanos": 5042262,
+"failure": null,
+"latency_ms": 1794,
+"success": true
+}
+},
+"case_022": {
+"direct": {
+"cost_nanos": 14029354,
+"failure": null,
+"latency_ms": 1374,
+"success": true
+},
+"input": {
+"cost_nanos": 14835276,
+"failure": null,
+"latency_ms": 2132,
+"success": true
+}
+},
+"case_023": {
+"both": {
+"cost_nanos": 15332655,
+"failure": null,
+"latency_ms": 2655,
+"success": true
+},
+"direct": {
+"cost_nanos": 43612024,
+"failure": null,
+"latency_ms": 1793,
+"success": true
+},
+"input": {
+"cost_nanos": 22670845,
+"failure": null,
+"latency_ms": 2415,
+"success": true
+},
+"output": {
+"cost_nanos": 33050156,
+"failure": null,
+"latency_ms": 2088,
+"success": true
+}
+},
+"case_024": {
+"both": {
+"cost_nanos": 6994169,
+"failure": null,
+"latency_ms": 2061,
+"success": true
+},
+"direct": {
+"cost_nanos": 18167904,
+"failure": "wrong_answer",
+"latency_ms": 1569,
+"success": false
+},
+"input": {
+"cost_nanos": 14815123,
+"failure": null,
+"latency_ms": 2000,
+"success": true
+},
+"output": {
+"cost_nanos": 10581775,
+"failure": null,
+"latency_ms": 1822,
+"success": true
+}
+},
+"case_025": {
+"both": {
+"cost_nanos": 10975485,
+"failure": "missing_fact",
+"latency_ms": 2131,
+"success": false
+},
+"direct": {
+"cost_nanos": 27403402,
+"failure": null,
+"latency_ms": 1608,
+"success": true
+},
+"input": {
+"cost_nanos": 16135991,
+"failure": null,
+"latency_ms": 2356,
+"success": true
+},
+"output": {
+"cost_nanos": 16576997,
+"failure": null,
+"latency_ms": 1732,
+"success": true
+}
+},
+"case_026": {
+"both": {
+"cost_nanos": 4016655,
+"failure": null,
+"latency_ms": 2191,
+"success": true
+},
+"direct": {
+"cost_nanos": 12696629,
+"failure": null,
+"latency_ms": 1564,
+"success": true
+},
+"input": {
+"cost_nanos": 14132292,
+"failure": null,
+"latency_ms": 2194,
+"success": true
+},
+"output": {
+"cost_nanos": 6022578,
+"failure": null,
+"latency_ms": 1686,
+"success": true
+}
+},
+"case_027": {
+"both": {
+"cost_nanos": 8298982,
+"failure": null,
+"latency_ms": 2449,
+"success": true
+},
+"direct": {
+"cost_nanos": 23713068,
+"failure": null,
+"latency_ms": 1593,
+"success": true
+},
+"input": {
+"cost_nanos": 19705646,
+"failure": "missing_fact",
+"latency_ms": 2176,
+"success": false
+},
+"output": {
+"cost_nanos": 15935756,
+"failure": null,
+"latency_ms": 1971,
+"success": true
+}
+},
+"case_028": {
+"direct": {
+"cost_nanos": 17549309,
+"failure": null,
+"latency_ms": 1787,
+"success": true
+},
+"input": {
+"cost_nanos": 14876872,
+"failure": null,
+"latency_ms": 2117,
+"success": true
+}
+},
+"case_029": {
+"both": {
+"cost_nanos": 6440723,
+"failure": null,
+"latency_ms": 2252,
+"success": true
+},
+"direct": {
+"cost_nanos": 14431358,
+"failure": null,
+"latency_ms": 1440,
+"success": true
+},
+"input": {
+"cost_nanos": 14884241,
+"failure": null,
+"latency_ms": 2379,
+"success": true
+},
+"output": {
+"cost_nanos": 7675438,
+"failure": "rejected_rendering",
+"latency_ms": 1656,
+"success": false
+}
+},
+"case_030": {
+"both": {
+"cost_nanos": 4687909,
+"failure": "missing_fact",
+"latency_ms": 2018,
+"success": false
+},
+"direct": {
+"cost_nanos": 11453651,
+"failure": null,
+"latency_ms": 1575,
+"success": true
+},
+"input": {
+"cost_nanos": 12160930,
+"failure": "missing_fact",
+"latency_ms": 2041,
+"success": false
+},
+"output": {
+"cost_nanos": 4862951,
+"failure": null,
+"latency_ms": 1547,
+"success": true
+}
+},
+"case_031": {
+"both": {
+"cost_nanos": 5571331,
+"failure": null,
+"latency_ms": 2387,
+"success": true
+},
+"direct": {
+"cost_nanos": 15008091,
+"failure": null,
+"latency_ms": 1452,
+"success": true
+},
+"input": {
+"cost_nanos": 13620781,
+"failure": null,
+"latency_ms": 2333,
+"success": true
+},
+"output": {
+"cost_nanos": 7706669,
+"failure": null,
+"latency_ms": 1832,
+"success": true
+}
+},
+"case_032": {
+"both": {
+"cost_nanos": 6399222,
+"failure": "missing_fact",
+"latency_ms": 2331,
+"success": false
+},
+"direct": {
+"cost_nanos": 18525428,
+"failure": null,
+"latency_ms": 1728,
+"success": true
+},
+"input": {
+"cost_nanos": 13297540,
+"failure": null,
+"latency_ms": 2060,
+"success": true
+},
+"output": {
+"cost_nanos": 8175730,
+"failure": "rejected_rendering",
+"latency_ms": 1538,
+"success": false
+}
+},
+"case_033": {
+"direct": {
+"cost_nanos": 11787927,
+"failure": null,
+"latency_ms": 1550,
+"success": true
+},
+"input": {
+"cost_nanos": 12286351,
+"failure": "missing_fact",
+"latency_ms": 2145,
+"success": false
+}
+},
+"case_034": {
+"both": {
+"cost_nanos": 5964061,
+"failure": "missing_fact",
+"latency_ms": 2022,
+"success": false
+},
+"direct": {
+"cost_nanos": 16110042,
+"failure": null,
+"latency_ms": 1759,
+"success": true
+},
+"input": {
+"cost_nanos": 13733888,
+"failure": null,
+"latency_ms": 2224,
+"success": true
+},
+"output": {
+"cost_nanos": 7530407,
+"failure": null,
+"latency_ms": 1659,
+"success": true
+}
+},
+"case_035": {
+"direct": {
+"cost_nanos": 27803586,
+"failure": null,
+"latency_ms": 1617,
+"success": true
+},
+"input": {
+"cost_nanos": 15451540,
+"failure": "missing_fact",
+"latency_ms": 2235,
+"success": false
+}
+},
+"case_036": {
+"both": {
+"cost_nanos": 4638527,
+"failure": null,
+"latency_ms": 2193,
+"success": true
+},
+"direct": {
+"cost_nanos": 15305371,
+"failure": null,
+"latency_ms": 1422,
+"success": true
+},
+"input": {
+"cost_nanos": 11055292,
+"failure": null,
+"latency_ms": 2146,
+"success": true
+},
+"output": {
+"cost_nanos": 5574741,
+"failure": null,
+"latency_ms": 1562,
+"success": true
+}
+},
+"case_037": {
+"both": {
+"cost_nanos": 34727540,
+"failure": null,
+"latency_ms": 2842,
+"success": true
+},
+"direct": {
+"cost_nanos": 73720143,
+"failure": null,
+"latency_ms": 2245,
+"success": true
+},
+"input": {
+"cost_nanos": 43704246,
+"failure": null,
+"latency_ms": 2893,
+"success": true
+},
+"output": {
+"cost_nanos": 51549153,
+"failure": null,
+"latency_ms": 2308,
+"success": true
+}
+},
+"case_038": {
+"both": {
+"cost_nanos": 3841081,
+"failure": null,
+"latency_ms": 2293,
+"success": true
+},
+"direct": {
+"cost_nanos": 12075877,
+"failure": null,
+"latency_ms": 1465,
+"success": true
+},
+"input": {
+"cost_nanos": 12510625,
+"failure": null,
+"latency_ms": 2103,
+"success": true
+},
+"output": {
+"cost_nanos": 5096401,
+"failure": "rejected_rendering",
+"latency_ms": 1567,
+"success": false
+}
+},
+"case_039": {
+"both": {
+"cost_nanos": 31387231,
+"failure": null,
+"latency_ms": 2891,
+"success": true
+},
+"direct": {
+"cost_nanos": 59359670,
+"failure": null,
+"latency_ms": 2282,
+"success": true
+},
+"input": {
+"cost_nanos": 35076986,
+"failure": null,
+"latency_ms": 2959,
+"success": true
+},
+"output": {
+"cost_nanos": 61377341,
+"failure": null,
+"latency_ms": 2405,
+"success": true
+}
+},
+"case_040": {
+"both": {
+"cost_nanos": 4493803,
+"failure": null,
+"latency_ms": 2267,
+"success": true
+},
+"direct": {
+"cost_nanos": 14822383,
+"failure": null,
+"latency_ms": 1458,
+"success": true
+},
+"input": {
+"cost_nanos": 10556495,
+"failure": null,
+"latency_ms": 2188,
+"success": true
+},
+"output": {
+"cost_nanos": 4673468,
+"failure": null,
+"latency_ms": 1673,
+"success": true
+}
+},
+"case_041": {
+"both": {
+"cost_nanos": 5116433,
+"failure": null,
+"latency_ms": 2291,
+"success": true
+},
+"direct": {
+"cost_nanos": 13067039,
+"failure": null,
+"latency_ms": 1583,
+"success": true
+},
+"input": {
+"cost_nanos": 14463018,
+"failure": null,
+"latency_ms": 2189,
+"success": true
+},
+"output": {
+"cost_nanos": 4721123,
+"failure": null,
+"latency_ms": 1547,
+"success": true
+}
+},
+"case_042": {
+"both": {
+"cost_nanos": 26461205,
+"failure": null,
+"latency_ms": 3140,
+"success": true
+},
+"direct": {
+"cost_nanos": 60095167,
+"failure": null,
+"latency_ms": 2377,
+"success": true
+},
+"input": {
+"cost_nanos": 44225987,
+"failure": "missing_fact",
+"latency_ms": 2807,
+"success": false
+},
+"output": {
+"cost_nanos": 65872903,
+"failure": null,
+"latency_ms": 2430,
+"success": true
+}
+},
+"case_043": {
+"both": {
+"cost_nanos": 14451151,
+"failure": null,
+"latency_ms": 2536,
+"success": true
+},
+"direct": {
+"cost_nanos": 45414873,
+"failure": null,
+"latency_ms": 2093,
+"success": true
+},
+"input": {
+"cost_nanos": 26553937,
+"failure": "missing_fact",
+"latency_ms": 2704,
+"success": false
+},
+"output": {
+"cost_nanos": 31565466,
+"failure": null,
+"latency_ms": 1930,
+"success": true
+}
+},
+"case_044": {
+"both": {
+"cost_nanos": 9729640,
+"failure": null,
+"latency_ms": 2357,
+"success": true
+},
+"direct": {
+"cost_nanos": 28265926,
+"failure": "wrong_answer",
+"latency_ms": 1780,
+"success": false
+},
+"input": {
+"cost_nanos": 15005806,
+"failure": null,
+"latency_ms": 2258,
+"success": true
+},
+"output": {
+"cost_nanos": 14286243,
+"failure": null,
+"latency_ms": 1771,
+"success": true
+}
+},
+"case_045": {
+"both": {
+"cost_nanos": 3832730,
+"failure": null,
+"latency_ms": 2034,
+"success": true
+},
+"direct": {
+"cost_nanos": 11326387,
+"failure": null,
+"latency_ms": 1712,
+"success": true
+},
+"input": {
+"cost_nanos": 11235819,
+"failure": null,
+"latency_ms": 1960,
+"success": true
+},
+"output": {
+"cost_nanos": 4424003,
+"failure": null,
+"latency_ms": 1616,
+"success": true
+}
+},
+"case_046": {
+"both": {
+"cost_nanos": 33869335,
+"failure": null,
+"latency_ms": 3129,
+"success": true
+},
+"direct": {
+"cost_nanos": 79970583,
+"failure": null,
+"latency_ms": 2584,
+"success": true
+},
+"input": {
+"cost_nanos": 45004576,
+"failure": null,
+"latency_ms": 3105,
+"success": true
+},
+"output": {
+"cost_nanos": 56985752,
+"failure": null,
+"latency_ms": 2553,
+"success": true
+}
+},
+"case_047": {
+"both": {
+"cost_nanos": 6583487,
+"failure": null,
+"latency_ms": 1998,
+"success": true
+},
+"direct": {
+"cost_nanos": 19186007,
+"failure": null,
+"latency_ms": 1756,
+"success": true
+},
+"input": {
+"cost_nanos": 15221521,
+"failure": "missing_fact",
+"latency_ms": 2365,
+"success": false
+},
+"output": {
+"cost_nanos": 9091495,
+"failure": null,
+"latency_ms": 1758,
+"success": true
+}
+},
+"case_048": {
+"both": {
+"cost_nanos": 3543081,
+"failure": null,
+"latency_ms": 2146,
+"success": true
+},
+"direct": {
+"cost_nanos": 12800069,
+"failure": null,
+"latency_ms": 1679,
+"success": true
+},
+"input": {
+"cost_nanos": 13092193,
+"failure": "missing_fact",
+"latency_ms": 2032,
+"success": false
+},
+"output": {
+"cost_nanos": 3598421,
+"failure": null,
+"latency_ms": 1741,
+"success": true
+}
+},
+"case_049": {
+"both": {
+"cost_nanos": 7330764,
+"failure": "missing_fact",
+"latency_ms": 2037,
+"success": false
+},
+"direct": {
+"cost_nanos": 17988685,
+"failure": null,
+"latency_ms": 1710,
+"success": true
+},
+"input": {
+"cost_nanos": 13253592,
+"failure": "missing_fact",
+"latency_ms": 2125,
+"success": false
+},
+"output": {
+"cost_nanos": 10027126,
+"failure": null,
+"latency_ms": 1873,
+"success": true
+}
+},
+"case_050": {
+"both": {
+"cost_nanos": 7507448,
+"failure": "missing_fact",
+"latency_ms": 2242,
+"success": false
+},
+"direct": {
+"cost_nanos": 14576255,
+"failure": null,
+"latency_ms": 1767,
+"success": true
+},
+"input": {
+"cost_nanos": 16156646,
+"failure": "missing_fact",
+"latency_ms": 2125,
+"success": false
+},
+"output": {
+"cost_nanos": 9895003,
+"failure": null,
+"latency_ms": 1608,
+"success": true
+}
+},
+"case_051": {
+"both": {
+"cost_nanos": 18457675,
+"failure": null,
+"latency_ms": 2704,
+"success": true
+},
+"direct": {
+"cost_nanos": 34162787,
+"failure": null,
+"latency_ms": 2100,
+"success": true
+},
+"input": {
+"cost_nanos": 21554606,
+"failure": null,
+"latency_ms": 2673,
+"success": true
+},
+"output": {
+"cost_nanos": 27248125,
+"failure": null,
+"latency_ms": 1925,
+"success": true
+}
+},
+"case_052": {
+"direct": {
+"cost_nanos": 17624152,
+"failure": null,
+"latency_ms": 1396,
+"success": true
+},
+"input": {
+"cost_nanos": 14493859,
+"failure": "missing_fact",
+"latency_ms": 2334,
+"success": false
+}
+},
+"case_053": {
+"direct": {
+"cost_nanos": 11192630,
+"failure": null,
+"latency_ms": 1565,
+"success": true
+},
+"input": {
+"cost_nanos": 12327464,
+"failure": null,
+"latency_ms": 2152,
+"success": true
+}
+},
+"case_054": {
+"both": {
+"cost_nanos": 9642347,
+"failure": "missing_fact",
+"latency_ms": 2237,
+"success": false
+},
+"direct": {
+"cost_nanos": 26509301,
+"failure": null,
+"latency_ms": 1781,
+"success": true
+},
+"input": {
+"cost_nanos": 20986371,
+"failure": null,
+"latency_ms": 2342,
+"success": true
+},
+"output": {
+"cost_nanos": 15853306,
+"failure": null,
+"latency_ms": 1859,
+"success": true
+}
+},
+"case_055": {
+"both": {
+"cost_nanos": 10273730,
+"failure": "missing_fact",
+"latency_ms": 2243,
+"success": false
+},
+"direct": {
+"cost_nanos": 27786543,
+"failure": null,
+"latency_ms": 1607,
+"success": true
+},
+"input": {
+"cost_nanos": 15359795,
+"failure": null,
+"latency_ms": 2482,
+"success": true
+},
+"output": {
+"cost_nanos": 18656683,
+"failure": null,
+"latency_ms": 1667,
+"success": true
+}
+},
+"case_056": {
+"direct": {
+"cost_nanos": 18447772,
+"failure": null,
+"latency_ms": 1508,
+"success": true
+},
+"input": {
+"cost_nanos": 16500731,
+"failure": null,
+"latency_ms": 2191,
+"success": true
+}
+},
+"case_057": {
+"both": {
+"cost_nanos": 16477577,
+"failure": null,
+"latency_ms": 2516,
+"success": true
+},
+"direct": {
+"cost_nanos": 33125894,
+"failure": null,
+"latency_ms": 2001,
+"success": true
+},
+"input": {
+"cost_nanos": 24802828,
+"failure": "missing_fact",
+"latency_ms": 2722,
+"success": false
+},
+"output": {
+"cost_nanos": 30260109,
+"failure": null,
+"latency_ms": 2011,
+"success": true
+}
+},
+"case_058": {
+"both": {
+"cost_nanos": 4401847,
+"failure": null,
+"latency_ms": 2231,
+"success": true
+},
+"direct": {
+"cost_nanos": 14989798,
+"failure": null,
+"latency_ms": 1391,
+"success": true
+},
+"input": {
+"cost_nanos": 11352383,
+"failure": "missing_fact",
+"latency_ms": 1936,
+"success": false
+},
+"output": {
+"cost_nanos": 4859415,
+"failure": "rejected_rendering",
+"latency_ms": 1620,
+"success": false
+}
+},
+"case_059": {
+"both": {
+"cost_nanos": 3752924,
+"failure": "missing_fact",
+"latency_ms": 2051,
+"success": false
+},
+"direct": {
+"cost_nanos": 14297760,
+"failure": null,
+"latency_ms": 1701,
+"success": true
+},
+"input": {
+"cost_nanos": 10301914,
+"failure": null,
+"latency_ms": 1967,
+"success": true
+},
+"output": {
+"cost_nanos": 4537896,
+"failure": null,
+"latency_ms": 1740,
+"success": true
+}
+},
+"case_060": {
+"direct": {
+"cost_nanos": 12516216,
+"failure": null,
+"latency_ms": 1725,
+"success": true
+},
+"input": {
+"cost_nanos": 14765736,
+"failure": null,
+"latency_ms": 1944,
+"success": true
+}
+},
+"case_061": {
+"direct": {
+"cost_nanos": 42017948,
+"failure": null,
+"latency_ms": 2033,
+"success": true
+},
+"input": {
+"cost_nanos": 27647879,
+"failure": "missing_fact",
+"latency_ms": 2375,
+"success": false
+}
+},
+"case_062": {
+"both": {
+"cost_nanos": 6365017,
+"failure": null,
+"latency_ms": 2165,
+"success": true
+},
+"direct": {
+"cost_nanos": 16671132,
+"failure": null,
+"latency_ms": 1704,
+"success": true
+},
+"input": {
+"cost_nanos": 15309737,
+"failure": "missing_fact",
+"latency_ms": 2136,
+"success": false
+},
+"output": {
+"cost_nanos": 10392876,
+"failure": null,
+"latency_ms": 1771,
+"success": true
+}
+},
+"case_063": {
+"both": {
+"cost_nanos": 27701125,
+"failure": null,
+"latency_ms": 2882,
+"success": true
+},
+"direct": {
+"cost_nanos": 62914549,
+"failure": null,
+"latency_ms": 2578,
+"success": true
+},
+"input": {
+"cost_nanos": 36179358,
+"failure": "missing_fact",
+"latency_ms": 3135,
+"success": false
+},
+"output": {
+"cost_nanos": 60350882,
+"failure": null,
+"latency_ms": 2642,
+"success": true
+}
+},
+"case_064": {
+"direct": {
+"cost_nanos": 24230170,
+"failure": null,
+"latency_ms": 1754,
+"success": true
+},
+"input": {
+"cost_nanos": 17658299,
+"failure": "missing_fact",
+"latency_ms": 2270,
+"success": false
+}
+},
+"case_065": {
+"both": {
+"cost_nanos": 10889427,
+"failure": null,
+"latency_ms": 2203,
+"success": true
+},
+"direct": {
+"cost_nanos": 23797161,
+"failure": "wrong_answer",
+"latency_ms": 1571,
+"success": false
+},
+"input": {
+"cost_nanos": 16334392,
+"failure": "missing_fact",
+"latency_ms": 2189,
+"success": false
+},
+"output": {
+"cost_nanos": 13764688,
+"failure": null,
+"latency_ms": 1722,
+"success": true
+}
+},
+"case_066": {
+"both": {
+"cost_nanos": 4699431,
+"failure": null,
+"latency_ms": 2114,
+"success": true
+},
+"direct": {
+"cost_nanos": 14567132,
+"failure": null,
+"latency_ms": 1541,
+"success": true
+},
+"input": {
+"cost_nanos": 13821641,
+"failure": null,
+"latency_ms": 2037,
+"success": true
+},
+"output": {
+"cost_nanos": 4949021,
+"failure": null,
+"latency_ms": 1461,
+"success": true
+}
+},
+"case_067": {
+"direct": {
+"cost_nanos": 12446148,
+"failure": null,
+"latency_ms": 1637,
+"success": true
+},
+"input": {
+"cost_nanos": 13763989,
+"failure": null,
+"latency_ms": 1962,
+"success": true
+}
+},
+"case_068": {
+"both": {
+"cost_nanos": 30557651,
+"failure": null,
+"latency_ms": 3191,
+"success": true
+},
+"direct": {
+"cost_nanos": 62737423,
+"failure": null,
+"latency_ms": 2404,
+"success": true
+},
+"input": {
+"cost_nanos": 38574121,
+"failure": null,
+"latency_ms": 2959,
+"success": true
+},
+"output": {
+"cost_nanos": 68701371,
+"failure": null,
+"latency_ms": 2311,
+"success": true
+}
+},
+"case_069": {
+"both": {
+"cost_nanos": 3715834,
+"failure": null,
+"latency_ms": 1992,
+"success": true
+},
+"direct": {
+"cost_nanos": 12313964,
+"failure": null,
+"latency_ms": 1615,
+"success": true
+},
+"input": {
+"cost_nanos": 10409492,
+"failure": null,
+"latency_ms": 2185,
+"success": true
+},
+"output": {
+"cost_nanos": 5007945,
+"failure": null,
+"latency_ms": 1542,
+"success": true
+}
+},
+"case_070": {
+"both": {
+"cost_nanos": 15866946,
+"failure": null,
+"latency_ms": 2369,
+"success": true
+},
+"direct": {
+"cost_nanos": 42743413,
+"failure": null,
+"latency_ms": 2119,
+"success": true
+},
+"input": {
+"cost_nanos": 28797442,
+"failure": null,
+"latency_ms": 2584,
+"success": true
+},
+"output": {
+"cost_nanos": 35152978,
+"failure": null,
+"latency_ms": 1850,
+"success": true
+}
+},
+"case_071": {
+"both": {
+"cost_nanos": 5296247,
+"failure": null,
+"latency_ms": 2028,
+"success": true
+},
+"direct": {
+"cost_nanos": 12460371,
+"failure": null,
+"latency_ms": 1395,
+"success": true
+},
+"input": {
+"cost_nanos": 12844946,
+"failure": null,
+"latency_ms": 2153,
+"success": true
+},
+"output": {
+"cost_nanos": 4530225,
+"failure": null,
+"latency_ms": 1466,
+"success": true
+}
+},
+"case_072": {
+"both": {
+"cost_nanos": 15880497,
+"failure": null,
+"latency_ms": 2476,
+"success": true
+},
+"direct": {
+"cost_nanos": 36244289,
+"failure": null,
+"latency_ms": 2057,
+"success": true
+},
+"input": {
+"cost_nanos": 25998769,
+"failure": null,
+"latency_ms": 2585,
+"success": true
+},
+"output": {
+"cost_nanos": 29948125,
+"failure": null,
+"latency_ms": 1974,
+"success": true
+}
+},
+"case_073": {
+"direct": {
+"cost_nanos": 38912408,
+"failure": null,
+"latency_ms": 2082,
+"success": true
+},
+"input": {
+"cost_nanos": 21328561,
+"failure": null,
+"latency_ms": 2605,
+"success": true
+}
+},
+"case_074": {
+"direct": {
+"cost_nanos": 25483289,
+"failure": null,
+"latency_ms": 1541,
+"success": true
+},
+"input": {
+"cost_nanos": 19016862,
+"failure": null,
+"latency_ms": 2289,
+"success": true
+}
+},
+"case_075": {
+"both": {
+"cost_nanos": 8318653,
+"failure": "missing_fact",
+"latency_ms": 2353,
+"success": false
+},
+"direct": {
+"cost_nanos": 20241532,
+"failure": null,
+"latency_ms": 1673,
+"success": true
+},
+"input": {
+"cost_nanos": 17083702,
+"failure": null,
+"latency_ms": 2302,
+"success": true
+},
+"output": {
+"cost_nanos": 17772832,
+"failure": null,
+"latency_ms": 1978,
+"success": true
+}
+},
+"case_076": {
+"both": {
+"cost_nanos": 27922462,
+"failure": null,
+"latency_ms": 2914,
+"success": true
+},
+"direct": {
+"cost_nanos": 64274692,
+"failure": "wrong_answer",
+"latency_ms": 2299,
+"success": false
+},
+"input": {
+"cost_nanos": 35639127,
+"failure": null,
+"latency_ms": 3189,
+"success": true
+},
+"output": {
+"cost_nanos": 52333270,
+"failure": "rejected_rendering",
+"latency_ms": 2619,
+"success": false
+}
+},
+"case_077": {
+"both": {
+"cost_nanos": 27469058,
+"failure": "missing_fact",
+"latency_ms": 3001,
+"success": false
+},
+"input": {
+"cost_nanos": 45250024,
+"failure": null,
+"latency_ms": 2828,
+"success": true
+}
+},
+"case_078": {
+"direct": {
+"cost_nanos": 10341171,
+"failure": null,
+"latency_ms": 1620,
+"success": true
+},
+"input": {
+"cost_nanos": 10317367,
+"failure": null,
+"latency_ms": 1945,
+"success": true
+}
+},
+"case_079": {
+"both": {
+"cost_nanos": 9903423,
+"failure": "missing_fact",
+"latency_ms": 2339,
+"success": false
+},
+"direct": {
+"cost_nanos": 23794438,
+"failure": null,
+"latency_ms": 1864,
+"success": true
+},
+"input": {
+"cost_nanos": 19431136,
+"failure": "missing_fact",
+"latency_ms": 2140,
+"success": false
+},
+"output": {
+"cost_nanos": 15116775,
+"failure": "rejected_rendering",
+"latency_ms": 1694,
+"success": false
+}
+},
+"case_080": {
+"direct": {
+"cost_nanos": 14164431,
+"failure": null,
+"latency_ms": 1523,
+"success": true
+},
+"input": {
+"cost_nanos": 14895091,
+"failure": null,
+"latency_ms": 2156,
+"success": true
+}
+},
+"case_081": {
+"both": {
+"cost_nanos": 34948481,
+"failure": null,
+"latency_ms": 3021,
+"success": true
+},
+"direct": {
+"cost_nanos": 56769758,
+"failure": null,
+"latency_ms": 2343,
+"success": true
+},
+"input": {
+"cost_nanos": 38411555,
+"failure": null,
+"latency_ms": 2863,
+"success": true
+},
+"output": {
+"cost_nanos": 66256793,
+"failure": null,
+"latency_ms": 2494,
+"success": true
+}
+},
+"case_082": {
+"both": {
+"cost_nanos": 9508428,
+"failure": null,
+"latency_ms": 2420,
+"success": true
+},
+"direct": {
+"cost_nanos": 25979942,
+"failure": null,
+"latency_ms": 1600,
+"success": true
+},
+"input": {
+"cost_nanos": 20614871,
+"failure": null,
+"latency_ms": 2198,
+"success": true
+},
+"output": {
+"cost_nanos": 17433633,
+"failure": null,
+"latency_ms": 1842,
+"success": true
+}
+},
+"case_083": {
+"both": {
+"cost_nanos": 9028570,
+"failure": null,
+"latency_ms": 2415,
+"success": true
+},
+"direct": {
+"cost_nanos": 20297553,
+"failure": null,
+"latency_ms": 1517,
+"success": true
+},
+"input": {
+"cost_nanos": 19878655,
+"failure": "missing_fact",
+"latency_ms": 2131,
+"success": false
+},
+"output": {
+"cost_nanos": 17490220,
+"failure": null,
+"latency_ms": 1910,
+"success": true
+}
+},
+"case_084": {
+"direct": {
+"cost_nanos": 74838440,
+"failure": null,
+"latency_ms": 2553,
+"success": true
+},
+"input": {
+"cost_nanos": 36395043,
+"failure": null,
+"latency_ms": 2801,
+"success": true
+}
+},
+"case_085": {
+"both": {
+"cost_nanos": 26571216,
+"failure": "missing_fact",
+"latency_ms": 2919,
+"success": false
+},
+"input": {
+"cost_nanos": 40858175,
+"failure": "missing_fact",
+"latency_ms": 3124,
+"success": false
+}
+},
+"case_086": {
+"both": {
+"cost_nanos": 15560000,
+"failure": "missing_fact",
+"latency_ms": 2728,
+"success": false
+},
+"direct": {
+"cost_nanos": 43218221,
+"failure": null,
+"latency_ms": 1988,
+"success": true
+},
+"input": {
+"cost_nanos": 24631624,
+"failure": "missing_fact",
+"latency_ms": 2478,
+"success": false
+},
+"output": {
+"cost_nanos": 35581779,
+"failure": "rejected_rendering",
+"latency_ms": 1917,
+"success": false
+}
+},
+"case_087": {
+"both": {
+"cost_nanos": 15648876,
+"failure": null,
+"latency_ms": 2735,
+"success": true
+},
+"direct": {
+"cost_nanos": 42885658,
+"failure": null,
+"latency_ms": 1827,
+"success": true
+},
+"input": {
+"cost_nanos": 24099887,
+"failure": "missing_fact",
+"latency_ms": 2513,
+"success": false
+},
+"output": {
+"cost_nanos": 35231772,
+"failure": null,
+"latency_ms": 2155,
+"success": true
+}
+},
+"case_088": {
+"direct": {
+"cost_nanos": 23436320,
+"failure": null,
+"latency_ms": 1832,
+"success": true
+},
+"input": {
+"cost_nanos": 18289568,
+"failure": null,
+"latency_ms": 2266,
+"success": true
+}
+},
+"case_089": {
+"both": {
+"cost_nanos": 8685109,
+"failure": "missing_fact",
+"latency_ms": 2168,
+"success": false
+},
+"direct": {
+"cost_nanos": 23597039,
+"failure": null,
+"latency_ms": 1553,
+"success": true
+},
+"input": {
+"cost_nanos": 16466248,
+"failure": "missing_fact",
+"latency_ms": 2143,
+"success": false
+},
+"output": {
+"cost_nanos": 15638069,
+"failure": null,
+"latency_ms": 1963,
+"success": true
+}
+},
+"case_090": {
+"direct": {
+"cost_nanos": 41867860,
+"failure": null,
+"latency_ms": 2095,
+"success": true
+},
+"input": {
+"cost_nanos": 26008625,
+"failure": null,
+"latency_ms": 2746,
+"success": true
+}
+},
+"case_091": {
+"both": {
+"cost_nanos": 4167781,
+"failure": "missing_fact",
+"latency_ms": 2008,
+"success": false
+},
+"direct": {
+"cost_nanos": 11597503,
+"failure": null,
+"latency_ms": 1480,
+"success": true
+},
+"input": {
+"cost_nanos": 13018351,
+"failure": null,
+"latency_ms": 2120,
+"success": true
+},
+"output": {
+"cost_nanos": 4804770,
+"failure": null,
+"latency_ms": 1654,
+"success": true
+}
+},
+"case_092": {
+"both": {
+"cost_nanos": 11518661,
+"failure": "missing_fact",
+"latency_ms": 2152,
+"success": false
+},
+"direct": {
+"cost_nanos": 27709708,
+"failure": null,
+"latency_ms": 1596,
+"success": true
+},
+"input": {
+"cost_nanos": 17297591,
+"failure": null,
+"latency_ms": 2225,
+"success": true
+},
+"output": {
+"cost_nanos": 14561165,
+"failure": null,
+"latency_ms": 1651,
+"success": true
+}
+},
+"case_093": {
+"both": {
+"cost_nanos": 7501164,
+"failure": null,
+"latency_ms": 2288,
+"success": true
+},
+"direct": {
+"cost_nanos": 19538162,
+"failure": null,
+"latency_ms": 1508,
+"success": true
+},
+"input": {
+"cost_nanos": 16697283,
+"failure": null,
+"latency_ms": 2010,
+"success": true
+},
+"output": {
+"cost_nanos": 8218338,
+"failure": null,
+"latency_ms": 1515,
+"success": true
+}
+},
+"case_094": {
+"direct": {
+"cost_nanos": 11379925,
+"failure": null,
+"latency_ms": 1592,
+"success": true
+},
+"input": {
+"cost_nanos": 12489709,
+"failure": null,
+"latency_ms": 2063,
+"success": true
+}
+},
+"case_095": {
+"both": {
+"cost_nanos": 15690089,
+"failure": null,
+"latency_ms": 2480,
+"success": true
+},
+"direct": {
+"cost_nanos": 42497910,
+"failure": null,
+"latency_ms": 1753,
+"success": true
+},
+"input": {
+"cost_nanos": 26530106,
+"failure": null,
+"latency_ms": 2667,
+"success": true
+},
+"output": {
+"cost_nanos": 26795829,
+"failure": null,
+"latency_ms": 2024,
+"success": true
+}
+},
+"case_096": {
+"both": {
+"cost_nanos": 5365139,
+"failure": null,
+"latency_ms": 2243,
+"success": true
+},
+"direct": {
+"cost_nanos": 18623287,
+"failure": null,
+"latency_ms": 1494,
+"success": true
+},
+"input": {
+"cost_nanos": 16206075,
+"failure": null,
+"latency_ms": 2199,
+"success": true
+},
+"output": {
+"cost_nanos": 8065427,
+"failure": null,
+"latency_ms": 1649,
+"success": true
+}
+},
+"case_097": {
+"direct": {
+"cost_nanos": 20490967,
+"failure": null,
+"latency_ms": 1551,
+"success": true
+},
+"input": {
+"cost_nanos": 18995767,
+"failure": "missing_fact",
+"latency_ms": 2179,
+"success": false
+}
+},
+"case_098": {
+"direct": {
+"cost_nanos": 20729354,
+"failure": null,
+"latency_ms": 1583,
+"success": true
+},
+"input": {
+"cost_nanos": 16506020,
+"failure": null,
+"latency_ms": 2245,
+"success": true
+}
+},
+"case_099": {
+"both": {
+"cost_nanos": 16678283,
+"failure": "missing_fact",
+"latency_ms": 2450,
+"success": false
+},
+"direct": {
+"cost_nanos": 38997958,
+"failure": null,
+"latency_ms": 1776,
+"success": true
+},
+"input": {
+"cost_nanos": 26261797,
+"failure": null,
+"latency_ms": 2532,
+"success": true
+},
+"output": {
+"cost_nanos": 26578354,
+"failure": null,
+"latency_ms": 2242,
+"success": true
+}
+},
+"case_100": {
+"both": {
+"cost_nanos": 3626822,
+"failure": "missing_fact",
+"latency_ms": 1922,
+"success": false
+},
+"direct": {
+"cost_nanos": 12014320,
+"failure": null,
+"latency_ms": 1318,
+"success": true
+},
+"input": {
+"cost_nanos": 10770374,
+"failure": "missing_fact",
+"latency_ms": 1973,
+"success": false
+},
+"output": {
+"cost_nanos": 4150419,
+"failure": null,
+"latency_ms": 1601,
+"success": true
+}
+},
+"case_101": {
+"both": {
+"cost_nanos": 6476129,
+"failure": null,
+"latency_ms": 2024,
+"success": true
+},
+"direct": {
+"cost_nanos": 15040668,
+"failure": null,
+"latency_ms": 1593,
+"success": true
+},
+"input": {
+"cost_nanos": 15195107,
+"failure": null,
+"latency_ms": 2179,
+"success": true
+},
+"output": {
+"cost_nanos": 8022323,
+"failure": null,
+"latency_ms": 1668,
+"success": true
+}
+},
+"case_102": {
+"direct": {
+"cost_nanos": 40027974,
+"failure": null,
+"latency_ms": 1851,
+"success": true
+},
+"input": {
+"cost_nanos": 28713978,
+"failure": null,
+"latency_ms": 2372,
+"success": true
+}
+},
+"case_103": {
+"both": {
+"cost_nanos": 35336348,
+"failure": null,
+"latency_ms": 3117,
+"success": true
+},
+"direct": {
+"cost_nanos": 68430496,
+"failure": "wrong_answer",
+"latency_ms": 2227,
+"success": false
+},
+"input": {
+"cost_nanos": 41427329,
+"failure": null,
+"latency_ms": 2844,
+"success": true
+},
+"output": {
+"cost_nanos": 63289898,
+"failure": "rejected_rendering",
+"latency_ms": 2382,
+"success": false
+}
+},
+"case_104": {
+"both": {
+"cost_nanos": 4170558,
+"failure": null,
+"latency_ms": 2301,
+"success": true
+},
+"direct": {
+"cost_nanos": 15024010,
+"failure": null,
+"latency_ms": 1572,
+"success": true
+},
+"input": {
+"cost_nanos": 11452911,
+"failure": null,
+"latency_ms": 2134,
+"success": true
+},
+"output": {
+"cost_nanos": 4612377,
+"failure": "rejected_rendering",
+"latency_ms": 1613,
+"success": false
+}
+},
+"case_105": {
+"both": {
+"cost_nanos": 4624342,
+"failure": null,
+"latency_ms": 2313,
+"success": true
+},
+"direct": {
+"cost_nanos": 11082513,
+"failure": null,
+"latency_ms": 1602,
+"success": true
+},
+"input": {
+"cost_nanos": 13001041,
+"failure": null,
+"latency_ms": 2256,
+"success": true
+},
+"output": {
+"cost_nanos": 3713362,
+"failure": null,
+"latency_ms": 1721,
+"success": true
+}
+},
+"case_106": {
+"both": {
+"cost_nanos": 11501966,
+"failure": null,
+"latency_ms": 2338,
+"success": true
+},
+"direct": {
+"cost_nanos": 23541614,
+"failure": null,
+"latency_ms": 1798,
+"success": true
+},
+"input": {
+"cost_nanos": 17254131,
+"failure": null,
+"latency_ms": 2288,
+"success": true
+},
+"output": {
+"cost_nanos": 15736246,
+"failure": null,
+"latency_ms": 1611,
+"success": true
+}
+},
+"case_107": {
+"direct": {
+"cost_nanos": 18813658,
+"failure": null,
+"latency_ms": 1789,
+"success": true
+},
+"input": {
+"cost_nanos": 16297137,
+"failure": null,
+"latency_ms": 2232,
+"success": true
+}
+},
+"case_108": {
+"direct": {
+"cost_nanos": 11342145,
+"failure": null,
+"latency_ms": 1513,
+"success": true
+},
+"input": {
+"cost_nanos": 10885427,
+"failure": null,
+"latency_ms": 2156,
+"success": true
+}
+},
+"case_109": {
+"both": {
+"cost_nanos": 17544890,
+"failure": null,
+"latency_ms": 2543,
+"success": true
+},
+"direct": {
+"cost_nanos": 42389332,
+"failure": null,
+"latency_ms": 1770,
+"success": true
+},
+"input": {
+"cost_nanos": 21876045,
+"failure": "missing_fact",
+"latency_ms": 2725,
+"success": false
+},
+"output": {
+"cost_nanos": 34514747,
+"failure": null,
+"latency_ms": 1890,
+"success": true
+}
+},
+"case_110": {
+"both": {
+"cost_nanos": 4566234,
+"failure": "missing_fact",
+"latency_ms": 2014,
+"success": false
+},
+"direct": {
+"cost_nanos": 14730547,
+"failure": null,
+"latency_ms": 1343,
+"success": true
+},
+"input": {
+"cost_nanos": 14945102,
+"failure": null,
+"latency_ms": 2304,
+"success": true
+},
+"output": {
+"cost_nanos": 4525511,
+"failure": null,
+"latency_ms": 1497,
+"success": true
+}
+},
+"case_111": {
+"direct": {
+"cost_nanos": 26115227,
+"failure": null,
+"latency_ms": 1613,
+"success": true
+},
+"input": {
+"cost_nanos": 17011312,
+"failure": null,
+"latency_ms": 2487,
+"success": true
+}
+},
+"case_112": {
+"both": {
+"cost_nanos": 8995836,
+"failure": null,
+"latency_ms": 2359,
+"success": true
+},
+"direct": {
+"cost_nanos": 22718823,
+"failure": null,
+"latency_ms": 1814,
+"success": true
+},
+"input": {
+"cost_nanos": 19956533,
+"failure": null,
+"latency_ms": 2173,
+"success": true
+},
+"output": {
+"cost_nanos": 18722471,
+"failure": null,
+"latency_ms": 1845,
+"success": true
+}
+},
+"case_113": {
+"both": {
+"cost_nanos": 3774745,
+"failure": "missing_fact",
+"latency_ms": 2308,
+"success": false
+},
+"direct": {
+"cost_nanos": 11870821,
+"failure": null,
+"latency_ms": 1416,
+"success": true
+},
+"input": {
+"cost_nanos": 10790542,
+"failure": null,
+"latency_ms": 2057,
+"success": true
+},
+"output": {
+"cost_nanos": 4891550,
+"failure": null,
+"latency_ms": 1501,
+"success": true
+}
+},
+"case_114": {
+"direct": {
+"cost_nanos": 14031605,
+"failure": null,
+"latency_ms": 1514,
+"success": true
+},
+"input": {
+"cost_nanos": 12507326,
+"failure": "missing_fact",
+"latency_ms": 2196,
+"success": false
+}
+},
+"case_115": {
+"both": {
+"cost_nanos": 10085554,
+"failure": "missing_fact",
+"latency_ms": 2284,
+"success": false
+},
+"direct": {
+"cost_nanos": 27495673,
+"failure": null,
+"latency_ms": 1553,
+"success": true
+},
+"input": {
+"cost_nanos": 18182506,
+"failure": null,
+"latency_ms": 2301,
+"success": true
+},
+"output": {
+"cost_nanos": 15356499,
+"failure": null,
+"latency_ms": 1792,
+"success": true
+}
+},
+"case_116": {
+"direct": {
+"cost_nanos": 34228639,
+"failure": null,
+"latency_ms": 1867,
+"success": true
+},
+"input": {
+"cost_nanos": 27865429,
+"failure": null,
+"latency_ms": 2374,
+"success": true
+}
+},
+"case_117": {
+"direct": {
+"cost_nanos": 24362712,
+"failure": null,
+"latency_ms": 1658,
+"success": true
+},
+"input": {
+"cost_nanos": 21023949,
+"failure": "missing_fact",
+"latency_ms": 2399,
+"success": false
+}
+},
+"case_118": {
+"both": {
+"cost_nanos": 7325511,
+"failure": "missing_fact",
+"latency_ms": 2057,
+"success": false
+},
+"direct": {
+"cost_nanos": 19616517,
+"failure": null,
+"latency_ms": 1765,
+"success": true
+},
+"input": {
+"cost_nanos": 12169989,
+"failure": null,
+"latency_ms": 2066,
+"success": true
+},
+"output": {
+"cost_nanos": 9476041,
+"failure": null,
+"latency_ms": 1703,
+"success": true
+}
+},
+"case_119": {
+"both": {
+"cost_nanos": 6617771,
+"failure": null,
+"latency_ms": 2291,
+"success": true
+},
+"direct": {
+"cost_nanos": 17896055,
+"failure": null,
+"latency_ms": 1413,
+"success": true
+},
+"input": {
+"cost_nanos": 12009696,
+"failure": null,
+"latency_ms": 2171,
+"success": true
+},
+"output": {
+"cost_nanos": 9147691,
+"failure": null,
+"latency_ms": 1763,
+"success": true
+}
+},
+"case_120": {
+"both": {
+"cost_nanos": 19816562,
+"failure": "missing_fact",
+"latency_ms": 2488,
+"success": false
+},
+"direct": {
+"cost_nanos": 38266374,
+"failure": null,
+"latency_ms": 1993,
+"success": true
+},
+"input": {
+"cost_nanos": 21259052,
+"failure": null,
+"latency_ms": 2474,
+"success": true
+},
+"output": {
+"cost_nanos": 31468267,
+"failure": null,
+"latency_ms": 1882,
+"success": true
+}
+},
+"case_121": {
+"both": {
+"cost_nanos": 34940805,
+"failure": null,
+"latency_ms": 2979,
+"success": true
+},
+"input": {
+"cost_nanos": 36236145,
+"failure": null,
+"latency_ms": 2805,
+"success": true
+}
+},
+"case_122": {
+"both": {
+"cost_nanos": 16939282,
+"failure": "missing_fact",
+"latency_ms": 2471,
+"success": false
+},
+"direct": {
+"cost_nanos": 41274847,
+"failure": null,
+"latency_ms": 2058,
+"success": true
+},
+"input": {
+"cost_nanos": 27774212,
+"failure": "missing_fact",
+"latency_ms": 2477,
+"success": false
+},
+"output": {
+"cost_nanos": 26377016,
+"failure": null,
+"latency_ms": 1881,
+"success": true
+}
+},
+"case_123": {
+"both": {
+"cost_nanos": 33021252,
+"failure": "missing_fact",
+"latency_ms": 3012,
+"success": false
+},
+"direct": {
+"cost_nanos": 78855329,
+"failure": null,
+"latency_ms": 2253,
+"success": true
+},
+"input": {
+"cost_nanos": 40235375,
+"failure": null,
+"latency_ms": 2900,
+"success": true
+},
+"output": {
+"cost_nanos": 54272677,
+"failure": null,
+"latency_ms": 2611,
+"success": true
+}
+},
+"case_124": {
+"both": {
+"cost_nanos": 17128868,
+"failure": "missing_fact",
+"latency_ms": 2588,
+"success": false
+},
+"direct": {
+"cost_nanos": 35550514,
+"failure": null,
+"latency_ms": 1908,
+"success": true
+},
+"input": {
+"cost_nanos": 26800134,
+"failure": null,
+"latency_ms": 2720,
+"success": true
+},
+"output": {
+"cost_nanos": 34458292,
+"failure": "rejected_rendering",
+"latency_ms": 1853,
+"success": false
+}
+},
+"case_125": {
+"both": {
+"cost_nanos": 5295132,
+"failure": "missing_fact",
+"latency_ms": 2064,
+"success": false
+},
+"direct": {
+"cost_nanos": 14122385,
+"failure": null,
+"latency_ms": 1419,
+"success": true
+},
+"input": {
+"cost_nanos": 10946333,
+"failure": null,
+"latency_ms": 2048,
+"success": true
+},
+"output": {
+"cost_nanos": 4550851,
+"failure": "rejected_rendering",
+"latency_ms": 1813,
+"success": false
+}
+},
+"case_126": {
+"both": {
+"cost_nanos": 6444978,
+"failure": null,
+"latency_ms": 2076,
+"success": true
+},
+"direct": {
+"cost_nanos": 15790875,
+"failure": null,
+"latency_ms": 1673,
+"success": true
+},
+"input": {
+"cost_nanos": 15521778,
+"failure": "missing_fact",
+"latency_ms": 2257,
+"success": false
+},
+"output": {
+"cost_nanos": 8419213,
+"failure": "rejected_rendering",
+"latency_ms": 1601,
+"success": false
+}
+},
+"case_127": {
+"direct": {
+"cost_nanos": 21968734,
+"failure": null,
+"latency_ms": 1880,
+"success": true
+},
+"input": {
+"cost_nanos": 15796343,
+"failure": null,
+"latency_ms": 2267,
+"success": true
+}
+},
+"case_128": {
+"direct": {
+"cost_nanos": 11942952,
+"failure": null,
+"latency_ms": 1622,
+"success": true
+},
+"input": {
+"cost_nanos": 14018925,
+"failure": null,
+"latency_ms": 2237,
+"success": true
+}
+},
+"case_129": {
+"both": {
+"cost_nanos": 11150688,
+"failure": null,
+"latency_ms": 2208,
+"success": true
+},
+"direct": {
+"cost_nanos": 28343198,
+"failure": null,
+"latency_ms": 1774,
+"success": true
+},
+"input": {
+"cost_nanos": 20109170,
+"failure": "missing_fact",
+"latency_ms": 2457,
+"success": false
+},
+"output": {
+"cost_nanos": 13398048,
+"failure": null,
+"latency_ms": 1971,
+"success": true
+}
+},
+"case_130": {
+"both": {
+"cost_nanos": 15305862,
+"failure": null,
+"latency_ms": 2364,
+"success": true
+},
+"direct": {
+"cost_nanos": 41372085,
+"failure": null,
+"latency_ms": 2039,
+"success": true
+},
+"input": {
+"cost_nanos": 22440737,
+"failure": "missing_fact",
+"latency_ms": 2363,
+"success": false
+},
+"output": {
+"cost_nanos": 33402306,
+"failure": null,
+"latency_ms": 1932,
+"success": true
+}
+},
+"case_131": {}
+},
+"synthetic": true
+}
