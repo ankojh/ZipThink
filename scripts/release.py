@@ -489,7 +489,9 @@ def build(out: Path) -> None:
         "target": TARGET,
         "revision": revision,
         "checksums": {
-            p.relative_to(out).as_posix(): sha256(p) for p in files_of(out)
+            p.relative_to(out).as_posix(): sha256(p)
+            for p in files_of(out)
+            if p != out / "SHA256SUMS"
         },
         "schema_range": {"oldest_upgraded": 1, "current": schema},
         "test_reports": REPORTS,
