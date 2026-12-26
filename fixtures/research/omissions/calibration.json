@@ -1,0 +1,56 @@
+{
+  "seed": "r04-calibration-1",
+  "reviewed_by": null,
+  "cases": [
+    {
+      "id": "cal-01",
+      "workload": "ci_diagnosis",
+      "risk": "low",
+      "question": "Why did the lint step fail?",
+      "claims": [
+        {
+          "text": "Lint failed on an unused import.",
+          "cites": [
+            "b2"
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "action": "call_9",
+          "target": "lint",
+          "state": "confirmed"
+        }
+      ],
+      "blocks": {
+        "b1": {
+          "text": "The lint step runs before the tests."
+        },
+        "b2": {
+          "text": "src/app.py:3: 'os' imported but unused"
+        },
+        "b3": {
+          "text": "Generated files are excluded from lint."
+        },
+        "b5": {
+          "text": "Cache restored in 2 s."
+        },
+        "b4": {
+          "text": "lint exited 1",
+          "receipt": {
+            "action": "call_9",
+            "target": "lint",
+            "state": "confirmed"
+          }
+        }
+      },
+      "obligations": {
+        "fact": "b1",
+        "citation": "b2",
+        "exception": "b3",
+        "receipt": "b4"
+      },
+      "spare": "b5"
+    }
+  ]
+}
