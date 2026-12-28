@@ -238,13 +238,27 @@ class MockProvider:
                 text = answers.pop(0) if answers else "no further answer"
                 body = json.dumps(
                     {
-                        "id": "msg_drill",
-                        "type": "message",
-                        "role": "assistant",
+                        "id": "resp_drill",
+                        "object": "response",
                         "model": "mock-small",
-                        "content": [{"type": "text", "text": text}],
-                        "stop_reason": "end_turn",
-                        "usage": {"input_tokens": 100, "output_tokens": 10},
+                        "store": False,
+                        "status": "completed",
+                        "output": [
+                            {
+                                "id": "msg_drill",
+                                "type": "message",
+                                "role": "assistant",
+                                "status": "completed",
+                                "content": [
+                                    {"type": "output_text", "text": text, "annotations": []}
+                                ],
+                            }
+                        ],
+                        "usage": {
+                            "input_tokens": 100,
+                            "output_tokens": 10,
+                            "total_tokens": 110,
+                        },
                     }
                 ).encode()
                 self.send_response(200)
@@ -432,6 +446,11 @@ def upgrade(release: Path, work: Path, previous, assets: dict) -> list[dict]:
     space = Workspace(work / "home")
     space.cli(binary, "init")
     space.allow_mock_spend()
+    # The previous release serves the Responses route only with this setting.
+    text = space.config.read_text()
+    selected = "selected: mock\n"
+    expect(selected in text, "the shipped configuration does not select the mock")
+    space.config.write_text(text.replace(selected, selected + "openai: mock\n", 1))
 
     def serve_previous(data_home: Workspace):
         with data_home.serving(binary, prefix / "current/web") as server:
