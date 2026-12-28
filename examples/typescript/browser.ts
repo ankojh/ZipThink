@@ -9,7 +9,7 @@ export async function example(code: string) {
   client.setCsrf(session.csrf_token);
   try {
     const plan = await client.preview({
-      request: { model: "mock-small", max_tokens: 64, messages: [{ role: "user", content: "Why did CI fail?" }] },
+      request: { model: "mock-small", max_output_tokens: 64, store: false, input: [{ role: "user", content: "Why did CI fail?" }] },
     });
     const runs = await client.listTraces({ limit: 5 });
     return { reason: plan.primary_reason, traces: runs.items.map((run) => run.trace_id) };

@@ -21,7 +21,7 @@ use zipthink_core::{
     ProjectId, Protocol, RunError, RunId, RunStore, StoreError, TaskId, TraceId, builtin_registry,
     config::DEFAULT_DATA_CLASS, policy::Usd,
 };
-use zipthink_engine::{Body, Caller, Messages, MessagesParts};
+use zipthink_engine::{Body, Caller, NativeRoute, RouteParts};
 use zipthink_fixtures::{MockServer, Scenario, Script, SystemClock};
 use zipthink_providers::{CancellationToken, Transport, header::HeaderMap};
 use zipthink_runtime::{
@@ -32,8 +32,9 @@ use zipthink_test_support::{FakeClock, within};
 
 const PROFILE: &str = include_str!("../../../tests/load/profile.json");
 const PRICES: &str = include_str!("../../../config/prices/synthetic.json");
-const NATIVE: &str = r#"{"model":"mock-small","max_tokens":16,"messages":[]}"#;
-const STREAMED: &str = r#"{"model":"mock-small","max_tokens":16,"stream":true,"messages":[]}"#;
+const NATIVE: &str = r#"{"model":"mock-small","max_output_tokens":16,"store":false,"input":[]}"#;
+const STREAMED: &str =
+    r#"{"model":"mock-small","max_output_tokens":16,"store":false,"stream":true,"input":[]}"#;
 
 /// A clock moved by hand, dated so that the price rows are in effect.
 struct Dated(FakeClock);
@@ -61,7 +62,7 @@ async fn mock(steps: Value, clock: Arc<dyn Clock>) -> (MockServer, Arc<Script>) 
             let mut step = step.clone();
             step["id"] = json!(format!("s{i}"));
             step["method"] = json!("POST");
-            step["path"] = json!("/v1/messages");
+            step["path"] = json!("/v1/responses");
             step
         })
         .collect();
@@ -78,10 +79,12 @@ fn answer() -> Value {
 }
 
 fn stream() -> Value {
-    let delta = json!({ "type": "content_block_delta", "index": 0,
-        "delta": { "type": "text_delta", "text": "word ".repeat(20) } });
-    let delta = json!({ "text": format!("event: content_block_delta\ndata: {delta}\n\n") });
-    let stop = json!({ "text": "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n" });
+    let delta = json!({ "type": "response.output_text.delta", "output_index": 0,
+        "content_index": 0, "item_id": "msg_1", "delta": "word ".repeat(20) });
+    let delta = json!({ "text": format!("event: response.output_text.delta\ndata: {delta}\n\n") });
+    let stop = json!({ "type": "response.completed",
+        "response": { "object": "response", "status": "completed", "output": [] } });
+    let stop = json!({ "text": format!("event: response.completed\ndata: {stop}\n\n") });
     let mut chunks = vec![delta; 12];
     chunks.push(stop);
     json!([{ "response": {
@@ -186,7 +189,7 @@ impl World {
                 resumes_task: false,
                 run_id: run.clone(),
                 trace_id: trace.clone(),
-                endpoint: EndpointId::new("v1.messages").unwrap(),
+                endpoint: EndpointId::new("v1.responses").unwrap(),
                 key: None,
                 fingerprint: Fingerprint::of(&[]),
             })
@@ -212,7 +215,7 @@ fn call(
 ) -> JoinHandle<Result<Attempt, RunError>> {
     let coordinator = coordinator.clone();
     tokio::spawn(async move {
-        let native = NativeEnvelope::parse(Protocol::AnthropicMessages, NATIVE.as_bytes()).unwrap();
+        let native = NativeEnvelope::parse(Protocol::OpenaiResponses, NATIVE.as_bytes()).unwrap();
         let headers = HeaderMap::new();
         let bound = Ok(Reservation {
             amount: Usd::from_nanos(1000).unwrap(),
@@ -274,8 +277,8 @@ fn live_counters(snapshot: Snapshot) -> [usize; 5] {
 }
 
 /// A route on mock `m0`, for slow and unread streams.
-fn route(world: &World) -> Arc<Messages> {
-    Messages::new(MessagesParts {
+fn route(world: &World) -> Arc<NativeRoute> {
+    NativeRoute::new(RouteParts {
         coordinator: world.coordinator(Class::Live),
         store: world.store.clone(),
         capture: None,
@@ -291,15 +294,15 @@ fn route(world: &World) -> Arc<Messages> {
 }
 
 /// A streamed request of project `name`: its body, not read yet.
-async fn streamed(messages: &Arc<Messages>, name: &str, trace: &str) -> Result<Body, ErrorCode> {
+async fn streamed(sender: &Arc<NativeRoute>, name: &str, trace: &str) -> Result<Body, ErrorCode> {
     let trace = TraceId::new(trace).unwrap();
     let headers = HeaderMap::new();
-    let accepted = messages.accept(&trace, &headers, STREAMED.into(), None);
+    let accepted = sender.accept(&trace, &headers, STREAMED.into(), None);
     let caller = Caller {
         principal: PrincipalId::new("u").unwrap(),
         project: project(name),
     };
-    let sent = messages
+    let sent = sender
         .send(caller, trace, headers, accepted.unwrap(), None)
         .await;
     match sent {
@@ -429,12 +432,10 @@ async fn test_j02_2() {
     let coordinator = world.coordinator(Class::Live);
     let transport = world.transport(0);
     let scheduler = world.scheduler.clone();
-    let messages = route(&world);
+    let sender = route(&world);
 
     // A browser stream that is not read holds its permit and a bounded buffer.
-    let mut paused = within(streamed(&messages, "p", "trc_paused"))
-        .await
-        .unwrap();
+    let mut paused = within(streamed(&sender, "p", "trc_paused")).await.unwrap();
     // Full: the next piece of at most 64 bytes does not fit.
     until(|| scheduler.snapshot().buffered_bytes > 256 - 64).await;
 
@@ -498,7 +499,7 @@ async fn test_j02_2() {
 
     // Cancelled calls, queued or not, and a stream its browser left give
     // everything back.
-    let paused = within(streamed(&messages, "p", "trc_left")).await.unwrap();
+    let paused = within(streamed(&sender, "p", "trc_left")).await.unwrap();
     until(|| scheduler.snapshot().buffered_bytes > 256 - 64).await;
     let mut held = Vec::new();
     for run in ["d", "e", "f"] {
@@ -520,7 +521,7 @@ async fn test_j02_2() {
         assert_eq!(code(joined(task).await), ErrorCode::Cancelled);
     }
     drop(paused);
-    within(messages.drain()).await;
+    within(sender.drain()).await;
 
     let seen = scheduler.snapshot();
     assert_eq!(live_counters(seen), [0; 5]);
@@ -628,7 +629,7 @@ async fn test_j02_3() {
         world.coordinator(Class::Job),
     );
     let scheduler = world.scheduler.clone();
-    let messages = route(&world);
+    let sender = route(&world);
 
     // The fixed load: `clients` at a time, warm-up left out of the timings.
     let mut random = profile.seed;
@@ -653,10 +654,10 @@ async fn test_j02_3() {
         if (mix.live + mix.comparison..mix.live + mix.comparison + mix.slow_stream).contains(&pick)
         {
             counts[2] += 1;
-            let messages = messages.clone();
+            let sender = sender.clone();
             let work = async move {
                 let trace = format!("trc_{run}");
-                let mut body = streamed(&messages, name, &trace).await.unwrap();
+                let mut body = streamed(&sender, name, &trace).await.unwrap();
                 while let Some(piece) = body.chunk().await {
                     piece.unwrap();
                     tokio::time::sleep(pause).await;
@@ -691,10 +692,10 @@ async fn test_j02_3() {
     let retrying = call(&live, budget, world.transport(4));
     until(|| world.mocks[4].1.sends() == 1 && scheduler.snapshot().running == 0).await;
     let unread = [
-        within(streamed(&messages, "p", "trc_unread_p"))
+        within(streamed(&sender, "p", "trc_unread_p"))
             .await
             .unwrap(),
-        within(streamed(&messages, "q", "trc_unread_q"))
+        within(streamed(&sender, "q", "trc_unread_q"))
             .await
             .unwrap(),
     ];
@@ -727,7 +728,7 @@ async fn test_j02_3() {
         code(new),
         ErrorCode::Capacity | ErrorCode::Cancelled
     ));
-    within(messages.drain()).await;
+    within(sender.drain()).await;
     within(live.drain()).await;
     within(jobs.drain()).await;
     assert_eq!(world.sends(), sent_before);
@@ -758,7 +759,7 @@ async fn test_j02_3() {
         mocks,
         ..
     } = world;
-    drop((messages, live, jobs, ledger));
+    drop((sender, live, jobs, ledger));
     let store = Arc::into_inner(store).expect("no task kept the store");
     store.close().await;
     let data = directory.path().join("data");

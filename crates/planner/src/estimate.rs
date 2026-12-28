@@ -70,7 +70,7 @@ impl Probability {
 pub struct Target<'a> {
     /// The configured connection's alias, as policies name it.
     pub connection: &'a str,
-    /// The connection's name in the rate sheet, such as `anthropic-api`. Only
+    /// The connection's name in the rate sheet, such as `openai-api`. Only
     /// prices are looked up by it.
     pub billing: &'a str,
     pub model: &'a str,

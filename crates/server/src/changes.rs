@@ -210,7 +210,7 @@ impl View {
         };
         let request = matches!(stage, ContentStage::Request | ContentStage::Sent);
         let context = request
-            .then(|| NativeEnvelope::parse(Protocol::AnthropicMessages, body.to_vec()).ok())
+            .then(|| NativeEnvelope::parse(Protocol::OpenaiResponses, body.to_vec()).ok())
             .flatten()
             .and_then(|body| Context::index(&body, run, trace, &Grant::default()).ok());
         if let Some(context) = context.filter(|c| !c.blocks().is_empty()) {
@@ -232,21 +232,33 @@ impl View {
             return Some(view);
         }
         let value: Value = serde_json::from_slice(body).ok()?;
-        match value.get("content") {
-            Some(Value::String(text)) => view.text.push_str(text),
-            Some(Value::Array(items)) => {
+        match value.get("output").and_then(Value::as_array) {
+            Some(items) => {
                 for (at, item) in items.iter().enumerate() {
-                    view.label(&format!("content.{at}"));
-                    match item.get("text").and_then(Value::as_str) {
-                        Some(text) => view.text.push_str(text),
-                        None => view.text.push_str(&item.to_string()),
-                    }
-                    view.text.push_str("\n\n");
+                    view.output(at, item);
                 }
             }
-            _ => view.text = serde_json::to_string_pretty(&value).ok()?,
+            None => view.text = serde_json::to_string_pretty(&value).ok()?,
         }
         Some(view)
+    }
+
+    /// One output item of a response: the parts of a message, or it as JSON.
+    fn output(&mut self, at: usize, item: &Value) {
+        let Some(parts) = item.get("content").and_then(Value::as_array) else {
+            self.label(&format!("output.{at}"));
+            self.text.push_str(&format!("{item}\n\n"));
+            return;
+        };
+        for (index, part) in parts.iter().enumerate() {
+            self.label(&format!("output.{at}.content.{index}"));
+            let text = part.get("text").or_else(|| part.get("refusal"));
+            match text.and_then(Value::as_str) {
+                Some(text) => self.text.push_str(text),
+                None => self.text.push_str(&part.to_string()),
+            }
+            self.text.push_str("\n\n");
+        }
     }
 
     fn label(&mut self, path: &str) {

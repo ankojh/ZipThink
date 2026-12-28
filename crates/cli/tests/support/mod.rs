@@ -51,7 +51,7 @@ pub fn write_private(path: &Path, text: &str) {
 /// A mock provider answering every request as `response` says: a `response` or
 /// a `fault` of a scenario step.
 pub async fn mock(response: serde_json::Value) -> (MockServer, Arc<Script>) {
-    let mut step = serde_json::json!({"id": "s", "method": "POST", "path": "/v1/messages"});
+    let mut step = serde_json::json!({"id": "s", "method": "POST", "path": "/v1/responses"});
     for (name, value) in response.as_object().unwrap() {
         step[name] = value.clone();
     }
@@ -79,8 +79,9 @@ async fn serve_steps(scenario: serde_json::Value) -> (MockServer, Arc<Script>) {
 /// A complete answer whose text is `text`.
 pub fn answer(text: &str) -> serde_json::Value {
     let body = serde_json::json!({
-        "id": "msg_j04", "type": "message", "role": "assistant", "model": "mock-small",
-        "content": [{"type": "text", "text": text}], "stop_reason": "end_turn",
+        "id": "resp_j04", "object": "response", "model": "mock-small", "status": "completed",
+        "output": [{"type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": text}]}],
         "usage": {"input_tokens": 10, "output_tokens": 5}
     })
     .to_string();
@@ -218,16 +219,13 @@ pub async fn send(
     read(&mut client).await
 }
 
-pub const NATIVE_HEADERS: [(&str, &str); 3] = [
-    ("x-api-key", KEY),
-    ("content-type", "application/json"),
-    ("anthropic-version", "2023-06-01"),
-];
+pub const NATIVE_HEADERS: [(&str, &str); 2] =
+    [("x-api-key", KEY), ("content-type", "application/json")];
 
 pub fn request(text: &str, stream: bool) -> String {
     serde_json::json!({
-        "model": "mock-small", "max_tokens": 64, "stream": stream,
-        "messages": [{"role": "user", "content": text}]
+        "model": "mock-small", "max_output_tokens": 64, "store": false,
+        "stream": stream, "input": [{"role": "user", "content": text}]
     })
     .to_string()
 }

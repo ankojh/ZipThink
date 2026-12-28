@@ -249,11 +249,11 @@ fn test_f01_3() {
         ..ClientContract::default()
     };
     let native = |body: &[u8]| {
-        let request = NativeEnvelope::parse(Protocol::AnthropicMessages, body).unwrap();
+        let request = NativeEnvelope::parse(Protocol::OpenaiResponses, body).unwrap();
         client.clone().with_request(&NativeFeatures::of(&request))
     };
     let negotiated = |client: &ClientContract| negotiate(Task::ExplainCiFailure, client);
-    let plain = native(br#"{"model":"m","max_tokens":1,"messages":[]}"#);
+    let plain = native(br#"{"model":"m","max_output_tokens":1,"store":false,"input":[]}"#);
     assert!(matches!(
         negotiated(&plain),
         Negotiation::Decision { profile, .. } if profile.version == 1

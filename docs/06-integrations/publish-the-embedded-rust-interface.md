@@ -13,7 +13,7 @@ let client = ClientBuilder::new()
     .policy(policy)
     .prices(prices, "my-connection")
     .build()?;
-let mut answer = client.run(&caller, Input::messages(body), RunOptions::default()).await?;
+let mut answer = client.run(&caller, Input::responses(body), RunOptions::default()).await?;
 while let Some(chunk) = answer.chunk().await { use_it(chunk?); }
 client.shutdown().await;
 ```
@@ -61,5 +61,5 @@ names that moved to `zipthink-engine`; `Controls::with_operations` now receives 
   attempts or charges.
 - Your provider is your code. ZipThink checks the connection, model, policy and spend before each call, `local_only`
   included, but cannot see where that code then sends the request.
-- `preview` plans `/v1/messages` only. A comparison needs a `Jobs` that you build and start.
+- `preview` plans `/v1/responses` only. A comparison needs a `Jobs` that you build and start.
 - Only the offline mock has been exercised; no live provider is verified.

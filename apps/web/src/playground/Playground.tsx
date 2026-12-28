@@ -78,6 +78,7 @@ async function send(
   let answer = "";
   let stopReason: string | undefined;
   let stopped = false;
+  let refused = false;
   let failed = false;
   let ending: [Ending, string];
   try {
@@ -93,6 +94,7 @@ async function send(
       const heard = read(batch);
       answer += heard.text;
       stopReason = heard.stopReason ?? stopReason;
+      refused ||= heard.refused;
       stopped ||= heard.stopped;
       failed ||= heard.failed;
       if (heard.text) dispatch({ type: "text", key, text: heard.text });
@@ -100,8 +102,9 @@ async function send(
     if (signal.aborted) ending = broken(null, true);
     else if (failed) ending = ["failed", "The provider sent an error. The answer is not complete."];
     else if (!stopped) ending = UNFINISHED;
-    else if (stopReason === "max_tokens") ending = ["cut", "Cut off at the answer's token limit."];
-    else if (stopReason === "refusal") ending = ["refused", "The model refused."];
+    else if (stopReason === "max_output_tokens") ending = ["cut", "Cut off at the answer's token limit."];
+    else if (refused || stopReason === "content_filter") ending = ["refused", "The model refused."];
+    else if (stopReason) ending = ["cut", "The provider ended the answer early."];
     else if (!answer.trim()) ending = ["partial", "The answer holds no text."];
     else ending = ["final", "Finished: the whole answer arrived."];
   } catch (error) {

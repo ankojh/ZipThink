@@ -9,7 +9,7 @@ browser session. Browser writes, preview included, need the CSRF header.
 
 ## Preview
 
-`POST /zipthink/v1/preview` with `{"request": <Messages body>, "options": {...}}`
+`POST /zipthink/v1/preview` with `{"request": <Responses body>, "options": {...}}`
 (`options` may hold `policy`, `mode`, `strategy`, `max_spend_usd`,
 `deadline_ms`).
 

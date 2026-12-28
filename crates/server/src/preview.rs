@@ -40,7 +40,7 @@ pub(crate) async fn preview(
     let asked: Asked<'_> =
         serde_json::from_slice(&body).map_err(|_| malformed("body", "not_a_preview"))?;
     let native = NativeEnvelope::parse(
-        Protocol::AnthropicMessages,
+        Protocol::OpenaiResponses,
         asked.request.get().as_bytes().to_vec(),
     )
     .map_err(|_| malformed("request", "not_a_json_object_with_unique_keys"))?;

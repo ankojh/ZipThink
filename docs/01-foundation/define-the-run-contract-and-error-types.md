@@ -13,7 +13,7 @@
 
 ```rust
 let header = RunHeader::from_json(header_json, &trace_id)?;
-let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body)
+let native = NativeEnvelope::parse(Protocol::OpenaiResponses, body)
     .map_err(|e| RunError::malformed_body(e, trace_id.clone()))?;
 let request = RunRequest::new(trace_id, scope, header, native)?;
 let response = provider.send(request.clone()).await?;

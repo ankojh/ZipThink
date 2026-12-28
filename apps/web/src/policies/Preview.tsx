@@ -11,8 +11,9 @@ type Plan = Schemas["Plan"];
 const SAMPLE = JSON.stringify(
   {
     model: "mock-small",
-    max_tokens: 64,
-    messages: [{ role: "user", content: "Summarize: error: API_BASE_URL is not set" }],
+    max_output_tokens: 64,
+    store: false,
+    input: [{ role: "user", content: "Summarize: error: API_BASE_URL is not set" }],
   },
   null,
   2,

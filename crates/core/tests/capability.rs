@@ -11,8 +11,8 @@ mod compatibility;
 
 const TARGET: Target<'static> = Target {
     provider: "mock",
-    endpoint: "/v1/messages",
-    api_version: Some("2023-06-01"),
+    endpoint: "/v1/responses",
+    api_version: Some("v1"),
 };
 
 fn root() -> std::path::PathBuf {
@@ -45,12 +45,12 @@ fn with_rows(change: impl Fn(&mut Vec<Value>)) -> Result<Registry, RegistryError
 }
 
 fn request(content: Value) -> Value {
-    json!({ "model": "mock-small", "max_tokens": 256,
-        "messages": [{ "role": "user", "content": content }] })
+    json!({ "model": "mock-small", "max_output_tokens": 256, "store": false,
+        "input": [{ "role": "user", "content": content }] })
 }
 
 fn resolve_with(registry: &Registry, target: &Target<'_>, body: &Value) -> Resolution {
-    let envelope = NativeEnvelope::opaque(Protocol::AnthropicMessages, body.to_string().as_bytes());
+    let envelope = NativeEnvelope::opaque(Protocol::OpenaiResponses, body.to_string().as_bytes());
     resolve_capabilities(registry, target, &NativeFeatures::of(&envelope))
 }
 
@@ -59,7 +59,7 @@ fn resolve(registry: &Registry, body: &Value) -> Resolution {
 }
 
 fn image() -> Value {
-    json!({ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo=" } })
+    json!({ "type": "input_image", "image_url": "data:image/png;base64,iVBORw0KGgo=" })
 }
 
 #[test]
@@ -81,14 +81,15 @@ fn test_a04_1() {
         ("stream", json!(true)),
         (
             "tools",
-            json!([{ "name": "read", "input_schema": { "type": "object" } }]),
+            json!([{ "type": "function", "name": "read", "parameters": { "type": "object" } }]),
         ),
-        ("tool_choice", json!({ "type": "auto" })),
+        ("tool_choice", json!("auto")),
         (
-            "output_config",
-            json!({ "format": { "type": "json_schema", "schema": {} } }),
+            "text",
+            json!({ "format": { "type": "json_schema", "name": "a", "schema": {} } }),
         ),
-        ("cache_control", json!({ "type": "ephemeral" })),
+        ("prompt_cache_key", json!("logs")),
+        ("store", json!(true)),
         ("x_future_option", json!(1)),
     ] {
         let mut body = request(json!("hello"));
@@ -99,10 +100,12 @@ fn test_a04_1() {
     }
     for block in [
         json!({ "type": "future_event" }),
-        json!({ "type": "text", "text": "a", "citations": [] }),
-        json!({ "type": "tool_result", "tool_use_id": "1", "content": [{ "type": "future_event" }] }),
+        json!({ "role": "user", "content": [{ "type": "input_text", "text": "a", "future": [] }] }),
+        json!({ "type": "function_call_output", "call_id": "1", "output": [{ "type": "future_event" }] }),
     ] {
-        let result = resolve(&registry, &request(json!([block])));
+        let mut body = request(json!("hello"));
+        body["input"] = json!([block]);
+        let result = resolve(&registry, &body);
         assert_eq!(result.mode, SupportMode::Unsupported);
         assert_eq!(result.reason.as_str(), "unrecognized_feature");
     }
@@ -111,16 +114,16 @@ fn test_a04_1() {
 #[test]
 fn test_a04_2() {
     let registry = load(&committed()).unwrap();
-    let body = request(json!([
-        { "type": "thinking", "thinking": "private words", "signature": "sig", "future": 1 },
-        { "type": "text", "text": "private words" },
-    ]));
+    let mut body = request(json!([{ "type": "input_text", "text": "private words" }]));
+    let signed = json!({ "type": "reasoning", "summary": [], "encrypted_content": "private words",
+        "future": 1 });
+    body["input"].as_array_mut().unwrap().insert(0, signed);
     let mixed = resolve(&registry, &body);
     assert_eq!(mixed.mode, SupportMode::NativeOnly);
     assert_eq!(mixed.fixture_id.as_deref(), Some("mock-signed-text"));
 
     let without =
-        with_rows(|rows| rows.retain(|r| r["id"] != "mock-messages-signed-text")).unwrap();
+        with_rows(|rows| rows.retain(|r| r["id"] != "mock-responses-signed-text")).unwrap();
     let blocked = resolve(&without, &body);
     assert_eq!(blocked.mode, SupportMode::Unsupported);
     assert_eq!(blocked.reason.as_str(), "no_certified_route");
@@ -137,7 +140,7 @@ fn test_a04_2() {
     let generous = with_rows(|rows| rows[2]["allow"] = json!(["input_edit"])).unwrap();
     let narrowed = resolve(
         &generous,
-        &request(json!([{"type":"text","text":"a"}, image()])),
+        &request(json!([{"type":"input_text","text":"a"}, image()])),
     );
     assert_eq!(narrowed.mode, SupportMode::NativeOnly);
     assert_eq!(narrowed.reason.as_str(), "restricted_by_block");
@@ -203,7 +206,7 @@ fn test_a04_3() {
     .unwrap();
     let error = compatibility::publish(temp.path()).unwrap_err();
     assert!(
-        error.contains("mock-messages-image: missing_fixture"),
+        error.contains("mock-responses-image: missing_fixture"),
         "{error}"
     );
     assert!(!temp.path().join("docs/compatibility.md").exists());

@@ -20,7 +20,7 @@ use crate::{
     envelope::{NativeEnvelope, Protocol},
     id::ReasonCode,
 };
-pub use features::{CALLER_TOOLS, Feature, NativeFeatures, caller_tool_tokens};
+pub use features::{Feature, NativeFeatures};
 
 /// The only registry document version.
 pub const REGISTRY_VERSION: u32 = 1;
@@ -105,7 +105,7 @@ impl SupportMode {
 pub struct Target<'a> {
     pub provider: &'a str,
     pub endpoint: &'a str,
-    /// Such as the `anthropic-version` header. `None` is unsupported.
+    /// Such as `v1`. `None` is unsupported.
     pub api_version: Option<&'a str>,
 }
 
@@ -193,16 +193,6 @@ struct RowDocument {
     aliases: Vec<AliasEntry>,
     #[serde(default)]
     rows: Vec<RawRow>,
-    #[serde(default)]
-    betas: Vec<BetaEntry>,
-}
-
-/// One beta feature flag a client may ask a provider for.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BetaEntry {
-    provider: String,
-    name: String,
 }
 
 #[derive(Deserialize)]
@@ -268,18 +258,9 @@ pub struct Registry {
     rows: BTreeMap<CapabilityKey, CapabilityRow>,
     /// Fixture path of each fixture ID.
     evidence: BTreeMap<String, String>,
-    /// `(provider, beta name)` that may be forwarded.
-    betas: BTreeSet<(String, String)>,
 }
 
 impl Registry {
-    /// Whether the `anthropic-beta` flag `name` is approved for `provider`. A
-    /// flag that is not listed can change what a request does and costs, so it
-    /// is not forwarded.
-    pub fn approves_beta(&self, provider: &str, name: &str) -> bool {
-        self.betas.contains(&(provider.to_owned(), name.to_owned()))
-    }
-
     /// Validates every document together. The result does not depend on the
     /// order of documents or rows.
     ///
@@ -331,12 +312,6 @@ impl Registry {
                 {
                     return rejected(path, "contradictory_alias");
                 }
-            }
-            for beta in parsed.betas {
-                if !(is_name(&beta.provider) && is_name(&beta.name)) {
-                    return rejected(path, "invalid_name");
-                }
-                registry.betas.insert((beta.provider, beta.name));
             }
             rows.extend(parsed.rows);
         }

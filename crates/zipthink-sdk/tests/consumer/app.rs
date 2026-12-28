@@ -27,7 +27,7 @@ const PRICES: &str = r#"{"version":"app-1","synthetic":true,"rows":[{"connection
 "per_mtok":{"input":"0","cache_read":"0","cache_write":"0","output":"0"}}]}"#;
 
 const SCENARIO: &str = r#"{"version":1,"name":"app","steps":[{"id":"one","method":"POST",
-"path":"/v1/messages","response":{"status":200,"chunks":[{"text":"{}"}]}}]}"#;
+"path":"/v1/responses","response":{"status":200,"chunks":[{"text":"{}"}]}}]}"#;
 
 fn quiet(what: impl std::fmt::Debug) {
     assert!(!format!("{what:?}").contains(PLANTED));
@@ -69,9 +69,9 @@ async fn main() {
     };
 
     let body = format!(
-        r#"{{"model":"mock-small","max_tokens":8,"messages":[{{"role":"user","content":"{PLANTED}"}}]}}"#
+        r#"{{"model":"mock-small","max_output_tokens":8,"store":false,"input":[{{"role":"user","content":"{PLANTED}"}}]}}"#
     );
-    let input = || Input::messages(body.clone());
+    let input = || Input::responses(body.clone());
     quiet(input());
     let plan = client.preview(&app, input(), RunOptions::default()).unwrap();
     quiet(&plan);

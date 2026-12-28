@@ -16,7 +16,7 @@ fn main_alias() -> Alias {
 }
 
 fn index(body: &[u8]) -> Context {
-    let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body).unwrap();
+    let native = NativeEnvelope::parse(Protocol::OpenaiResponses, body).unwrap();
     let grant = Grant {
         destinations: BTreeSet::from([main_alias()]),
         ..Grant::default()
@@ -27,15 +27,15 @@ fn index(body: &[u8]) -> Context {
 }
 
 fn body(documents: &[&str]) -> Vec<u8> {
-    let mut content: Vec<Value> = documents
+    let mut input: Vec<Value> = documents
         .iter()
-        .map(|text| {
-            json!({"type": "document",
-                "source": {"type": "text", "media_type": "text/plain", "data": text}})
+        .enumerate()
+        .map(|(n, text)| {
+            json!({"type": "function_call_output", "call_id": format!("call_{n}"), "output": text})
         })
         .collect();
-    content.push(json!({"type": "text", "text": "Why did the deploy stall?"}));
-    json!({"model": "m", "max_tokens": 16, "messages": [{"role": "user", "content": content}]})
+    input.push(json!({"role": "user", "content": "Why did the deploy stall?"}));
+    json!({"model": "m", "max_output_tokens": 16, "input": input})
         .to_string()
         .into_bytes()
 }
@@ -162,12 +162,7 @@ fn test_e06_2() {
     assert!(found.accepted.iter().any(|&i| i >= briefs));
     assert_eq!(found.report.action, Action::Restored);
     let sent: Value = serde_json::from_slice(found.final_envelope.body()).unwrap();
-    let data = |n: usize| {
-        sent["messages"][0]["content"][n]["source"]["data"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    };
+    let data = |n: usize| sent["input"][n]["output"].as_str().unwrap().to_owned();
     assert!(data(0).starts_with(&format!(
         "{filler}. Each lookup must finish within 50 ms. {tail}."
     )));

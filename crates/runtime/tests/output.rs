@@ -25,7 +25,7 @@ use zipthink_store::{CaptureSettings, KeyLookup, Persistence, SessionSources, re
 use zipthink_test_support::{FakeClock, within};
 
 const BUILD: &str = include_str!("../../../fixtures/decisions/build.json");
-const REQUEST: &str = r#"{"model":"mock-small","max_tokens":500,"messages":[{"role":"user","content":"Why did the test fail?"}]}"#;
+const REQUEST: &str = r#"{"model":"mock-small","max_output_tokens":500,"store":false,"input":[{"role":"user","content":"Why did the test fail?"}]}"#;
 const KEY: &str = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
 
 fn project() -> ProjectId {
@@ -50,8 +50,9 @@ fn settle(attempt: &AttemptId, _: u16, _: &[u8]) -> Option<Evidence> {
 
 /// A scripted reply whose usage says which call it was.
 fn message(text: &str, tokens: u32) -> Value {
-    let body = json!({"type": "message", "role": "assistant", "stop_reason": "end_turn",
-        "content": [{"type": "text", "text": text}],
+    let body = json!({"object": "response", "status": "completed",
+        "output": [{"type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": text}]}],
         "usage": {"input_tokens": tokens, "output_tokens": tokens}});
     json!({"chunks": [{"text": body.to_string()}]})
 }
@@ -105,7 +106,7 @@ async fn harness(replies: &[Value]) -> Harness {
         .iter()
         .enumerate()
         .map(|(i, response)| {
-            json!({"id": format!("s{i}"), "method": "POST", "path": "/v1/messages",
+            json!({"id": format!("s{i}"), "method": "POST", "path": "/v1/responses",
                 "response": response})
         })
         .collect();
@@ -182,7 +183,7 @@ policy:
             resumes_task: false,
             run_id: run.clone(),
             trace_id: trace.clone(),
-            endpoint: EndpointId::new("v1.messages").unwrap(),
+            endpoint: EndpointId::new("v1.responses").unwrap(),
             key: None,
             fingerprint: Fingerprint::of(&[]),
         })
@@ -212,13 +213,13 @@ policy:
 }
 
 fn request() -> NativeEnvelope {
-    NativeEnvelope::parse(Protocol::AnthropicMessages, REQUEST.as_bytes().to_vec()).unwrap()
+    NativeEnvelope::parse(Protocol::OpenaiResponses, REQUEST.as_bytes().to_vec()).unwrap()
 }
 
 async fn retain(store: &dyn SourceStore, caller: &SourceCaller) -> Retained {
     let text = log();
     let allowed = SourceMapping {
-        source: "run_a/messages/0/content".into(),
+        source: "run_a/input.0".into(),
         revision: 1,
         ranges: vec![ByteRange::new(0, text.len() as u64)],
     };
@@ -273,7 +274,7 @@ async fn deliver(
         alias: "log".into(),
         revision: 1,
         place: Place {
-            message: Some(1),
+            item: Some(1),
             block: 1,
         },
     }];

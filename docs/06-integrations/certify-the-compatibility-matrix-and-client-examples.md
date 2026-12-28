@@ -1,7 +1,7 @@
 # Reproduce a client result
 
 The [client matrix](../client-compatibility.md) covers exact requests from the
-[capability registry](../compatibility.md). For example, the Messages tool loop
+[capability registry](../compatibility.md). For example, the Responses tool loop
 uses the pinned Hyper loopback client and a synthetic tool result. From the
 repository root, replay it and the other published examples offline with
 

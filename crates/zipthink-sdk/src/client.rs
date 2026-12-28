@@ -13,13 +13,13 @@ use zipthink_core::{
     JobId, Operation, PageRequest, ProjectId, Protocol, Provider, RunError, RunId, RunRecord,
     RunStore, Scope, SessionId, SourceMapping, SourceStore, StoreError, TaskId, TraceId,
     builtin_registry,
-    config::Connection,
+    config::{Connection, LOCAL_PROVIDER},
     policy::{EffectivePolicy, PartialPolicy},
 };
 use zipthink_decision::{ClientOffer, NativeCause, Route, Task, negotiate_handoff};
 use zipthink_engine::{
-    Caller, CancellationToken, Keyed, MAX_PLANNED_BYTES, Messages, MessagesParts, Plan, PlanInput,
-    Planner, SESSION_HEADER, TASK_HEADER, Unsent,
+    Caller, CancellationToken, Keyed, MAX_PLANNED_BYTES, NativeRoute, Plan, PlanInput, Planner,
+    RouteParts, SESSION_HEADER, TASK_HEADER, Unsent,
 };
 use zipthink_eval::jobs::{Created, JobError, JobRequest, JobStatus, Jobs};
 use zipthink_providers::Transport;
@@ -47,9 +47,9 @@ impl Input {
         }
     }
 
-    /// An Anthropic `/v1/messages` body.
-    pub fn messages(body: impl Into<Bytes>) -> Self {
-        Self::new(Protocol::AnthropicMessages, body)
+    /// A `/v1/responses` body.
+    pub fn responses(body: impl Into<Bytes>) -> Self {
+        Self::new(Protocol::OpenaiResponses, body)
     }
 }
 
@@ -83,10 +83,6 @@ pub struct RunOptions<'a> {
     pub task: Option<TaskId>,
     /// One more policy layer, which can only narrow.
     pub policy: Option<PartialPolicy>,
-    /// The `anthropic-version` to send.
-    pub api_version: Option<String>,
-    /// `anthropic-beta` names, each approved in the capability registry.
-    pub betas: Vec<String>,
     pub idempotency_key: Option<IdempotencyKey>,
     pub recipient: Option<Recipient<'a>>,
     pub originals: Vec<Original>,
@@ -276,12 +272,12 @@ impl ClientBuilder {
         let scheduler = Scheduler::new(clock.clone(), Limits::default());
         let provider = connection.provider.as_str();
         let protocols: &[Protocol] = match provider {
-            "openai" => &[Protocol::OpenaiChatCompletions, Protocol::OpenaiResponses],
-            _ => &[Protocol::AnthropicMessages],
+            LOCAL_PROVIDER => &[Protocol::OpenaiChatCompletions],
+            _ => &[Protocol::OpenaiResponses, Protocol::OpenaiChatCompletions],
         };
         let mut services = Vec::new();
         for &protocol in protocols {
-            let parts = MessagesParts {
+            let parts = RouteParts {
                 coordinator: Coordinator::new(clock.clone(), ledger.clone())
                     .with_scheduler(scheduler.clone(), Class::Live),
                 store: store.clone(),
@@ -296,9 +292,8 @@ impl ClientBuilder {
                 clock: clock.clone(),
             };
             let service = match protocol {
-                Protocol::OpenaiChatCompletions => Messages::chat_completions(parts, None),
-                Protocol::OpenaiResponses => Messages::responses(parts, None, &connection, None),
-                _ => Messages::new(parts),
+                Protocol::OpenaiChatCompletions => NativeRoute::chat_completions(parts, None),
+                _ => NativeRoute::responses(parts, None, &connection, None),
             };
             services.push((protocol, service.emitting()));
         }
@@ -328,7 +323,7 @@ impl ClientBuilder {
 
 /// See the crate documentation.
 pub struct Client {
-    services: Vec<(Protocol, Arc<Messages>)>,
+    services: Vec<(Protocol, Arc<NativeRoute>)>,
     planner: Planner,
     /// The connection that originals may be read for.
     alias: zipthink_core::policy::Alias,
@@ -414,16 +409,7 @@ impl Client {
                 .with_field("protocol", "not_served_by_this_connection")
         })?;
         let deadline = Duration::from_millis(effective.policy().deadline_ms);
-        let fingerprint = Fingerprint::of(&[
-            &input.body,
-            effective.revision().as_bytes(),
-            options
-                .api_version
-                .as_deref()
-                .unwrap_or_default()
-                .as_bytes(),
-            options.betas.join(",").as_bytes(),
-        ]);
+        let fingerprint = Fingerprint::of(&[&input.body, effective.revision().as_bytes()]);
         let policy = effective.policy().clone();
         let accepted = service.accept(&trace, &headers, input.body, Some(effective))?;
         // Kept before the send, so that a refusal costs nothing.
@@ -492,7 +478,7 @@ impl Client {
         let malformed = |reason| {
             RunError::new(ErrorCode::MalformedRequest, trace.clone()).with_field("body", reason)
         };
-        if input.protocol != Protocol::AnthropicMessages {
+        if input.protocol != Protocol::OpenaiResponses {
             return Err(RunError::new(ErrorCode::Unsupported, trace.clone())
                 .with_field("protocol", "not_planned"));
         }
@@ -501,7 +487,6 @@ impl Client {
         Ok(self.planner.plan(&PlanInput {
             native: &native,
             policy: &policy,
-            api_version: options.api_version.as_deref(),
             bypass: false,
             bypass_revision: 0,
         }))
@@ -618,14 +603,7 @@ impl Client {
 
 fn headers(options: &RunOptions<'_>, trace: &TraceId) -> Result<HeaderMap, RunError> {
     let mut headers = HeaderMap::new();
-    let betas = (!options.betas.is_empty()).then(|| options.betas.join(","));
     for (name, field, value) in [
-        (
-            "anthropic-version",
-            "api_version",
-            options.api_version.as_deref(),
-        ),
-        ("anthropic-beta", "betas", betas.as_deref()),
         (
             SESSION_HEADER,
             "session",

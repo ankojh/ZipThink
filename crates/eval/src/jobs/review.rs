@@ -14,19 +14,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{Row as _, SqliteConnection};
 use tokio_util::sync::CancellationToken;
-use zipthink_accounting::Limits;
 use zipthink_core::{
     Fingerprint, JobId, LimitScope, NativeEnvelope, Operation, PolicyV1, PrincipalId, ProjectId,
     Protocol, RunId, RunStore, Scope, StoreError, TraceId, policy::Usd,
 };
-use zipthink_providers::anthropic::messages::Request;
-use zipthink_runtime::{Kind, RunSpec};
+use zipthink_runtime::{Kind, RunSpec, helper_request};
 use zipthink_store::{ContentRead, ContentStage, ContentStore, store_error};
 
 use super::{
     Claim, Cost, JobError, JobMode, Jobs, PaidCell,
     queue::{get, small},
-    variant::{Seen, dearest},
+    variant::{Seen, bound},
 };
 use crate::{
     cases::{Case, ProviderInput, Severity},
@@ -520,7 +518,7 @@ impl Jobs {
             }
         };
         let body = json!({ "text": text }).to_string().into_bytes();
-        let body = NativeEnvelope::opaque(Protocol::AnthropicMessages, body);
+        let body = NativeEnvelope::opaque(Protocol::OpenaiResponses, body);
         let owner = scope(&self.parts.project, &claim.principal, Operation::Run);
         let stage = ContentStage::Response;
         capture
@@ -625,33 +623,18 @@ impl Jobs {
             "rubric": rubric,
             "answer": judging.answer,
         });
-        let body = json!({
-            "model": settings.model,
-            "max_tokens": JUDGE_MAX_TOKENS,
-            "system": JUDGE_PROMPT,
-            "messages": [{"role": "user", "content": task.to_string()}],
-        });
+        let (model, task) = (&settings.model, task.to_string());
+        let body = helper_request(model, JUDGE_MAX_TOKENS, JUDGE_PROMPT, &task);
         let body = body.to_string().into_bytes();
-        let Ok(native) = NativeEnvelope::parse(Protocol::AnthropicMessages, body) else {
+        let Ok(native) = NativeEnvelope::parse(Protocol::OpenaiResponses, body) else {
             return;
         };
         // One at a time, so that two workers cannot both pass the budget.
         let _one = self.judge_lock.lock().await;
-        let Some(facts) = Request::read(native.bytes()) else {
+        let Ok(now) = self.parts.clock.now() else {
             return;
         };
-        let (Some(max_input_tokens), Ok(now)) = (facts.max_input_tokens, self.parts.clock.now())
-        else {
-            return;
-        };
-        let limits = Limits {
-            max_input_tokens,
-            max_output_tokens: JUDGE_MAX_TOKENS,
-            tools: &[],
-        };
-        let asked = (settings.model.as_str(), "standard", None);
-        let connection = &paid.price_connection;
-        let Ok(bound) = dearest(&paid.prices, connection, asked, &limits, now.unix_ms) else {
+        let Ok(bound) = bound(paid, &native, now.unix_ms) else {
             return;
         };
         let Ok(spent) = self.judge_cost(&self.parts.project, &claim.job).await else {
@@ -707,7 +690,7 @@ impl Jobs {
         if cell.call(Kind::Main, &native).await.is_err() {
             return;
         }
-        let Some(reply) = cell.answer.as_deref().and_then(Answer::from_message) else {
+        let Some(reply) = cell.answer.as_deref().and_then(Answer::from_response) else {
             return;
         };
         #[derive(Deserialize)]

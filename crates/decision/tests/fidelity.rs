@@ -38,7 +38,8 @@ fn decide(run: &Run, changes: Value) -> ValidatedDecision {
 
 fn candidate(decision: &ValidatedDecision, sentences: &Value) -> ProvisionalExpansion {
     let text = json!({"sentences": sentences}).to_string();
-    let body = json!({"stop_reason": "end_turn", "content": [{"type": "text", "text": text}]});
+    let body = json!({"object": "response", "status": "completed", "output": [
+        {"type": "message", "content": [{"type": "output_text", "text": text}]}]});
     let request = ExpansionRequest::new(decision, &Allowlist::all()).unwrap();
     request.parse(body.to_string().as_bytes()).unwrap()
 }

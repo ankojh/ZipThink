@@ -18,7 +18,7 @@ function run(name: string, session: string, task: string, more: Partial<Run> = {
     run_id: `run_${name}`,
     task_id: task,
     session_id: session,
-    endpoint: "v1.messages",
+    endpoint: "v1.responses",
     created_at_unix_ms: 1_000,
     route: {
       model: "mock-small",

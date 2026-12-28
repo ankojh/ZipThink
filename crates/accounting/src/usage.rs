@@ -14,9 +14,10 @@ use zipthink_core::{AttemptId, Measure, Usage};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Basis {
-    /// Input excludes cache reads and writes (Anthropic).
+    /// Input excludes cache reads and writes. No current mapping reports this
+    /// way; charges stored earlier may.
     Separate,
-    /// Input includes cache reads and writes (OpenAI).
+    /// Input includes cache reads and writes.
     Inclusive,
     /// A local estimate, counted like [`Basis::Separate`]. Not a provider report.
     Estimate,
@@ -73,10 +74,6 @@ pub struct Measurement {
     pub counters: Counters,
     /// `standard`, `batch` or `priority`, if reported.
     pub service_tier: Option<String>,
-    /// `standard` or `fast`, if reported.
-    pub speed: Option<String>,
-    /// `global` or `us`, if reported.
-    pub inference_geo: Option<String>,
     problems: BTreeSet<Problem>,
     /// `false` while a stream may still add output.
     finished: bool,
@@ -91,8 +88,6 @@ impl Measurement {
             basis,
             counters: Counters::default(),
             service_tier: None,
-            speed: None,
-            inference_geo: None,
             problems: BTreeSet::new(),
             finished: true,
         }
@@ -112,67 +107,6 @@ impl Measurement {
         }
     }
 
-    /// The `usage` object of an Anthropic Messages response, `message_start`
-    /// or `message_delta`.
-    pub fn anthropic_messages(usage: &[u8]) -> Self {
-        let mut m = Self::empty(Basis::Separate);
-        let Some(mut object) = m.object(usage) else {
-            return m;
-        };
-        m.take(
-            &mut object,
-            &[
-                ("input_tokens", |c| &mut c.input),
-                ("cache_read_input_tokens", |c| &mut c.cache_read),
-                ("cache_creation_input_tokens", |c| &mut c.cache_write),
-                ("output_tokens", |c| &mut c.output),
-            ],
-        );
-        m.nested(
-            &mut object,
-            "cache_creation",
-            &[
-                ("ephemeral_5m_input_tokens", |c| &mut c.cache_write_5m),
-                ("ephemeral_1h_input_tokens", |c| &mut c.cache_write_1h),
-            ],
-        );
-        m.nested(
-            &mut object,
-            "output_tokens_details",
-            &[("thinking_tokens", |c| &mut c.reasoning)],
-        );
-        m.nested(
-            &mut object,
-            "server_tool_use",
-            &[
-                ("web_search_requests", |c| &mut c.web_search),
-                ("web_fetch_requests", |c| &mut c.web_fetch),
-                ("code_execution_requests", |c| &mut c.code_execution),
-            ],
-        );
-        m.service_tier = m.word(
-            &mut object,
-            "service_tier",
-            &["standard", "batch", "priority"],
-        );
-        m.speed = m.word(&mut object, "speed", &["standard", "fast"]);
-        // Models without data residency report `not_available`.
-        m.inference_geo = m
-            .word(
-                &mut object,
-                "inference_geo",
-                &["global", "us", "not_available"],
-            )
-            .filter(|geo| geo != "not_available");
-        if let Some(iterations) = object.remove("iterations")
-            && !plain_iterations(&iterations, &m.counters)
-        {
-            m.problems.insert(Problem::Unrecognized);
-        }
-        m.leftover(&object);
-        m
-    }
-
     /// The `usage` object of an OpenAI Chat Completions response.
     pub fn openai_chat(usage: &[u8]) -> Self {
         Self::openai(
@@ -180,6 +114,13 @@ impl Measurement {
             ["prompt_tokens", "completion_tokens"],
             ["prompt_tokens_details", "completion_tokens_details"],
         )
+    }
+
+    /// With the tier the provider says it used. `default` is the one whose
+    /// rates are listed as `standard`.
+    pub fn at_tier(mut self, tier: Option<&str>) -> Self {
+        self.service_tier = tier.filter(|&tier| tier != "default").map(str::to_owned);
+        self
     }
 
     /// The `usage` object of an OpenAI Responses response.
@@ -266,20 +207,6 @@ impl Measurement {
         }
     }
 
-    fn word(
-        &mut self,
-        object: &mut Map<String, Value>,
-        key: &str,
-        known: &[&str],
-    ) -> Option<String> {
-        let value = object.remove(key).filter(|v| !v.is_null())?;
-        let word = value.as_str().filter(|word| known.contains(word));
-        if word.is_none() {
-            self.problems.insert(Problem::Unrecognized);
-        }
-        word.map(str::to_owned)
-    }
-
     /// Whatever no mapping took. Null and zero cannot be billed.
     fn leftover(&mut self, object: &Map<String, Value>) {
         if !object.values().all(is_empty) {
@@ -287,8 +214,8 @@ impl Measurement {
         }
     }
 
-    /// Marks the report as partial, as for `message_start`: its output is not
-    /// final, so it stays unknown until a later report.
+    /// Marks the report as partial, as before a stream has ended: its output is
+    /// not final, so it stays unknown until a later report.
     pub fn interim(mut self) -> Self {
         self.finished = false;
         self
@@ -319,8 +246,6 @@ impl Measurement {
             *now = (*now).max(new);
         }
         self.service_tier = later.service_tier.or(self.service_tier.take());
-        self.speed = later.speed.or(self.speed.take());
-        self.inference_geo = later.inference_geo.or(self.inference_geo.take());
         self.problems.extend(later.problems);
         self.finished |= later.finished;
     }
@@ -401,33 +326,6 @@ fn is_empty(value: &Value) -> bool {
         Value::Object(map) => map.values().all(is_empty),
         _ => false,
     }
-}
-
-/// Whether `iterations` only repeats the top-level counts. Other iteration
-/// types, such as compaction, are billed apart from them.
-fn plain_iterations(iterations: &Value, top: &Counters) -> bool {
-    let Some(items) = iterations.as_array() else {
-        return iterations.is_null();
-    };
-    if items.is_empty() {
-        return true;
-    }
-    let sum = |key: &str| {
-        items.iter().try_fold(0u64, |sum, item| {
-            sum.checked_add(item.get(key).and_then(Value::as_u64).unwrap_or(0))
-        })
-    };
-    items
-        .iter()
-        .all(|item| item.get("type").and_then(Value::as_str) == Some("message"))
-        && [
-            ("input_tokens", top.input),
-            ("output_tokens", top.output),
-            ("cache_read_input_tokens", top.cache_read),
-            ("cache_creation_input_tokens", top.cache_write),
-        ]
-        .into_iter()
-        .all(|(key, total)| sum(key).is_some_and(|sum| sum <= total.unwrap_or(0)))
 }
 
 /// One measurement per attempt, however many reports arrive for it.

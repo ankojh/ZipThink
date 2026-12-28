@@ -4,7 +4,7 @@
 zipthink serve --mode observe [--listen 127.0.0.1:8787] [--config PATH]
 ```
 
-The gateway listens on loopback only (default `server.listen`, `127.0.0.1:8787`). `observe` is the only mode. It serves `POST /v1/messages`, the control API and the [web app](build-the-web-app-shell-and-connection-setup.md). `GET /healthz` and `GET /readyz` answer `{"status":...}` without sign-in. SIGINT or SIGTERM stops accepting, waits up to 10 s for requests in flight and releases the port. Sessions live in memory and end with the process.
+The gateway listens on loopback only (default `server.listen`, `127.0.0.1:8787`). `observe` is the only mode. It serves `POST /v1/responses`, `POST /v1/chat/completions`, the control API and the [web app](build-the-web-app-shell-and-connection-setup.md). `GET /healthz` and `GET /readyz` answer `{"status":...}` without sign-in. SIGINT or SIGTERM stops accepting, waits up to 10 s for requests in flight and releases the port. Sessions live in memory and end with the process.
 
 **Address.** `Host` must be exactly the printed address, port included. `localhost` is refused: use `127.0.0.1`. A browser `Origin`, when sent, must match too. No CORS header is ever sent.
 

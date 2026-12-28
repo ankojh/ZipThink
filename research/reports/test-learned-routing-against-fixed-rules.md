@@ -120,7 +120,7 @@ Median 25.6 µs, p95 28.0 µs over 12000 choices. One measurement, Python, one m
 - Split digest `25496c2d27ef04bd10bb8388b13e45c496369af7022a7014af153ac66fd1a972`
 - Dataset revision `8a33d9dd6e40ce67a918c4cea6df62c801d711da7c08a1aa5e78834854e4bc7d`
 - Model revision `d4683a3afcd144950130640b1fbfbcd26b26293dff1a3898a6c9c2276b37eee9`
-- G02 source digest `f495818816958e3ec1e00bdf5b0f2c6a6becdf33a8cb480c2220c7b7b85b50fb`
+- G02 source digest `09eaefe93f4be8c483c64218a55b3749c5770ba2d5a3e4eaa1f3fbed9856baf6`
 - Withdrawing prj_a gives dataset revision `17c7b030f20542c6…`, and this model is flagged for retraining.
 
 ## How the G02 fixture was made

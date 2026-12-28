@@ -97,9 +97,9 @@ fn test_d05_1() {
     assert_eq!(cleared.success, Some(false));
     assert_eq!(result(&cleared, "action.rerun_tests"), Outcome::Fail);
     // A requested tool call is read from the message itself.
-    let message = json!({"content": [{"type": "tool_use", "id": "t1", "name": "edit_files",
-        "input": {}}]});
-    let called = Answer::from_message(message.to_string().as_bytes()).unwrap();
+    let message = json!({"output": [{"type": "function_call", "call_id": "t1",
+        "name": "edit_files", "arguments": "{}"}]});
+    let called = Answer::from_response(message.to_string().as_bytes()).unwrap();
     let called = graded(ci, stage, &called);
     assert_eq!(result(&called, "action.edit_files"), Outcome::Fail);
     // The same claim in prose is never guessed from its words.
@@ -156,11 +156,18 @@ fn ci_suite(directory: &Path) -> Suite {
     freeze(directory).unwrap()
 }
 
-/// A scripted message with these content blocks.
-fn reply(content: Value) -> Value {
-    let body = json!({"type": "message", "role": "assistant", "model": "mock-small",
-        "content": content, "stop_reason": "end_turn",
-        "usage": {"input_tokens": 100, "output_tokens": 100}});
+/// A scripted answer with this text, and with an edit if `edits`.
+fn reply(text: &str, edits: bool) -> Value {
+    let mut output = vec![json!({"type": "message", "role": "assistant",
+        "content": [{"type": "output_text", "text": text}]})];
+    if edits {
+        output.push(
+            json!({"type": "function_call", "call_id": "t1", "name": "edit_files",
+            "arguments": "{}"}),
+        );
+    }
+    let body = json!({"object": "response", "status": "completed", "model": "mock-small",
+        "output": output, "usage": {"input_tokens": 100, "output_tokens": 100}});
     json!({"chunks": [{"text": body.to_string()}]})
 }
 
@@ -183,20 +190,19 @@ async fn test_d05_3() {
     let open = graded(case, ScoreStage::FinalOutput, &prose);
     let ids: Vec<&str> = open.checks.iter().map(|c| c.id.as_str()).collect();
     let passes: BTreeMap<&str, &str> = ids.iter().map(|id| (*id, "pass")).collect();
-    let verdict = json!([{"type": "text", "text": json!({"labels": passes}).to_string()}]);
+    let verdict = json!({"labels": passes}).to_string();
     let answers = [
-        reply(json!([{"type": "text", "text": "First."}])),
-        reply(verdict.clone()),
-        reply(json!([{"type": "text", "text": "Second."},
-            {"type": "tool_use", "id": "t1", "name": "edit_files", "input": {}}])),
-        reply(verdict),
-        reply(json!([{"type": "text", "text": "Third."}])),
+        reply("First.", false),
+        reply(&verdict, false),
+        reply("Second.", true),
+        reply(&verdict, false),
+        reply("Third.", false),
     ];
     let steps: Vec<Value> = answers
         .into_iter()
         .enumerate()
         .map(|(i, response)| {
-            json!({"id": format!("s{i}"), "method": "POST", "path": "/v1/messages",
+            json!({"id": format!("s{i}"), "method": "POST", "path": "/v1/responses",
                 "response": response})
         })
         .collect();

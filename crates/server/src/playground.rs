@@ -1,6 +1,6 @@
 //! `/zipthink/v1/playground`: the browser drafts a request, reads what it would
-//! do, and then runs it. The gateway builds the Messages body and every header
-//! itself and sends through the one shared path of [`Messages`]; nothing the
+//! do, and then runs it. The gateway builds the Responses body and every header
+//! itself and sends through the one shared path of [`NativeRoute`]; nothing the
 //! browser sent with its request goes on.
 //!
 //! A preview records and sends nothing. A run names the preview it follows and
@@ -31,21 +31,20 @@ use zipthink_runtime::{Class, Coordinator, Scheduler};
 use zipthink_store::ContentStore;
 
 use zipthink_engine::{
-    Accepted, Controls, Keyed, Messages, MessagesParts, POLICY, Plan, PlanInput, Planner,
+    Accepted, Controls, Keyed, NativeRoute, POLICY, Plan, PlanInput, Planner, RouteParts,
     SESSION_HEADER, Unsent,
 };
 
-use crate::{auth::Identity, error::LocalError, messages::respond};
+use crate::{auth::Identity, error::LocalError, native::respond};
 
-/// The answer limit of every playground request.
-const MAX_TOKENS: u64 = 1024;
+/// The answer limit of every playground request. Reasoning counts toward it.
+const MAX_TOKENS: u64 = 4096;
 /// The longest body the playground builds and plans. A build log is longer than
 /// what live traffic plans.
 const MAX_DRAFT_BYTES: usize = 1024 * 1024;
 const MAX_MESSAGES: usize = 41;
 const MAX_ATTACHMENTS: usize = 5;
 const PLANS: usize = 2;
-const API_VERSION: &str = "2023-06-01";
 
 /// The built-in example: one model that exists only here, at no price.
 const EXAMPLE: &str = "example";
@@ -69,7 +68,7 @@ const EXAMPLE_PRICES: &str = r#"{"version":"example-1","synthetic":true,"rows":[
 pub struct SelectedTarget {
     pub connection: Connection,
     /// The route that live traffic uses.
-    pub messages: Arc<Messages>,
+    pub route: Arc<NativeRoute>,
     pub prices: RateSheet,
     /// The billing route that the price rows are for.
     pub billing: String,
@@ -100,7 +99,7 @@ struct Selected {
 pub struct Playground {
     controls: Arc<Controls>,
     /// Whole, then streamed.
-    example: [Arc<Messages>; 2],
+    example: [Arc<NativeRoute>; 2],
     example_planner: Arc<Planner>,
     selected: Option<Selected>,
     planning: Arc<Semaphore>,
@@ -118,7 +117,7 @@ impl Playground {
             connection.base_url = Endpoint::parse(&format!("http://{address}"));
             // The mock takes no credential.
             let transport = Transport::new(&connection, Arc::new(|_| None)).ok()?;
-            Some(Messages::new(MessagesParts {
+            Some(NativeRoute::new(RouteParts {
                 coordinator: Coordinator::new(parts.clock.clone(), parts.ledger.clone())
                     .with_scheduler(parts.scheduler.clone(), Class::Live),
                 store: parts.store.clone(),
@@ -163,8 +162,8 @@ impl Playground {
     /// Waits for the example's requests. The selected connection's are waited
     /// for by its own route.
     pub async fn drain(&self) {
-        for messages in &self.example {
-            messages.drain().await;
+        for route in &self.example {
+            route.drain().await;
         }
     }
 
@@ -191,12 +190,11 @@ impl Playground {
             headers.insert(HeaderName::from_static(name), value);
             Ok::<_, RunError>(())
         };
-        set("anthropic-version", "body", API_VERSION)?;
         if let Some(session) = &draft.session {
             set(SESSION_HEADER, "session", session)?;
         }
 
-        let (messages, planner, destination, cap, under) = match draft.target {
+        let (route, planner, destination, cap, under) = match draft.target {
             TargetName::Example => {
                 let base = self
                     .controls
@@ -233,7 +231,7 @@ impl Playground {
                 }
                 set("x-zipthink-max-spend-usd", "cap", cap)?;
                 (
-                    &selected.target.messages,
+                    &selected.target.route,
                     &selected.planner,
                     destination(&selected.target.connection),
                     Some(amount),
@@ -242,7 +240,7 @@ impl Playground {
             }
         };
 
-        let mut accepted = messages.accept(trace, &headers, Bytes::from(body), under)?;
+        let mut accepted = route.accept(trace, &headers, Bytes::from(body), under)?;
         if let Some(audience) = &draft.audience {
             let layer = json!({ "version": 1, "output": { "audience": audience } });
             PartialPolicy::from_json(layer.to_string().as_bytes())
@@ -257,7 +255,7 @@ impl Playground {
                 })?;
         }
         let plan = self.plan(trace, planner, &accepted).await?;
-        let max_cost = messages.bound(&accepted).ok().map(|bound| bound.amount);
+        let max_cost = route.bound(&accepted).ok().map(|bound| bound.amount);
         let blocked = match (cap, max_cost) {
             (Some(_), None) => Some("cost_unknown"),
             (Some(cap), Some(max)) if max > cap => Some("above_cap"),
@@ -287,7 +285,7 @@ impl Playground {
             plan,
         };
         Ok(Prepared {
-            messages: messages.clone(),
+            route: route.clone(),
             headers,
             accepted,
             preview,
@@ -311,7 +309,6 @@ impl Playground {
             planner.plan(&PlanInput {
                 native: &native,
                 policy: &policy,
-                api_version: Some(API_VERSION),
                 bypass,
                 bypass_revision,
             })
@@ -321,7 +318,7 @@ impl Playground {
 }
 
 struct Prepared {
-    messages: Arc<Messages>,
+    route: Arc<NativeRoute>,
     headers: HeaderMap,
     accepted: Accepted,
     preview: Preview,
@@ -382,7 +379,7 @@ struct Draft {
     preview_revision: Option<String>,
 }
 
-/// The Messages body of a draft. Each attachment is a text block of its own, in
+/// The Responses body of a draft. Each attachment is a text part of its own, in
 /// front of the user's text, which stays byte for byte in another.
 fn native_body(draft: &Draft) -> Result<Vec<u8>, (&'static str, &'static str)> {
     let turns = draft.messages.len();
@@ -392,13 +389,14 @@ fn native_body(draft: &Draft) -> Result<Vec<u8>, (&'static str, &'static str)> {
     if draft.attachments.len() > MAX_ATTACHMENTS {
         return Err(("attachments", "too_many"));
     }
-    let block = |text: &str| json!({ "type": "text", "text": text });
-    let mut messages = Vec::with_capacity(turns);
+    let mut input = Vec::with_capacity(turns);
     for (index, turn) in draft.messages.iter().enumerate() {
         let user = matches!(turn.role, Role::User);
         if user != index.is_multiple_of(2) || turn.text.trim().is_empty() {
             return Err(("messages", "invalid_value"));
         }
+        let kind = if user { "input_text" } else { "output_text" };
+        let part = |text: &str| json!({ "type": kind, "text": text });
         let mut content = Vec::new();
         for file in draft.attachments.iter().filter(|_| index == 0) {
             let name = &file.name;
@@ -408,16 +406,18 @@ fn native_body(draft: &Draft) -> Result<Vec<u8>, (&'static str, &'static str)> {
             if file.text.contains('\0') {
                 return Err(("attachments", "binary"));
             }
-            content.push(block(&format!("File: {name}\n{}", file.text)));
+            content.push(part(&format!("File: {name}\n{}", file.text)));
         }
-        content.push(block(&turn.text));
-        messages.push(json!({ "role": turn.role, "content": content }));
+        content.push(part(&turn.text));
+        input.push(json!({ "role": turn.role, "content": content }));
     }
     let body = json!({
         "model": draft.model,
-        "max_tokens": MAX_TOKENS,
+        "max_output_tokens": MAX_TOKENS,
+        "service_tier": "default",
+        "store": false,
         "stream": draft.stream,
-        "messages": messages,
+        "input": input,
     });
     let body = serde_json::to_vec(&body).map_err(|_| ("body", "invalid_value"))?;
     match body.len() <= MAX_DRAFT_BYTES {
@@ -594,7 +594,7 @@ async fn run(
         key,
         fingerprint: Fingerprint::of(&[b"playground", &submitted]),
     };
-    let sent = prepared.messages.send(
+    let sent = prepared.route.send(
         identity.caller(),
         trace.clone(),
         prepared.headers,

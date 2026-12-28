@@ -20,7 +20,7 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::Transport;
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    Authenticator, CHAT_PATH, Gateway, Messages, MessagesParts, Shutdown, SystemClock, bind,
+    Authenticator, CHAT_PATH, Gateway, NativeRoute, RouteParts, Shutdown, SystemClock, bind,
     chat_routes,
 };
 use zipthink_store::{History, Persistence, SqliteStore, TraceFilter, resolve};
@@ -169,7 +169,7 @@ async fn harness(yaml: &str) -> Harness {
     let provider = connection.provider.as_str().to_owned();
     let alias = connection.alias.as_str().to_owned();
     let credentials = Arc::new(|name: &str| std::env::var(name).ok().map(Into::into));
-    let parts = MessagesParts {
+    let parts = RouteParts {
         coordinator: Coordinator::new(clock.clone(), Some(ledger.clone())),
         store: store.clone(),
         capture: None,
@@ -182,7 +182,7 @@ async fn harness(yaml: &str) -> Harness {
         sink: None,
         clock,
     };
-    let route = Some(Messages::chat_completions(parts, None));
+    let route = NativeRoute::chat_completions(parts, None);
     let auth = Authenticator::new(project(), Arc::new(FakeClock::new()));
     let auth = Arc::new(auth.with_project_key(KEY).unwrap());
     let listener = bind("127.0.0.1:0".parse().unwrap()).await.unwrap();

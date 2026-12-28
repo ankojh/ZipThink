@@ -12,7 +12,7 @@ import { promisify } from "node:util";
 import { expect, test, type Page, type Response } from "@playwright/test";
 import { Ajv2020 } from "ajv/dist/2020.js";
 
-import { PLANTED_KEY, PROJECT_KEY, startGateway, type Gateway } from "./gateway";
+import { answered, CREATED, event, PLANTED_KEY, PROJECT_KEY, startGateway, type Gateway } from "./gateway";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const CLIENT = join(ROOT, "packages/client");
@@ -25,10 +25,7 @@ const provider = createServer((request, response) => {
   request.on("end", () => {
     calls += 1;
     response.writeHead(200, { "content-type": "text/event-stream" });
-    for (const type of ["message_start", "message_stop"]) {
-      response.write(`event: ${type}\ndata: ${JSON.stringify({ type, message: {} })}\n\n`);
-    }
-    response.end();
+    response.end(CREATED + event("response.completed", { response: answered("Done.") }));
   });
 });
 

@@ -23,21 +23,20 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::Transport;
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    Authenticator, Controls, ControlsParts, Gateway, MESSAGES_PATH, Messages, MessagesParts,
-    Planner, Policies, Shutdown, SystemClock, bind, control_api, messages_routes,
+    Authenticator, Controls, ControlsParts, Gateway, NativeRoute, Planner, Policies,
+    RESPONSES_PATH, RouteParts, Shutdown, SystemClock, bind, control_api, responses_routes,
 };
 use zipthink_store::{CaptureSettings, ContentStore, Persistence, SqliteStore, resolve};
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
 
 const KEY: &str = "zt-test-project-key-0123456789";
-const PRICES: &str = r#"{"version":"synthetic-both","synthetic":true,"rows":[
-    {"connection":"mock","model":"mock-small","currency":"USD","tier":"standard","location":"global","effective_from":"2026-01-01","per_mtok":{"input":"2","cache_read":"1","cache_write":"3","output":"5"}},
-    {"connection":"mock","model":"mock-small","currency":"USD","tier":"standard","location":"us","effective_from":"2026-01-01","per_mtok":{"input":"2","cache_read":"1","cache_write":"3","output":"5"}}]}"#;
-const STREAM: &str = include_str!("../../../fixtures/anthropic/sse/message.sse");
+const PRICES: &str = r#"{"version":"synthetic","synthetic":true,"rows":[
+    {"connection":"mock","model":"mock-small","currency":"USD","tier":"standard","location":"global","effective_from":"2026-01-01","per_mtok":{"input":"2","cache_read":"1","cache_write":"3","output":"5"}}]}"#;
+const STREAM: &str = include_str!("../../../fixtures/openai/responses/message.sse");
 const SECRET: &str = "sk-heron-7-do-not-repeat";
 const ANSWER: &[(u64, &str)] = &[(
     0,
-    r#"{"type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":7,"output_tokens":7}}"#,
+    r#"{"object":"response","model":"mock-small","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":7,"output_tokens":7}}"#,
 )];
 
 fn project() -> ProjectId {
@@ -120,8 +119,8 @@ impl Harness {
         });
         let controls = Arc::new(controls);
         let transport = Transport::new(config.connection("mock").unwrap(), Arc::new(|_| None));
-        let messages = Messages::controlled(
-            MessagesParts {
+        let route = NativeRoute::controlled(
+            RouteParts {
                 coordinator: Coordinator::new(clock.clone(), Some(self.ledger.clone())),
                 store: self.store.clone(),
                 capture: Some(self.content.clone()),
@@ -141,7 +140,7 @@ impl Harness {
         let listener = bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
         let addr = listener.addr().to_string();
         let gateway = Gateway::new(auth)
-            .native_routes(messages_routes(messages))
+            .native_routes(responses_routes(route))
             .local_routes(control_api(controls));
         tokio::spawn(gateway.serve(listener, Shutdown::new()));
         addr
@@ -185,7 +184,7 @@ async fn harness(replies: &[&[(u64, &str)]]) -> Harness {
                 .iter()
                 .map(|(delay, text)| json!({"delay_ms": delay, "text": text}))
                 .collect();
-            json!({"id": format!("s{number}"), "method": "POST", "path": "/v1/messages",
+            json!({"id": format!("s{number}"), "method": "POST", "path": RESPONSES_PATH,
                 "response": {"headers": {"content-type": kind}, "chunks": chunks}})
         })
         .collect();
@@ -297,10 +296,10 @@ async fn change(
 }
 
 async fn message(addr: &str, policy: Option<&str>, stream: bool) -> (u16, String) {
-    let body = json!({"model": "mock-small", "max_tokens": 64, "stream": stream,
-        "messages": [{"role": "user", "content": "Why did the build fail?"}]});
+    let body = json!({"model": "mock-small", "max_output_tokens": 64, "store": false,
+        "stream": stream, "input": [{"role": "user", "content": "Why did the build fail?"}]});
     let headers: Vec<_> = policy.iter().map(|id| ("x-zipthink-policy", *id)).collect();
-    call(addr, "POST", MESSAGES_PATH, &headers, &body.to_string()).await
+    call(addr, "POST", RESPONSES_PATH, &headers, &body.to_string()).await
 }
 
 fn observing(deadline_ms: u64) -> Value {
@@ -387,8 +386,8 @@ async fn test_h05_1() {
     // policies, and no live request can name one.
     let inactive = import(addr, "build", observing(7_000)).await;
     let preview = json!({
-        "request": {"model": "mock-small", "max_tokens": 8,
-            "messages": [{"role": "user", "content": "hi"}]},
+        "request": {"model": "mock-small", "max_output_tokens": 8, "store": false,
+            "input": [{"role": "user", "content": "hi"}]},
         "options": {"policy": "build", "policy_revision": inactive},
     })
     .to_string();
@@ -396,7 +395,7 @@ async fn test_h05_1() {
     let asked = call(addr, "POST", preview_path, &[], &preview).await;
     assert_eq!(asked.0, 200, "{}", asked.1);
     let header = [("x-zipthink-policy-revision", inactive.as_str())];
-    let live = call(addr, "POST", MESSAGES_PATH, &header, "{}").await;
+    let live = call(addr, "POST", RESPONSES_PATH, &header, "{}").await;
     assert_eq!(live.0, 400);
     assert!(live.1.contains("unknown_control"), "{}", live.1);
     harness.viewer.store(true, Ordering::SeqCst);
@@ -474,7 +473,7 @@ async fn test_h05_2() {
 
 #[tokio::test]
 async fn test_h05_3() {
-    let (head, tail) = STREAM.split_at(STREAM.find("event: some_future_event").unwrap());
+    let (head, tail) = STREAM.split_at(STREAM.find("event: response.zipfuture.delta").unwrap());
     let held: &[(u64, &str)] = &[(0, head), (1_000, tail)];
     let harness = harness(&[held, ANSWER, ANSWER]).await;
     let addr = harness.addr.clone();

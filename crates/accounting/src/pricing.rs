@@ -128,16 +128,33 @@ pub struct RateSheet {
 /// What to price: where the call goes and under which terms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Query<'a> {
-    /// The billing route the rows are for, such as `anthropic-api`. A
+    /// The billing route the rows are for, such as `openai-api`. A
     /// subscription or local connection has no rows, so it is never metered.
     pub connection: &'a str,
     /// The pinned model snapshot.
     pub model: &'a str,
     pub currency: &'a str,
-    /// `standard`, `batch` or `fast`. A reported tier or speed replaces it.
+    /// Such as `standard`. A reported tier replaces it.
     pub tier: &'a str,
-    /// `global` or `us`. A reported location replaces it.
+    /// Such as `global`.
     pub location: &'a str,
+}
+
+impl<'a> Query<'a> {
+    /// The terms of every call ZipThink prices: a priced request that asks for
+    /// another tier is refused.
+    pub fn standard(connection: &'a str, model: &'a str) -> Self {
+        Self {
+            connection,
+            model,
+            currency: "USD",
+            tier: Self::TIER,
+            location: Self::LOCATION,
+        }
+    }
+
+    pub const TIER: &'static str = "standard";
+    pub const LOCATION: &'static str = "global";
 }
 
 /// The rate revision and row that priced a charge.
@@ -291,14 +308,7 @@ impl RateSheet {
     /// Prices one call as of `observed_at_ms`. A disabled sheet still prices,
     /// so that an earlier call can be replayed.
     pub fn price(&self, query: &Query, measured: &Measurement, observed_at_ms: u64) -> UsageV1 {
-        // Fast mode is reported as a speed, apart from the service tier.
-        let tier = match (measured.speed.as_deref(), measured.service_tier.as_deref()) {
-            (Some("fast"), None | Some("standard")) => "fast",
-            (Some("fast"), Some(_)) => "unsupported",
-            (_, Some(tier)) => tier,
-            _ => query.tier,
-        };
-        let location = measured.inference_geo.as_deref().unwrap_or(query.location);
+        let tier = measured.service_tier.as_deref().unwrap_or(query.tier);
         let usage = measured.usage();
         let mut gaps: BTreeSet<Gap> = measured.problems().into_iter().map(Gap::Usage).collect();
 
@@ -320,7 +330,7 @@ impl RateSheet {
             query.model,
             query.currency,
             tier,
-            location,
+            query.location,
         ];
         let row = self
             .rows(key, observed_at_ms)
@@ -425,7 +435,7 @@ impl RateSheet {
             model: query.model.into(),
             currency: query.currency.into(),
             tier: tier.into(),
-            location: location.into(),
+            location: query.location.into(),
             observed_at_ms,
             rate: row.map(|row| RateRef {
                 version: self.version.clone(),

@@ -83,13 +83,13 @@ async fn test_c04_2() {
             resumes_task: false,
             run_id: run.clone(),
             trace_id: TraceId::new("trc_1").unwrap(),
-            endpoint: EndpointId::new("messages").unwrap(),
+            endpoint: EndpointId::new("v1.responses").unwrap(),
             key: None,
             fingerprint: Fingerprint::of(&[]),
         })
         .await
         .unwrap();
-    let body = NativeEnvelope::opaque(Protocol::AnthropicMessages, &b"{\"content\":\"hi\"}"[..]);
+    let body = NativeEnvelope::opaque(Protocol::OpenaiResponses, &b"{\"input\":\"hi\"}"[..]);
     let stage = ContentStage::Request;
     content
         .put(&owner, policy.policy(), &run, stage, 0, &body)

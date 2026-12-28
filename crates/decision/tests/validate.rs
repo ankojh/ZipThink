@@ -54,17 +54,17 @@ fn test_f03_1() {
     let run = Run::new(LOG);
 
     fails(
-        run.reply(MISSING_ARRAY, "end_turn"),
+        run.reply(MISSING_ARRAY, "completed"),
         Repairable,
         Reason::Missing,
     );
     fails(
-        run.reply("I can't help with that.", "refusal"),
+        run.reply("I can't help with that.", "content_filter"),
         Terminal,
         Reason::Refused,
     );
     fails(
-        run.reply(TRUNCATED, "max_tokens"),
+        run.reply(TRUNCATED, "max_output_tokens"),
         Terminal,
         Reason::Truncated,
     );
@@ -74,7 +74,7 @@ fn test_f03_1() {
 
     // Valid JSON, with an action that nothing shows.
     fails(
-        run.reply(FAKE_ACTION, "end_turn"),
+        run.reply(FAKE_ACTION, "completed"),
         Rejected,
         Reason::UnprovenAction,
     );
@@ -92,7 +92,9 @@ fn test_f03_1() {
     );
 
     // Errors and debug output carry neither claim nor evidence text.
-    let failure = run.reply(CHANGED_UNIT, "end_turn").expect_err("wrong unit");
+    let failure = run
+        .reply(CHANGED_UNIT, "completed")
+        .expect_err("wrong unit");
     let shown = format!("{failure:?} {} {:?}", failure.error, run.sources);
     assert!(!shown.contains("timed out"), "{shown}");
     let valid = run.record(&record(json!({}))).unwrap();
@@ -119,7 +121,7 @@ fn test_f03_2() {
         Rejected,
         Reason::UnresolvedSource,
     );
-    fails(run.reply(CHANGED_UNIT, "end_turn"), Rejected, Reason::Unit);
+    fails(run.reply(CHANGED_UNIT, "completed"), Rejected, Reason::Unit);
     fails(
         run.record(&finding("The request timed out after 16 ms.", "log:3")),
         Rejected,

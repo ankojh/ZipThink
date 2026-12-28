@@ -4199,7 +4199,7 @@
 }
 },
 "made_by": "zipthink_planner::select and estimate, run by research/routing/freeze_g02.rs",
-"source_digest": "f495818816958e3ec1e00bdf5b0f2c6a6becdf33a8cb480c2220c7b7b85b50fb",
+"source_digest": "09eaefe93f4be8c483c64218a55b3749c5770ba2d5a3e4eaa1f3fbed9856baf6",
 "sources": [
 "crates/planner/src/lib.rs",
 "crates/planner/src/cache.rs",

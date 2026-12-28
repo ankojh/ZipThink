@@ -3,20 +3,21 @@
 `POST /v1/chat/completions` sends your request to the OpenAI connection
 unchanged, once, and returns the answer unchanged. Nothing is edited, optimized
 or retried. Limits, policies, spending, capture, traces and bypass work as for
-Messages. `openai:` may instead name a
+[Responses](preserve-openai-responses-items-and-continuation.md). `openai:` may name a
 [local runtime](connect-an-approved-local-inference-server.md), which has its
 own request rules.
 
 ## Set up
 
-Name the connection with `openai:` (separate from `selected:`), list it in
+The `selected:` connection serves this route too. Name another one with
+`openai:` only if Chat Completions should go elsewhere. List the connection in
 `policy.privacy.allowed_connections`, set both spending limits above zero and
 export `OPENAI_API_KEY`:
 
 ```yaml
-openai: gpt
+selected: codex
 connections:
-  - alias: gpt
+  - alias: codex
     provider: openai
     base_url: https://api.openai.com
     auth: {kind: bearer, env: OPENAI_API_KEY}
@@ -56,12 +57,12 @@ the reserved amount stays held. So does any failed or interrupted call.
 
 ## Failure response
 
-A refused request is not sent. For example, with no `openai:` setting (status
+A refused request is not sent. For example, without a token limit (status
 422):
 
 ```json
 {"error": {"code": "unsupported",
-  "fields": [{"field": "openai", "reason": "set_openai_to_an_openai_connection"}]}}
+  "fields": [{"field": "max_completion_tokens", "reason": "set_max_completion_tokens_or_max_tokens"}]}}
 ```
 
 The real body has more members, such as the trace ID. A provider's own error is

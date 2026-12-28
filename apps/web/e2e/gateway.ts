@@ -10,7 +10,7 @@ const ROOT = resolve(import.meta.dirname, "../../..");
 /** The debug build, or the packaged release binary that a release checks. */
 export const BINARY = process.env.ZIPTHINK_BINARY ?? join(ROOT, "target/debug/zipthink");
 export const PROJECT_KEY = "zt-e2e-project-key-0123456789abcdef";
-export const PLANTED_KEY = "sk-ant-planted-fake-provider-key-e2e-91c4";
+export const PLANTED_KEY = "sk-proj-planted-fake-provider-key-e2e-91c4";
 
 export interface Gateway {
   origin: string;
@@ -23,6 +23,63 @@ export interface Gateway {
   inspect(traceId: string): unknown;
   stop(): Promise<void>;
 }
+
+const usage = { input_tokens: 10, output_tokens: 2, total_tokens: 12 };
+
+/** A whole answer, as a provider of the Responses API sends it. */
+export const answered = (text: string) => ({
+  id: "resp",
+  object: "response",
+  model: "mock-small",
+  store: false,
+  status: "completed",
+  output: [
+    {
+      id: "msg",
+      type: "message",
+      role: "assistant",
+      status: "completed",
+      content: [{ type: "output_text", text, annotations: [] }],
+    },
+  ],
+  usage,
+});
+
+/** One event of a streamed answer. */
+export const event = (type: string, body: object = {}) =>
+  `event: ${type}\ndata: ${JSON.stringify({ type, ...body })}\n\n`;
+
+/** The event that starts a streamed answer. */
+export const CREATED = event("response.created", {
+  response: { ...answered(""), status: "in_progress", output: [], usage: null },
+});
+
+/** A piece of the text of a streamed answer. */
+export const delta = (text: string) =>
+  event("response.output_text.delta", { item_id: "msg", output_index: 0, content_index: 0, delta: text });
+
+/** Sends one request as a client of the gateway would. */
+export const respond = (
+  origin: string,
+  body: object | string,
+  headers: Record<string, string> = {},
+  signal?: AbortSignal,
+) =>
+  fetch(`${origin}/v1/responses`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${PROJECT_KEY}`, ...headers },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+    ...(signal && { signal }),
+  });
+
+/** A small request with one user message. */
+export const asks = (content: string, stream = false) => ({
+  model: "mock-small",
+  max_output_tokens: 16,
+  store: false,
+  stream,
+  input: [{ role: "user", content }],
+});
 
 const quote = (word: string) => `'${word.replaceAll("'", "'\\''")}'`;
 
@@ -37,8 +94,8 @@ export async function startGateway(
   const example = readFileSync(join(ROOT, "config/example.yaml"), "utf8");
   const extra = `connections:
   - alias: planted
-    provider: anthropic
-    base_url: https://api.anthropic.com
+    provider: openai
+    base_url: https://api.openai.com
     auth: {kind: api_key, env: ZIPTHINK_E2E_PLANTED}
     models: []
 `;

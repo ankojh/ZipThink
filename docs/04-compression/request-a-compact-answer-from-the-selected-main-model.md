@@ -5,7 +5,7 @@ The `compact` arm asks the case's own main model for a decision record
 no live route turns it on, and a record that parses is only a candidate until it is
 validated.
 
-- One instruction (`prompts/decision/decision.1.md`, the profile's obligations
+- One instruction (`prompts/decision/decision.2.md`, the profile's obligations
   and the run's source aliases) is added last in `system`. Every other byte of
   the request is unchanged.
 - The provider's structured output is asked for only where a capability row

@@ -31,9 +31,16 @@ impl Run {
         }
     }
 
-    pub fn reply(&self, text: &str, stop: &str) -> Result<ValidatedDecision, ValidationFailure> {
-        let body = json!({"type": "message", "role": "assistant", "stop_reason": stop,
-            "content": [{"type": "text", "text": text}],
+    /// `ended` is `completed`, or why the reply is incomplete.
+    pub fn reply(&self, text: &str, ended: &str) -> Result<ValidatedDecision, ValidationFailure> {
+        let status = match ended {
+            "completed" => ended,
+            _ => "incomplete",
+        };
+        let body = json!({"object": "response", "status": status,
+            "incomplete_details": {"reason": ended},
+            "output": [{"type": "message", "role": "assistant",
+                "content": [{"type": "output_text", "text": text}]}],
             "usage": {"input_tokens": 10, "output_tokens": 10}});
         let profile = profile(Task::ExplainCiFailure, 1).unwrap();
         let generated = generate(profile, body.to_string().as_bytes(), true, &self.sources);
@@ -47,7 +54,7 @@ impl Run {
     }
 
     pub fn record(&self, record: &Value) -> Result<ValidatedDecision, ValidationFailure> {
-        self.reply(&record.to_string(), "end_turn")
+        self.reply(&record.to_string(), "completed")
     }
 }
 

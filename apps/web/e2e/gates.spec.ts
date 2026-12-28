@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { PROJECT_KEY, startGateway, type Gateway } from "./gateway";
+import { answered, CREATED, delta, event, respond, startGateway, type Gateway } from "./gateway";
 
 const SUITE = resolve(import.meta.dirname, "../../../fixtures/suites/core");
 const DIGEST = "sha256:4b2ce765d6016b54dfffd4a1454e1014a259e748177083cb4a2e4879f0f2b578";
@@ -26,36 +26,20 @@ const LOG = "WARN retrying source map lookup\n".repeat(200);
 const request = (stream: boolean) =>
   JSON.stringify({
     model: "mock-small",
-    max_tokens: 64,
+    max_output_tokens: 64,
+    store: false,
     stream,
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "document", source: { type: "text", media_type: "text/plain", data: LOG } },
-          { type: "text", text: "Why did CI fail?" },
-        ],
-      },
+    input: [
+      { role: "user", content: "Run the tests." },
+      { type: "function_call", call_id: "call_1", name: "run", arguments: "{}" },
+      { type: "function_call_output", call_id: "call_1", output: LOG },
+      { role: "assistant", content: "The run finished." },
+      { role: "user", content: "Why did CI fail?" },
     ],
   });
 
-const event = (name: string, body: object) =>
-  `event: ${name}\ndata: ${JSON.stringify({ type: name, ...body })}\n\n`;
-const message = {
-  id: "msg",
-  type: "message",
-  role: "assistant",
-  model: "mock-small",
-  usage: { input_tokens: 10, output_tokens: 2 },
-};
-const HEAD =
-  event("message_start", { message: { ...message, content: [] } }) +
-  event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }) +
-  event("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Done." } });
-const TAIL =
-  event("content_block_stop", { index: 0 }) +
-  event("message_delta", { delta: { stop_reason: "end_turn" }, usage: { output_tokens: 2 } }) +
-  event("message_stop", {});
+const HEAD = CREATED + delta("Done.");
+const TAIL = event("response.completed", { response: answered("Done.") });
 
 let mock: Server;
 let gateway: Gateway;
@@ -77,13 +61,7 @@ test.beforeAll(async () => {
         return;
       }
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(
-        JSON.stringify({
-          ...message,
-          content: [{ type: "text", text: "Done." }],
-          stop_reason: "end_turn",
-        }),
-      );
+      response.end(JSON.stringify(answered("Done.")));
     });
   });
   await new Promise<void>((done) => mock.listen(0, "127.0.0.1", done));
@@ -131,16 +109,9 @@ async function api<T>(page: Page, path: string, body?: object): Promise<T> {
 }
 
 const send = (task: string, stream = false) =>
-  fetch(`${gateway.origin}/v1/messages`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": PROJECT_KEY,
-      "anthropic-version": "2023-06-01",
-      "x-zipthink-policy": "build",
-      "x-zipthink-task": task,
-    },
-    body: request(stream),
+  respond(gateway.origin, request(stream), {
+    "x-zipthink-policy": "build",
+    "x-zipthink-task": task,
   });
 
 /** A study that passes every limit, as a metered run of the plan would have to. */

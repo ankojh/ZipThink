@@ -5,13 +5,13 @@
     {
       "id": "main",
       "method": "POST",
-      "path": "/v1/messages",
-      "body": {"json": {"model": "mock-small", "max_tokens": 64, "messages": [{"role": "user", "content": "Explain the synthetic failure."}]}},
+      "path": "/v1/responses",
+      "body": {"json": {"model": "mock-small", "max_output_tokens": 64, "store": false, "input": [{"role": "user", "content": "Explain the synthetic failure."}]}},
       "delay_ms": 5,
       "response": {
         "headers": {"content-type": "application/json"},
         "chunks": [
-          {"text": "{\"model\":\"mock-small\",\"content\":[{\"type\":\"text\",\"text\":\"API_BASE_URL is unset.\"}],"},
+          {"text": "{\"object\":\"response\",\"model\":\"mock-small\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"API_BASE_URL is unset.\"}]}],"},
           {"text": "\"usage\":{\"input_tokens\":100,\"output_tokens\":10}}"}
         ]
       },

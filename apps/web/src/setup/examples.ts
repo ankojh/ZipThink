@@ -13,8 +13,6 @@ const REASONS: Record<string, string> = {
   unknown_mock_model: "The mock does not know a listed model",
   storage_none: "Spending cannot be tracked with privacy.storage set to none",
   not_selected: "It is configured but is not the selected connection",
-  no_openai_connection: "No connection is named by the openai setting",
-  not_the_openai_connection: "The openai setting does not name it",
   local_only: "policy.privacy.local_only refuses every destination off this machine",
   local_connection_chat_only: "A local connection serves Chat Completions only",
 };
@@ -28,13 +26,13 @@ export function restartSteps(variable: string): string {
   return `Stop zipthink serve (Ctrl+C), export ${variable} in that shell and start it again. Never enter a key on this page.`;
 }
 
-export function curlExample(origin: string, keyName: string, model: string): string {
+/** `tier` is for a paid connection, which prices only the default one. */
+export function curlExample(origin: string, keyName: string, model: string, tier = true): string {
   return [
-    `curl ${origin}/v1/messages \\`,
-    `  -H "x-api-key: $${keyName}" \\`,
-    `  -H 'anthropic-version: 2023-06-01' \\`,
+    `curl ${origin}/v1/responses \\`,
+    `  -H "authorization: Bearer $${keyName}" \\`,
     `  -H 'content-type: application/json' \\`,
-    `  -d '{"model":"${model}","max_tokens":64,"messages":[{"role":"user","content":"Hi"}]}'`,
+    `  -d '{"model":"${model}","max_output_tokens":64,"store":false,${tier ? '"service_tier":"default",' : ""}"input":"Hi"}'`,
   ].join("\n");
 }
 

@@ -11,7 +11,7 @@
 use zipthink_core::RunError;
 use zipthink_decision::ValidatedDecision;
 use zipthink_fixtures::Scenario;
-use zipthink_runtime::same_system;
+use zipthink_runtime::same_instructions;
 
 use super::{Controls, compact::Compact, compact::decision, input::Assisted};
 use crate::{
@@ -21,7 +21,7 @@ use crate::{
 
 /// A brief may not touch the compact instruction the main model answers to.
 fn keep(armed: &[u8], accepted: Accepted) -> Result<Accepted, &'static str> {
-    if same_system(armed, accepted.0.body()) {
+    if same_instructions(armed, accepted.0.body()) {
         Ok(accepted)
     } else {
         Err("instruction_changed")

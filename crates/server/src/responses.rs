@@ -1,5 +1,5 @@
-//! `POST /v1/responses`, served natively by the OpenAI connection on the send
-//! path of [`crate::messages`], with continuation of stored responses.
+//! `POST /v1/responses`, served natively by the selected connection on the send
+//! path of [`crate::native`], with continuation of stored responses.
 
 use std::sync::Arc;
 
@@ -8,40 +8,29 @@ use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Extension, State},
     http::HeaderMap,
-    response::{IntoResponse, Response},
+    response::Response,
     routing::post,
 };
-use zipthink_core::{ErrorCode, TraceId};
-use zipthink_engine::Messages;
+use zipthink_core::TraceId;
+use zipthink_engine::{NativeRoute, RESPONSES_PATH};
 
-use crate::{auth::Identity, error::LocalError, messages::respond_to};
-
-/// Where the route is mounted. Nothing else under it is served, so a stored
-/// response cannot be read, resumed, cancelled or deleted through ZipThink.
-pub const RESPONSES_PATH: &str = "/v1/responses";
+use crate::{auth::Identity, native::respond_to};
 
 async fn post_responses(
-    State(route): State<Option<Arc<Messages>>>,
+    State(route): State<Arc<NativeRoute>>,
     Extension(trace): Extension<TraceId>,
     identity: Identity,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    match route {
-        Some(route) => respond_to(route, trace, identity, headers, body).await,
-        // Never the selected connection instead.
-        None => LocalError::new(ErrorCode::Unsupported, &trace)
-            .with_field("openai", "set_openai_to_an_openai_connection")
-            .into_response(),
-    }
+    respond_to(route, trace, identity, headers, body).await
 }
 
-/// The routes to mount under the native router. Without an OpenAI connection
-/// the route refuses every request.
-pub fn responses_routes(responses: Option<Arc<Messages>>) -> Router {
+/// The routes to mount under the native router.
+pub fn responses_routes(route: Arc<NativeRoute>) -> Router {
     Router::new()
         .route(RESPONSES_PATH, post(post_responses))
         // The gateway has already read the body within its own limit.
         .layer(DefaultBodyLimit::disable())
-        .with_state(responses)
+        .with_state(route)
 }

@@ -15,19 +15,14 @@ use zipthink_core::{
     NativeEnvelope, builtin_registry,
     capability::{CapabilityKey, SupportMode, Target},
 };
-use zipthink_server::{CHAT_PATH, MESSAGES_PATH, RESPONSES_PATH};
+use zipthink_server::{CHAT_PATH, RESPONSES_PATH};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 const TEST: &str = "crates/server/tests/compat.rs";
 const CLIENT: &str = "LoopbackClient / hyper 1.13.1";
-const CASES: &[&str] = &[
-    "mock-text",
-    "mock-tool-loop",
-    "mock-chat-text",
-    "mock-responses-text",
-];
+const CASES: &[&str] = &["mock-text", "mock-tool-loop", "mock-chat-text"];
 
 struct Case {
     key: CapabilityKey,
@@ -56,13 +51,8 @@ fn case(id: &str) -> Option<Case> {
     let path = registry.evidence_path(id)?;
     let fixture: Fixture = serde_json::from_slice(&fs::read(root().join(path)).ok()?).ok()?;
     let key = &row.key;
-    let version = if key.endpoint == MESSAGES_PATH {
-        wire::ANTHROPIC_VERSION
-    } else {
-        "v1"
-    };
     if key.provider != "mock"
-        || key.api_version != version
+        || key.api_version != "v1"
         || fixture.source != "mock"
         || fixture.id != id
         || fixture.provider != key.provider
@@ -87,10 +77,11 @@ fn case(id: &str) -> Option<Case> {
         return None;
     }
     let answer = match key.endpoint.as_str() {
-        MESSAGES_PATH => {
-            let scenario: Value =
-                serde_json::from_str(include_str!("../../../fixtures/anthropic/messages.json"))
-                    .ok()?;
+        RESPONSES_PATH => {
+            let scenario: Value = serde_json::from_str(include_str!(
+                "../../../fixtures/openai/responses/scenario.json"
+            ))
+            .ok()?;
             scenario["steps"][0]["response"]["chunks"][0]["text"]
                 .as_str()?
                 .to_owned()
@@ -101,15 +92,6 @@ fn case(id: &str) -> Option<Case> {
                 serde_json::from_str(include_str!("../../../fixtures/openai/chat/response.json"))
                     .ok()?;
             response["choices"].as_array_mut()?.truncate(1);
-            response.to_string()
-        }
-        RESPONSES_PATH => {
-            // No continuation was requested in this single-turn case.
-            let mut response: Value = serde_json::from_str(include_str!(
-                "../../../fixtures/openai/responses/turn2-response.json"
-            ))
-            .ok()?;
-            response["previous_response_id"] = Value::Null;
             response.to_string()
         }
         _ => return None,

@@ -54,7 +54,7 @@ async fn setup(store: &SqliteStore, ledger: &Ledger, name: &str, cap: u64) {
         resumes_task: false,
         run_id: run_id(),
         trace_id: TraceId::new("trace").unwrap(),
-        endpoint: EndpointId::new("v1.messages").unwrap(),
+        endpoint: EndpointId::new("v1.responses").unwrap(),
         key: None,
         fingerprint: Fingerprint::of(&[]),
     };
@@ -103,7 +103,7 @@ fn no_usage(source: &str) -> Evidence {
         source_id: source.into(),
         charge: Box::new(UsageV1 {
             version: 1,
-            measurement: Measurement::missing(zipthink_accounting::Basis::Separate),
+            measurement: Measurement::missing(zipthink_accounting::Basis::Inclusive),
             connection: "mock".into(),
             model: "mock-small".into(),
             currency: "USD".into(),

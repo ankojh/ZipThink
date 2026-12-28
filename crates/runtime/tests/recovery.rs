@@ -119,7 +119,9 @@ async fn harness(responses: &[&str], rounds: u32) -> Harness {
     let steps: Vec<String> = responses
         .iter()
         .enumerate()
-        .map(|(i, step)| format!(r#"{{"id":"s{i}","method":"POST","path":"/v1/messages",{step}}}"#))
+        .map(|(i, step)| {
+            format!(r#"{{"id":"s{i}","method":"POST","path":"/v1/responses",{step}}}"#)
+        })
         .collect();
     let scenario = format!(
         r#"{{"version":1,"name":"e07","steps":[{}]}}"#,
@@ -171,10 +173,10 @@ policy:
         .budget(spec, policy, &CancellationToken::new())
         .unwrap();
 
-    let native =
-        NativeEnvelope::parse(Protocol::AnthropicMessages, fixture("request.json")).unwrap();
+    let native = NativeEnvelope::parse(Protocol::OpenaiResponses, fixture("request.json")).unwrap();
     let grant = Grant {
         destinations: BTreeSet::from([Alias::new("mock").unwrap()]),
+        attachments: BTreeSet::from([(0, None), (1, None)]),
         ..Grant::default()
     };
     let context = Context::index(&native, &run(), &trace(), &grant).unwrap();
@@ -241,7 +243,7 @@ impl Harness {
     /// The first main call, sent with the shortened body.
     async fn first(&self) -> Attempt {
         let body = self.selection.body().to_vec();
-        let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body).unwrap();
+        let native = NativeEnvelope::parse(Protocol::OpenaiResponses, body).unwrap();
         let call = Call {
             kind: Kind::Main,
             transport: &self.transport,
@@ -455,7 +457,7 @@ async fn test_e07_3() {
         }
         if state == "action" {
             let mut log = ActionLog::new(project(), None);
-            log.request(0, NativeActionId::new("toolu_1").unwrap());
+            log.request(0, NativeActionId::new("call_1").unwrap());
             h.actions = log.report(run(), trace());
         }
         if state == "cancelled" {

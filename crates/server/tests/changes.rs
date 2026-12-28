@@ -11,8 +11,8 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::Transport;
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    Authenticator, Gateway, MESSAGES_PATH, Messages, MessagesParts, Shutdown, SystemClock,
-    TRACE_HEADER, bind, content_routes, messages_routes, trace_routes,
+    Authenticator, Gateway, NativeRoute, RESPONSES_PATH, RouteParts, Shutdown, SystemClock,
+    TRACE_HEADER, bind, content_routes, responses_routes, trace_routes,
 };
 use zipthink_store::{CaptureSettings, Persistence, resolve};
 use zipthink_test_support::{LoopbackClient, within};
@@ -29,16 +29,17 @@ struct Gate {
     _directory: tempfile::TempDir,
 }
 
-/// A gateway whose Messages route shortens input, with or without capture.
+/// A gateway whose route shortens input, with or without capture.
 async fn gateway(capture: bool) -> Gate {
     let clock = Arc::new(SystemClock::default());
     let reply = json!({
-        "id": "msg_1", "type": "message", "role": "assistant", "model": "mock-small",
-        "content": [{"type": "text", "text": "The address was unset."}],
-        "stop_reason": "end_turn", "usage": {"input_tokens": 40, "output_tokens": 12},
+        "id": "resp_1", "object": "response", "model": "mock-small", "status": "completed",
+        "output": [{"type": "message", "role": "assistant", "content": [
+            {"type": "output_text", "text": "The address was unset."}]}],
+        "usage": {"input_tokens": 40, "output_tokens": 12},
     });
     let scenario = json!({"version": 1, "name": "one", "steps": [{
-        "id": "text", "method": "POST", "path": "/v1/messages",
+        "id": "text", "method": "POST", "path": RESPONSES_PATH,
         "response": {"status": 200, "headers": {"content-type": "application/json"},
                      "chunks": [{"text": reply.to_string()}]},
     }]});
@@ -93,7 +94,7 @@ policy:
         .await
         .unwrap();
     let transport = Transport::new(config.connection("mock").unwrap(), Arc::new(|_| None));
-    let messages = Messages::with_local_input(MessagesParts {
+    let route = NativeRoute::with_local_input(RouteParts {
         coordinator: Coordinator::new(clock.clone(), Some(ledger)),
         store: store.clone(),
         capture: capture.then_some(content.clone()),
@@ -112,7 +113,7 @@ policy:
     let listener = bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
     let addr = listener.addr().to_string();
     let gateway = Gateway::new(auth.clone())
-        .native_routes(messages_routes(messages))
+        .native_routes(responses_routes(route))
         .control_routes(control);
     tokio::spawn(gateway.serve(listener, Shutdown::new()));
     Gate {
@@ -164,12 +165,10 @@ fn request() -> String {
     let mut log = format!("{WARNING}\n").repeat(200);
     log.push_str("étape 🚀 error: API_BASE_URL is not set\n");
     log.push_str(&format!("{WARNING}\n").repeat(200));
-    json!({"model": "mock-small", "max_tokens": 100, "messages": [
+    json!({"model": "mock-small", "max_output_tokens": 100, "store": false, "input": [
         {"role": "user", "content": "Run the tests."},
-        {"role": "assistant", "content": [
-            {"type": "tool_use", "id": "toolu_1", "name": "run", "input": {}}]},
-        {"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": "toolu_1", "content": log}]},
+        {"type": "function_call", "call_id": "call_1", "name": "run", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "call_1", "output": log},
         {"role": "assistant", "content": "The run finished."},
         {"role": "user", "content": "Why did CI fail?"},
     ]})
@@ -179,7 +178,7 @@ fn request() -> String {
 /// Sends the request, signs a browser in and returns the run's trace.
 async fn run(gate: &Gate) -> (String, String, String, Value) {
     let headers = [("x-api-key", KEY), ("content-type", "application/json")];
-    let answer = send(gate, "POST", MESSAGES_PATH, &headers, &request()).await;
+    let answer = send(gate, "POST", RESPONSES_PATH, &headers, &request()).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
     let trace = answer.trace.unwrap();
     let code = json!({ "code": gate.auth.issue_code().unwrap().expose() }).to_string();

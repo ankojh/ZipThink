@@ -10,7 +10,6 @@ use crate::script::{Broken, Exchange, Head, Script};
 /// The route a protocol is dispatched to.
 pub fn protocol_path(protocol: Protocol) -> Option<&'static str> {
     match protocol {
-        Protocol::AnthropicMessages => Some("/v1/messages"),
         Protocol::OpenaiChatCompletions => Some("/v1/chat/completions"),
         Protocol::OpenaiResponses => Some("/v1/responses"),
         _ => None,

@@ -8,13 +8,13 @@ export async function example(baseUrl: string, projectKey: string, signal?: Abor
   try {
     const { traceId, response } = await client.run(
       {
-        path: "/v1/messages",
-        headers: { "anthropic-version": "2023-06-01" },
+        path: "/v1/responses",
         body: {
           model: "mock-small",
-          max_tokens: 64,
+          max_output_tokens: 64,
+          store: false,
           stream: true,
-          messages: [{ role: "user", content: "Why did CI fail?" }],
+          input: [{ role: "user", content: "Why did CI fail?" }],
         },
       },
       { signal },

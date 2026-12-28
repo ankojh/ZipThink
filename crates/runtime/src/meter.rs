@@ -205,7 +205,6 @@ fn stage_name(stage: Stage) -> &'static str {
 
 fn protocol_name(protocol: Protocol) -> &'static str {
     match protocol {
-        Protocol::AnthropicMessages => "anthropic_messages",
         Protocol::OpenaiChatCompletions => "openai_chat_completions",
         Protocol::OpenaiResponses => "openai_responses",
         _ => "other",

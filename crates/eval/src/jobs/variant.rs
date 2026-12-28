@@ -8,21 +8,23 @@ use std::{
 };
 
 use zipthink_accounting::{
-    Evidence, Limits, Measurement, Query, RateSheet, Receipt, Reservation, Tool, Unbounded,
+    Evidence, Limits, Measurement, Query, RateSheet, Reservation, Unbounded,
 };
 use zipthink_context::VerifiedEnvelope;
 use zipthink_core::{
     BoxFuture, Clock, DeliveryState, ErrorCode, Measure, NativeEnvelope, RunError, Stage,
-    config::DEFAULT_DATA_CLASS,
-    policy::{Alias, Usd},
+    config::DEFAULT_DATA_CLASS, policy::Alias,
 };
 use zipthink_decision::{Binding, ValidatedDecision};
 use zipthink_fixtures::Scenario;
 use zipthink_providers::{
-    anthropic::messages::{Request, Response, Stop, unbilled_error},
     header::HeaderMap,
+    openai::{
+        Stop,
+        responses::{Request, Response},
+    },
 };
-use zipthink_runtime::{Attempt, Call, Kind, RunBudget, half_time};
+use zipthink_runtime::{Attempt, Call, Kind, RunBudget, half_time, helper_text};
 
 use super::{JobMode, PaidDeps, TrialKey};
 use crate::{
@@ -210,8 +212,8 @@ pub trait Variant: Send + Sync {
 /// The scripted answer of an offline trial. It checks that the harness works
 /// and measures nothing about a model; no tool step is replayed.
 const OFFLINE_SCRIPT: &str = r#"{"version":1,"name":"offline","steps":[{"id":"answer",
-"method":"POST","path":"/v1/messages","response":{"chunks":[{"text":
-"{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Scripted answer.\"}]}"}]}}]}"#;
+"method":"POST","path":"/v1/responses","response":{"chunks":[{"text":
+"{\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Scripted answer.\"}]}]}"}]}}]}"#;
 
 fn unsupported() -> RunError {
     variant_error(ErrorCode::Unsupported)
@@ -281,21 +283,8 @@ impl Reply {
     }
 
     pub(super) fn ok(&self) -> bool {
-        (200..=299).contains(&self.status) && self.answer.is_message
+        (200..=299).contains(&self.status) && self.answer.is_answer()
     }
-}
-
-/// The text of a message that holds nothing but text.
-pub(super) fn text_of(body: &[u8]) -> Option<String> {
-    let body: serde_json::Value = serde_json::from_slice(body).ok()?;
-    let blocks = body.get("content")?.as_array()?;
-    blocks
-        .iter()
-        .map(|block| {
-            (block.get("type")? == "text").then_some(())?;
-            block.get("text")?.as_str()
-        })
-        .collect()
 }
 
 /// One paid cell. Every send is bounded from the job's price sheet, held
@@ -343,13 +332,12 @@ impl PaidCell<'_> {
             if let Some(cache) = reply.cache {
                 self.seen.cache = cache;
             }
-            if reply.answer.is_message {
+            if reply.answer.is_answer() {
                 self.seen.model = model_of(&reply.body);
                 self.seen.stop = Some(match reply.answer.stop {
                     Stop::Finished => "finished",
                     Stop::Refusal => "refusal",
                     Stop::Truncated => "truncated",
-                    Stop::Paused => "paused",
                     Stop::Unknown => "unknown",
                 });
             }
@@ -377,7 +365,7 @@ impl PaidCell<'_> {
         if !reply.ok() || reply.answer.stop != Stop::Finished {
             return Err("helper_failed");
         }
-        let text = text_of(&reply.body).ok_or("reply_malformed")?;
+        let text = helper_text(&reply.body).ok_or("reply_malformed")?;
         Ok((text, reply.model()))
     }
 
@@ -424,23 +412,20 @@ impl PaidCell<'_> {
         };
         let status = attempt.status();
         let answer = Response::read(&body);
-        let measured = answer.usage.as_deref().map(Measurement::anthropic_messages);
+        let measured = answer.usage.as_deref().map(|usage| {
+            Measurement::openai_responses(usage).at_tier(answer.service_tier.as_deref())
+        });
         let cache = match measured.as_ref().map(|m| m.usage().cache_read_tokens) {
             Some(Measure::Measured(read)) if read > 0 => Some(CacheSeen::Warm),
             Some(Measure::Measured(_)) => Some(CacheSeen::Cold),
             _ => None,
         };
         let source_id = attempt.id().as_str().to_owned();
-        let evidence = match &measured {
-            Some(measured) => self.usage_evidence(source_id, native, measured),
-            None => (answer.is_error && unbilled_error(status)).then(|| {
-                Evidence::Receipt(Receipt {
-                    source_id,
-                    currency: "USD".into(),
-                    amount: Usd::default(),
-                })
-            }),
-        };
+        // Without usage the hold stays: which failed requests are free is not
+        // documented.
+        let evidence = measured
+            .as_ref()
+            .and_then(|measured| self.usage_evidence(source_id, native, measured));
         attempt.finish(evidence).await?;
         Ok(Reply {
             status,
@@ -456,15 +441,8 @@ impl PaidCell<'_> {
         native: &NativeEnvelope,
         measured: &Measurement,
     ) -> Option<Evidence> {
-        let facts = Request::read(native.bytes())?;
         let model = native.view().model.clone()?;
-        let query = Query {
-            connection: &self.deps.price_connection,
-            model: &model,
-            currency: "USD",
-            tier: if facts.fast { "fast" } else { "standard" },
-            location: facts.inference_geo.as_deref().unwrap_or("global"),
-        };
+        let query = Query::standard(&self.deps.price_connection, &model);
         let at = self.clock.now().ok()?;
         let charge = Box::new(self.deps.prices.price(&query, measured, at.unix_ms));
         Some(Evidence::Usage { source_id, charge })
@@ -508,58 +486,25 @@ impl PaidCell<'_> {
         Ok(attempt)
     }
 
-    /// The dearest price of what the body itself asks for.
+    /// The most that what the body itself asks for can cost.
     pub(super) fn bound(&self, native: &NativeEnvelope) -> Result<Reservation, Unbounded> {
-        let facts = Request::read(native.bytes()).ok_or(Unbounded::Overflow)?;
-        let limits = Limits {
-            max_input_tokens: facts.max_input_tokens.ok_or(Unbounded::Tool(Tool::Other))?,
-            max_output_tokens: facts.max_tokens.ok_or(Unbounded::Overflow)?,
-            tools: &[],
-        };
-        let model = native.view().model.clone().ok_or(Unbounded::NoRow)?;
-        let tier = if facts.fast { "fast" } else { "standard" };
         let at = self.clock.now().map_err(|_| Unbounded::Overflow)?;
-        dearest(
-            &self.deps.prices,
-            &self.deps.price_connection,
-            (&model, tier, facts.inference_geo.as_deref()),
-            &limits,
-            at.unix_ms,
-        )
+        bound(self.deps, native, at.unix_ms)
     }
 }
 
-/// Without a named location the dearer of the two applies.
-pub(super) fn dearest(
-    prices: &RateSheet,
-    connection: &str,
-    (model, tier, geo): (&str, &str, Option<&str>),
-    limits: &Limits,
+pub(super) fn bound(
+    deps: &PaidDeps,
+    native: &NativeEnvelope,
     at_ms: u64,
 ) -> Result<Reservation, Unbounded> {
-    let locations: &[&str] = match geo {
-        Some("global") => &["global"],
-        Some("us") => &["us"],
-        _ => &["global", "us"],
+    let facts = Request::read(native.bytes(), true).map_err(|_| Unbounded::Overflow)?;
+    let limits = Limits {
+        max_input_tokens: facts.max_input_tokens,
+        max_output_tokens: facts.max_output_tokens,
+        tools: &[],
     };
-    let mut dearest = Err(Unbounded::NoRow);
-    for location in locations {
-        let query = Query {
-            connection,
-            model,
-            currency: "USD",
-            tier,
-            location,
-        };
-        match prices.upper_bound(&query, limits, at_ms) {
-            Ok(bound)
-                if dearest
-                    .as_ref()
-                    .is_ok_and(|d: &Reservation| d.amount >= bound.amount) => {}
-            Ok(bound) => dearest = Ok(bound),
-            Err(error) if dearest.is_err() => dearest = Err(error),
-            Err(_) => {}
-        }
-    }
-    dearest
+    let model = native.view().model.clone().ok_or(Unbounded::NoRow)?;
+    let query = Query::standard(&deps.price_connection, &model);
+    deps.prices.upper_bound(&query, &limits, at_ms)
 }

@@ -22,9 +22,9 @@ use zipthink_store::{BypassChange, SqliteStore};
 
 use crate::{
     Caller,
-    messages::{SESSION_HEADER, TASK_HEADER},
     policies::Policies,
     preview::{Plan, PlanInput, Planner},
+    route::{SESSION_HEADER, TASK_HEADER},
 };
 
 /// How long a live request waits for its plan before it goes on without it.
@@ -339,7 +339,7 @@ impl Controls {
         self: &Arc<Self>,
         native: NativeEnvelope,
         policy: EffectivePolicy,
-        trace: Option<(TraceId, Option<String>)>,
+        trace: Option<TraceId>,
     ) -> Option<Plan> {
         let revision = self.state.lock().await.revision;
         let slots = self.planner_slots.clone();
@@ -353,11 +353,10 @@ impl Controls {
             let plan = controls.parts.planner.plan(&PlanInput {
                 native: &native,
                 policy: &policy,
-                api_version: trace.as_ref().and_then(|t| t.1.as_deref()),
                 bypass: controls.switch.is_on(),
                 bypass_revision: revision,
             });
-            if let (Some((trace, _)), Some(observed)) = (&trace, &controls.observed) {
+            if let (Some(trace), Some(observed)) = (&trace, &controls.observed) {
                 observed(trace, &plan);
             }
             plan
@@ -372,9 +371,8 @@ impl Controls {
         trace: TraceId,
         native: NativeEnvelope,
         policy: EffectivePolicy,
-        api_version: Option<String>,
     ) -> String {
-        let plan = self.plan(native, policy, Some((trace, api_version)));
+        let plan = self.plan(native, policy, Some(trace));
         match tokio::time::timeout(PLAN_WAIT, plan).await {
             Ok(Some(plan)) => plan.primary_reason,
             Ok(None) => "planning_skipped".into(),

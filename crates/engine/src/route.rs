@@ -1,10 +1,10 @@
-//! `POST /v1/messages`: the client's bytes go to the provider unchanged, once,
-//! and the provider's status, allowed headers and body come back unchanged,
+//! The one send path of every native route: the client's bytes go to the
+//! provider unchanged, once, and the provider's status, allowed headers and
+//! body come back unchanged,
 //! streamed as they arrive if the client asked for that. Every send is
 //! reserved, recorded and settled.
 //!
-//! This is the send path of every native protocol; a [`Dialect`] says what
-//! differs.
+//! A [`Dialect`] says what differs between the protocols.
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -12,23 +12,23 @@ use bytes::Bytes;
 use http::HeaderMap;
 use tokio_util::task::TaskTracker;
 use zipthink_accounting::{
-    Evidence, Limits, Measurement, Query, RateSheet, Receipt, Reservation, Tool, Unbounded,
+    Evidence, Limits, Measurement, Query, RateSheet, Reservation, Unbounded,
 };
 use zipthink_context::{Context, Grant};
 use zipthink_core::{
     ActionLog, Admission, Admitted, AttemptId, BoxFuture, Clock, DeliveryState, EndpointId,
     ErrorCode, Event, EventKind, EventSink, FieldError, Fingerprint, IdempotencyKey,
-    NativeEnvelope, Operation, PolicyV1, PrincipalId, Protocol, ReasonCode, RunError, RunHeader,
-    RunRequest, RunStore, Scope, SessionId, Stage, StoreError, TaskId, TraceId,
+    NativeEnvelope, Operation, PolicyV1, PrincipalId, ReasonCode, RunError, RunHeader, RunRequest,
+    RunStore, Scope, SessionId, Stage, StoreError, TaskId, TraceId,
     capability::{NativeFeatures, Registry},
     changes::Answer as SentAnswer,
     config::{Connection, DEFAULT_DATA_CLASS},
     events::Route,
-    policy::{EffectivePolicy, PartialPolicy, Storage, Strategy, Usd},
+    policy::{EffectivePolicy, PartialPolicy, Storage, Strategy},
 };
 use zipthink_providers::{
-    CancellationToken, SendRequest, Transport, anthropic::messages::Stop,
-    openai::responses::MAX_INPUT_TOKENS,
+    CancellationToken, SendRequest, Transport,
+    openai::{Stop, responses::MAX_INPUT_TOKENS},
 };
 use zipthink_runtime::{
     Attempt, Call, Coordinator, Counted, Input, InputOptions, InputRecord, Kind, Labels, Metric,
@@ -40,7 +40,7 @@ use crate::{
     Caller, changes,
     chat::ChatCompletions,
     controls::{Controls, Overrides, POLICY},
-    dialect::{self, Dialect, Facts, Served, Whole},
+    dialect::{Dialect, Facts, Whole},
     policies::{DEFAULT_ID, Policies},
     promotion::{Admitted as PromotionAdmitted, Ask, Promotions, Sample},
     relay::{self, Body, Ended, Relayed, Reply, Sender},
@@ -50,8 +50,11 @@ use crate::{
 /// The only principal granted captured content: this installation's browser.
 pub const BROWSER_PRINCIPAL: &str = "prn_local_browser";
 
-/// Where the route is mounted.
-pub const MESSAGES_PATH: &str = "/v1/messages";
+/// Where the main route is mounted. Nothing else under it is served, so a stored
+/// response cannot be read, resumed, cancelled or deleted through ZipThink.
+pub const RESPONSES_PATH: &str = "/v1/responses";
+/// The API version that capability rows of both protocols name.
+pub(crate) const API_VERSION: &str = "v1";
 /// Optional caller handles that group runs. They are scoped to the project of
 /// the key, grant nothing and are never sent to the provider.
 pub const SESSION_HEADER: &str = "x-zipthink-session";
@@ -59,14 +62,15 @@ pub const TASK_HEADER: &str = "x-zipthink-task";
 /// Far above the longest answer a model can write.
 const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 /// What a route sends with. It serves one connection.
-pub struct MessagesParts {
+pub struct RouteParts {
     pub coordinator: Coordinator,
     pub store: Arc<dyn RunStore>,
     /// Set in capture mode.
     pub capture: Option<Arc<ContentStore>>,
     /// `None` if the connection cannot send, such as one without an origin.
     pub transport: Option<Transport>,
-    /// The provider name of that connection, which selects the approved betas.
+    /// The provider name of that connection. A paid one gets the closed list of
+    /// fields whose cost is bounded.
     pub provider: String,
     pub prices: RateSheet,
     /// The billing route that the price rows are for.
@@ -79,18 +83,18 @@ pub struct MessagesParts {
 }
 
 /// One native route, on one connection, and the work it has in flight.
-pub struct Messages {
-    parts: MessagesParts,
+pub struct NativeRoute {
+    parts: RouteParts,
     dialect: &'static dyn Dialect,
     policy: Arc<PolicyV1>,
     tasks: TaskTracker,
-    /// The local input strategy. Only [`Messages::with_local_input`] sets it.
+    /// The local input strategy. Only [`NativeRoute::with_local_input`] sets it.
     local_input: bool,
-    /// Set by [`Messages::controlled`].
+    /// Set by [`NativeRoute::controlled`].
     controls: Option<Arc<Controls>>,
-    /// Set by [`Messages::responses`].
+    /// Set by [`NativeRoute::responses`].
     continuation: Option<Arc<Continuation>>,
-    /// Set by [`Messages::emitting`].
+    /// Set by [`NativeRoute::emitting`].
     emits: bool,
 }
 
@@ -158,28 +162,34 @@ struct Handles {
     task: Option<TaskId>,
 }
 
-impl Messages {
-    pub fn new(parts: MessagesParts) -> Arc<Self> {
-        Self::build(parts, &dialect::Messages, false, None, None)
+impl NativeRoute {
+    /// `/v1/responses` with nothing planned, edited or stored at the provider.
+    pub fn new(parts: RouteParts) -> Arc<Self> {
+        Self::build(parts, &Responses, false, None, None)
     }
 
-    /// The same send path for `/v1/chat/completions`, on the OpenAI connection.
+    /// The same send path for `/v1/chat/completions`.
     /// Nothing is planned or edited, with or without `controls`.
-    pub fn chat_completions(
-        mut parts: MessagesParts,
-        controls: Option<Arc<Controls>>,
-    ) -> Arc<Self> {
+    pub fn chat_completions(mut parts: RouteParts, controls: Option<Arc<Controls>>) -> Arc<Self> {
         if let Some(controls) = &controls {
             parts.coordinator = parts.coordinator.with_switch(controls.switch());
         }
         Self::build(parts, &ChatCompletions, false, controls, None)
     }
 
-    /// The same send path for `/v1/responses`, on the OpenAI connection, with
-    /// `store` to remember who may continue a response. `connection` is as
-    /// configured, before any built-in mock gave it an address.
+    /// `/v1/responses` with `controls`: `X-ZipThink-*` headers are checked and
+    /// narrow the policy, each request is planned, and the emergency switch
+    /// holds for every send. The body still goes as it came.
+    pub fn controlled(mut parts: RouteParts, controls: Arc<Controls>) -> Arc<Self> {
+        parts.coordinator = parts.coordinator.with_switch(controls.switch());
+        Self::build(parts, &Responses, false, Some(controls), None)
+    }
+
+    /// `/v1/responses` as `serve` runs it, with `store` to remember who may
+    /// continue a response. `connection` is as configured, before any built-in
+    /// mock gave it an address.
     pub fn responses(
-        mut parts: MessagesParts,
+        mut parts: RouteParts,
         controls: Option<Arc<Controls>>,
         connection: &Connection,
         store: Option<Arc<SqliteStore>>,
@@ -191,24 +201,16 @@ impl Messages {
         Self::build(parts, &Responses, false, controls, Some(continuation))
     }
 
-    /// The route as `serve` runs it: `X-ZipThink-*` headers are checked and
-    /// narrow the policy, each request is planned, and the emergency switch
-    /// holds for every send. The body still goes as it came.
-    pub fn controlled(mut parts: MessagesParts, controls: Arc<Controls>) -> Arc<Self> {
-        parts.coordinator = parts.coordinator.with_switch(controls.switch());
-        Self::build(parts, &dialect::Messages, false, Some(controls), None)
-    }
-
     /// Sends what [`InputOptions::local`] makes of each request: one main call
     /// with the client's model, output options and headers, and the answer as
     /// it comes. Live use is not approved, so nothing in ZipThink calls this:
     /// no setting and nothing a client sends can turn it on.
-    pub fn with_local_input(parts: MessagesParts) -> Arc<Self> {
-        Self::build(parts, &dialect::Messages, true, None, None)
+    pub fn with_local_input(parts: RouteParts) -> Arc<Self> {
+        Self::build(parts, &Responses, true, None, None)
     }
 
     fn build(
-        parts: MessagesParts,
+        parts: RouteParts,
         dialect: &'static dyn Dialect,
         local_input: bool,
         controls: Option<Arc<Controls>>,
@@ -343,13 +345,9 @@ impl Messages {
         let model = view.model.clone().filter(|m| !m.is_empty());
         let model =
             model.ok_or_else(|| refuse(ErrorCode::MalformedRequest, "model", "required"))?;
-        let connection = Served {
-            provider: &self.parts.provider,
-            registry: &self.parts.registry,
-        };
         let facts = self
             .dialect
-            .request(&native, headers, connection)
+            .request(&native, &self.parts.provider)
             .map_err(|(code, field, reason)| refuse(code, field, reason))?;
         // Without one, nothing that needs a check of storage or ownership goes.
         match &self.continuation {
@@ -392,8 +390,13 @@ impl Messages {
     fn reduce(
         &self,
         run: &RunRequest,
-        native: &NativeEnvelope,
+        accepted: &Accepted,
     ) -> (Option<NativeEnvelope>, &str, Option<InputRecord>) {
+        // The history that the provider holds is not here to check against.
+        if accepted.facts.previous.is_some() {
+            return (None, "unsupported_request", None);
+        }
+        let native = &accepted.native;
         let indexed = Context::index(native, run.run_id(), run.trace_id(), &Grant::default());
         let Ok(context) = indexed else {
             return (None, "unsupported_request", None);
@@ -401,7 +404,7 @@ impl Messages {
         match plan_input(&context, &InputOptions::local()) {
             Input::Original(reason) => (None, reason, None),
             Input::Verified(envelope, record) => {
-                match NativeEnvelope::parse(Protocol::AnthropicMessages, envelope.body()) {
+                match NativeEnvelope::parse(native.protocol(), envelope.body()) {
                     Ok(body) => (Some(body), "input_reduced", Some(record)),
                     Err(_) => (None, "invariant_failed", None),
                 }
@@ -465,39 +468,17 @@ impl Messages {
         watch.promotions.observe(&watch.record_id, sample).await;
     }
 
-    fn query<'a>(&'a self, model: &'a str, facts: &'a Facts, location: &'a str) -> Query<'a> {
-        Query {
-            connection: &self.parts.price_connection,
-            model,
-            currency: "USD",
-            tier: if facts.fast { "fast" } else { "standard" },
-            location,
-        }
-    }
-
-    /// The most the call can cost, at the dearest location it may run in.
+    /// The most the call can cost.
     pub fn bound(&self, accepted: &Accepted) -> Result<Reservation, Unbounded> {
-        let facts = &accepted.facts;
         let limits = Limits {
-            max_input_tokens: facts.max_input_tokens.ok_or(Unbounded::Tool(Tool::Other))?,
-            max_output_tokens: facts.max_output_tokens,
+            max_input_tokens: accepted.facts.max_input_tokens,
+            max_output_tokens: accepted.facts.max_output_tokens,
             tools: &[],
         };
         let at = self.parts.clock.now().map_err(|_| Unbounded::Overflow)?;
-        let mut dearest = Err(Unbounded::NoRow);
-        for location in facts.bound_at {
-            let query = self.query(&accepted.model, facts, location);
-            match self.parts.prices.upper_bound(&query, &limits, at.unix_ms) {
-                Ok(bound)
-                    if dearest
-                        .as_ref()
-                        .is_ok_and(|d: &Reservation| d.amount >= bound.amount) => {}
-                Ok(bound) => dearest = Ok(bound),
-                Err(error) if dearest.is_err() => dearest = Err(error),
-                Err(_) => {}
-            }
-        }
-        dearest
+        let query = Query::standard(&self.parts.price_connection, &accepted.model);
+        let prices = &self.parts.prices;
+        prices.upper_bound(&query, &limits, at.unix_ms)
     }
 
     /// Sends the sink the run's tool calls: those in the request, then those
@@ -515,9 +496,7 @@ impl Messages {
         };
         let session = run.session_id().cloned();
         let mut log = ActionLog::new(run.project_id().clone(), session);
-        let Some(turn) = self.dialect.transcript(native, run.trace_id(), &mut log) else {
-            return;
-        };
+        let turn = self.dialect.transcript(native, &mut log);
         add(&mut log, turn);
         // A sink that refuses changes nothing about the answer.
         let _ = sink.actions(log.report(run.run_id().clone(), run.trace_id().clone()));
@@ -619,7 +598,7 @@ impl Messages {
             .await
     }
 
-    /// [`Messages::send`], where `cancel` also stops the run, a streamed answer
+    /// [`NativeRoute::send`], where `cancel` also stops the run, a streamed answer
     /// that nobody is reading included.
     pub async fn send_cancellable(
         self: &Arc<Self>,
@@ -669,10 +648,9 @@ impl Messages {
             // The history is billed as input again. Unreported, or counted by
             // another model, it is bounded only by what the model takes.
             let written = accepted.facts.max_input_tokens;
-            let input = written.zip(history).map_or(MAX_INPUT_TOKENS, |(a, b)| {
-                a.saturating_add(b).min(MAX_INPUT_TOKENS)
+            accepted.facts.max_input_tokens = history.map_or(MAX_INPUT_TOKENS, |history| {
+                written.saturating_add(history).min(MAX_INPUT_TOKENS)
             });
-            accepted.facts.max_input_tokens = Some(input);
         }
         let header = RunHeader {
             session_id: accepted.handles.session.clone(),
@@ -740,14 +718,8 @@ impl Messages {
         let controls = self.controls.as_ref().filter(|_| self.dialect.plans());
         let planned = match (controls, &accepted.effective) {
             (Some(controls), Some(effective)) => {
-                let version = headers.get("anthropic-version");
-                let version = version.and_then(|v| v.to_str().ok()).map(str::to_owned);
-                let plan = controls.observe(
-                    trace.clone(),
-                    accepted.native.clone(),
-                    effective.clone(),
-                    version,
-                );
+                let plan =
+                    controls.observe(trace.clone(), accepted.native.clone(), effective.clone());
                 Some(plan.await)
             }
             _ => None,
@@ -772,7 +744,7 @@ impl Messages {
         // The client's request stays what is recorded, captured and reported.
         let (mut reduced, input, plan) = match (optimize, &promoted) {
             (true, _) => {
-                let (body, code, plan) = self.reduce(&run, &accepted.native);
+                let (body, code, plan) = self.reduce(&run, &accepted);
                 (body, reason(code), plan)
             }
             (false, Some(Ok((_, admitted)))) => (None, admitted.refused.and_then(reason), None),
@@ -936,7 +908,7 @@ impl Messages {
             let model = accepted.model.clone();
             continuation.keep(run.scope(), model, kept).await;
         }
-        let evidence = self.evidence(&attempt, &accepted, &answer);
+        let evidence = self.evidence(&attempt, &accepted.model, &answer);
         if let (Some(watch), 200..=299) = (watch, status) {
             self.watched(watch, evidence.as_ref()).await;
         }
@@ -961,7 +933,7 @@ impl Messages {
             if !(200..=299).contains(&status) || !answer.is_answer {
                 return;
             }
-            self.dialect.answer_calls(&body, run.trace_id(), log, turn);
+            self.dialect.answer_calls(&body, log, turn);
             if answer.stop != Stop::Finished {
                 log.interrupt(turn);
             }
@@ -1022,7 +994,7 @@ impl Messages {
         let evidence = measured
             .as_ref()
             .filter(|(_, billable)| *billable)
-            .and_then(|(measured, _)| self.usage_evidence(&attempt, &accepted, measured));
+            .and_then(|(measured, _)| self.usage_evidence(&attempt, &accepted.model, measured));
         let measured = measured.map(|(measured, _)| measured);
         if let Some(scheduler) = self.parts.coordinator.scheduler() {
             let usage = measured.as_ref().map(Measurement::usage);
@@ -1109,30 +1081,21 @@ impl Messages {
         drop(sender);
     }
 
-    /// What the response proves about its cost. `None` keeps the whole hold.
-    fn evidence(&self, attempt: &Attempt, accepted: &Accepted, answer: &Whole) -> Option<Evidence> {
-        if let Some(measured) = &answer.usage {
-            return self.usage_evidence(attempt, accepted, measured);
-        }
-        let source_id = attempt.id().as_str().to_owned();
-        (answer.is_error && self.dialect.unbilled(attempt.status())).then(|| {
-            Evidence::Receipt(Receipt {
-                source_id,
-                currency: "USD".into(),
-                amount: Usd::default(),
-            })
-        })
+    /// What the response proves about its cost. `None` keeps the whole hold:
+    /// OpenAI does not document which failed requests are free.
+    fn evidence(&self, attempt: &Attempt, model: &str, answer: &Whole) -> Option<Evidence> {
+        let measured = answer.usage.as_ref()?;
+        self.usage_evidence(attempt, model, measured)
     }
 
     fn usage_evidence(
         &self,
         attempt: &Attempt,
-        accepted: &Accepted,
+        model: &str,
         measured: &Measurement,
     ) -> Option<Evidence> {
         let source_id = attempt.id().as_str().to_owned();
-        let location = &accepted.facts.priced_at;
-        let query = self.query(&accepted.model, &accepted.facts, location);
+        let query = Query::standard(&self.parts.price_connection, model);
         let at = self.parts.clock.now().ok()?;
         let charge = Box::new(self.parts.prices.price(&query, measured, at.unix_ms));
         Some(Evidence::Usage { source_id, charge })
@@ -1171,7 +1134,6 @@ fn outcome(stop: Stop) -> &'static str {
         Stop::Finished => "completed_transport",
         Stop::Refusal => "refusal",
         Stop::Truncated => "truncated",
-        Stop::Paused => "paused",
         Stop::Unknown => "unknown_outcome",
     }
 }
@@ -1186,10 +1148,9 @@ fn explain(error: RunError, bound: &Result<Reservation, Unbounded>) -> RunError 
         return error;
     }
     match bound {
-        Err(Unbounded::Tool(_)) => error.with_field(
-            "body",
-            "cost_cannot_be_bounded_remove_server_tools_and_unlisted_fields",
-        ),
+        Err(Unbounded::Tool(_)) => {
+            error.with_field("body", "cost_cannot_be_bounded_remove_unlisted_fields")
+        }
         Err(_) => error.with_field(
             "model",
             "no_price_for_this_model_use_one_listed_in_config_prices",

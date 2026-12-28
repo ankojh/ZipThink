@@ -19,7 +19,7 @@ use tempfile::TempDir;
 use zipthink_core::{
     Clock, DeliveryState, Event, EventKind, EventSink, NativeActionId, NativeEnvelope, Operation,
     PrincipalId, ProjectId, Provider, RunError, RunHeader, RunId, RunRequest, Scope, Stage, TaskId,
-    TraceId, capability::caller_tool_tokens, policy::Alias,
+    TraceId, policy::Alias,
 };
 use zipthink_fixtures::{
     DivergenceKind, FrozenClock, MatchedCall, MockProvider, RecordedResult, ReplayDiverged,
@@ -35,11 +35,11 @@ const MAX_DEPTH: usize = 64;
 /// followed by `_` and a version or suffix.
 const HOSTED: [&str; 7] = [
     "web_search",
-    "web_fetch",
-    "code_execution",
     "tool_search",
     "file_search",
     "code_interpreter",
+    "computer",
+    "image_generation",
     "mcp",
 ];
 
@@ -170,8 +170,6 @@ pub fn admit(case: &CaseV1, mode: &ReplayMode) -> Result<(), Denied> {
     for (name, value) in &simulator.parameters {
         let reason = if CALLBACKS.contains(&name.as_str()) {
             Some(DenyReason::Callback)
-        } else if name == "mcp_servers" {
-            Some(DenyReason::HostedTool)
         } else {
             refused(value, true, 0)
         };
@@ -230,7 +228,7 @@ fn refused(value: &Value, settings: bool, depth: usize) -> Option<DenyReason> {
         _ => return None,
     };
     let kind = object.get("type").and_then(Value::as_str);
-    if kind.is_some_and(is_hosted) || object.contains_key("mcp_servers") {
+    if kind.is_some_and(is_hosted) {
         return Some(DenyReason::HostedTool);
     }
     // A typed tool definition is either the caller's own or the provider's.
@@ -238,9 +236,7 @@ fn refused(value: &Value, settings: bool, depth: usize) -> Option<DenyReason> {
     let foreign = |tool: &Value| {
         tool.get("type")
             .and_then(Value::as_str)
-            .is_some_and(|kind| {
-                !matches!(kind, "custom" | "function") && caller_tool_tokens(kind).is_none()
-            })
+            .is_some_and(|kind| !matches!(kind, "custom" | "function"))
     };
     if tools.is_some_and(|tools| tools.iter().any(foreign)) {
         return Some(DenyReason::HostedTool);
@@ -251,11 +247,8 @@ fn refused(value: &Value, settings: bool, depth: usize) -> Option<DenyReason> {
     {
         return Some(DenyReason::Callback);
     }
-    let remote_source = match kind {
-        Some("url") => object.contains_key("url"),
-        Some("file") => object.contains_key("file_id"),
-        _ => false,
-    };
+    let remote_source = matches!(kind, Some("input_file" | "input_image" | "file"))
+        && object.get("file_id").is_some_and(|id| !id.is_null());
     let remote_field = ["image_url", "file_url"].iter().any(|key| {
         object.get(*key).is_some_and(|value| {
             let url = value.as_str().or_else(|| value.get("url")?.as_str());
@@ -267,8 +260,8 @@ fn refused(value: &Value, settings: bool, depth: usize) -> Option<DenyReason> {
     }
     object.iter().find_map(|(key, value)| {
         // Schemas and a call's own arguments describe or carry data.
-        let data = matches!(key.as_str(), "input_schema" | "properties" | "schema")
-            || (key == "input" && kind == Some("tool_use"));
+        let data = matches!(key.as_str(), "parameters" | "properties" | "schema")
+            || (key == "arguments" && kind == Some("function_call"));
         (!data)
             .then(|| refused(value, settings, depth + 1))
             .flatten()

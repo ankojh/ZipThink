@@ -89,7 +89,7 @@ export function NewExperiment() {
     );
   }
   const connected = capabilities.data.protocols.some(
-    (route) => route.protocol === "anthropic_messages" && route.status === "ready",
+    (route) => route.protocol === "openai_responses" && route.status === "ready",
   );
   return <Form catalog={catalog.data} connected={connected} reload={catalog.reload} />;
 }

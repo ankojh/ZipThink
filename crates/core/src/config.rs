@@ -37,7 +37,7 @@ pub const EXAMPLE_CONFIG: &str = include_str!("../../../config/example.yaml");
 
 /// The provider name of the scripted mock.
 pub const MOCK_PROVIDER: &str = "mock";
-/// The provider of the OpenAI protocols, the only ones it takes.
+/// The provider of the OpenAI API.
 pub const OPENAI_PROVIDER: &str = "openai";
 /// The most provider connections that may be open at once: the default of each
 /// concurrency limit, which a setting may only lower.
@@ -64,7 +64,6 @@ macro_rules! embedded {
 
 /// Every file under `config/capabilities/`, compiled into the binary.
 pub const CAPABILITY_DOCUMENTS: &[Document<'static>] = embedded![
-    "config/capabilities/betas.json",
     "config/capabilities/mock.json",
     "config/capabilities/fixtures/mock-text.json",
     "config/capabilities/fixtures/mock-image.json",
@@ -73,7 +72,6 @@ pub const CAPABILITY_DOCUMENTS: &[Document<'static>] = embedded![
     "config/capabilities/fixtures/mock-tool-loop.json",
     "config/capabilities/fixtures/mock-signed-tool-loop.json",
     "config/capabilities/fixtures/mock-chat-text.json",
-    "config/capabilities/fixtures/mock-responses-text.json",
 ];
 
 /// The registry compiled into the binary.
@@ -212,8 +210,6 @@ pub struct Connection {
     /// from [`RENDERER_FIELDS`]. `None`, an omitted key, means all of them; an
     /// empty list means none.
     pub renderer_fields: Option<BTreeSet<Alias>>,
-    /// The `anthropic-version` to send when the caller gives none.
-    pub api_version: Option<String>,
     /// `metered` when the key is omitted.
     pub accounting: AccountBasis,
     /// The provider may keep responses of this connection, and they may be
@@ -257,7 +253,6 @@ impl Connection {
     pub fn supports_auth(&self) -> bool {
         match self.provider.as_str() {
             MOCK_PROVIDER => self.auth != AuthKind::Unsupported,
-            "anthropic" => matches!(self.auth, AuthKind::ApiKey | AuthKind::Bearer),
             OPENAI_PROVIDER => self.auth == AuthKind::Bearer,
             LOCAL_PROVIDER => matches!(self.auth, AuthKind::None | AuthKind::Bearer),
             _ => false,
@@ -319,9 +314,10 @@ pub struct InstallationConfig {
     /// Local metadata export is disabled unless explicitly granted.
     pub export_grant: Option<Alias>,
     pub project: ProjectId,
-    /// The alias of the connection that must be usable.
+    /// The alias of the connection that must be usable. It serves Responses,
+    /// and Chat Completions unless `openai` names another.
     pub selected: Alias,
-    /// The connection that serves the OpenAI protocols, if one does.
+    /// The connection that serves Chat Completions instead of `selected`.
     pub openai: Option<Alias>,
     /// Always a loopback address.
     pub listen: SocketAddr,
@@ -427,6 +423,11 @@ impl InstallationConfig {
         &self.effective
     }
 
+    /// The connection that serves `/v1/chat/completions`.
+    pub fn chat_alias(&self) -> &Alias {
+        self.openai.as_ref().unwrap_or(&self.selected)
+    }
+
     pub fn connection(&self, alias: &str) -> Option<&Connection> {
         self.connections.iter().find(|c| c.alias.as_str() == alias)
     }
@@ -463,7 +464,6 @@ fn known_path(path: &[Step]) -> String {
         "connections.models",
         "connections.data_classes",
         "connections.renderer_fields",
-        "connections.api_version",
         "connections.accounting",
         "connections.allow_stored_responses",
         "connections.local",
@@ -823,7 +823,6 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         "models",
         "data_classes",
         "renderer_fields",
-        "api_version",
         "accounting",
         "allow_stored_responses",
         "local",
@@ -844,10 +843,7 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
     };
     // The calls to these providers are priced, so they are metered.
     if accounting != AccountBasis::Metered
-        && matches!(
-            provider.as_str(),
-            MOCK_PROVIDER | "anthropic" | OPENAI_PROVIDER
-        )
+        && matches!(provider.as_str(), MOCK_PROVIDER | OPENAI_PROVIDER)
     {
         return Err(error(section.field("accounting"), "provider_is_priced"));
     }
@@ -919,22 +915,6 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
     if renderer_fields.iter().flatten().any(|name| !known(name)) {
         return Err(error(section.field("renderer_fields"), "unknown_field"));
     }
-    let api_version = match section.get("api_version") {
-        Some(_) => {
-            let version = section.text("api_version")?;
-            let dated = version.len() == 10
-                && version.bytes().enumerate().all(|(i, b)| match i {
-                    4 | 7 => b == b'-',
-                    _ => b.is_ascii_digit(),
-                });
-            if !dated {
-                return Err(error(section.field("api_version"), "invalid_version"));
-            }
-            Some(version.into())
-        }
-        None => None,
-    };
-
     let allow_stored_responses = match section.get("allow_stored_responses") {
         None => false,
         Some(Node::Bool(allowed)) => *allowed,
@@ -955,7 +935,6 @@ fn read_connection(path: &str, node: &Node) -> Result<Connection, FieldError> {
         models,
         data_classes,
         renderer_fields,
-        api_version,
         accounting,
         allow_stored_responses,
         local,

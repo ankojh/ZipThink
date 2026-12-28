@@ -30,7 +30,7 @@ const PRICES: &str = r#"{"version":"test-1","synthetic":true,"rows":[{"connectio
 "per_mtok":{"input":"2","cache_read":"1","cache_write":"3","output":"5"}}]}"#;
 /// The provider takes the call and never answers.
 const STALL: &str = r#"{"version":1,"name":"d03","steps":[{"id":"s","method":"POST",
-"path":"/v1/messages","fault":"stall"}]}"#;
+"path":"/v1/responses","fault":"stall"}]}"#;
 
 struct Probe;
 
@@ -53,8 +53,9 @@ impl Variant for Probe {
         cell: &'a mut PaidCell<'_>,
     ) -> BoxFuture<'a, Result<(), RunError>> {
         Box::pin(async move {
-            let body = br#"{"model":"mock-small","max_tokens":1000,"messages":[]}"#;
-            let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body.to_vec());
+            let body =
+                br#"{"model":"mock-small","max_output_tokens":1000,"store":false,"service_tier":"default","input":[]}"#;
+            let native = NativeEnvelope::parse(Protocol::OpenaiResponses, body.to_vec());
             let native = native.expect("a valid body");
             let attempt = cell.send(Kind::Main, &native, &HeaderMap::new()).await?;
             attempt.finish(None).await.map(drop)

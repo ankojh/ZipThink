@@ -13,7 +13,7 @@ use zipthink_runtime::{Attempt, Call, Coordinator, Kind, Permit, RunBudget, RunS
 use zipthink_store::{History, SqliteStore};
 use zipthink_test_support::{FakeClock, within};
 
-const BODY: &str = r#"{"model":"mock-small","messages":[]}"#;
+const BODY: &str = r#"{"model":"mock-small","input":[]}"#;
 const OK: &str = r#""response":{"chunks":[{"text":"{}"}]}"#;
 
 struct Harness {
@@ -57,7 +57,9 @@ async fn harness(steps: &[&str], deadline_ms: u64) -> Harness {
     let steps: Vec<String> = steps
         .iter()
         .enumerate()
-        .map(|(i, step)| format!(r#"{{"id":"s{i}","method":"POST","path":"/v1/messages",{step}}}"#))
+        .map(|(i, step)| {
+            format!(r#"{{"id":"s{i}","method":"POST","path":"/v1/responses",{step}}}"#)
+        })
         .collect();
     let scenario = format!(
         r#"{{"version":1,"name":"b03","steps":[{}]}}"#,
@@ -134,7 +136,7 @@ impl Harness {
                 resumes_task: false,
                 run_id: run.clone(),
                 trace_id: trace.clone(),
-                endpoint: EndpointId::new("v1.messages").unwrap(),
+                endpoint: EndpointId::new("v1.responses").unwrap(),
                 key: None,
                 fingerprint: Fingerprint::of(&[]),
             })
@@ -160,7 +162,7 @@ impl Harness {
         cost: u64,
     ) -> Result<Attempt, RunError> {
         let native =
-            NativeEnvelope::parse(Protocol::AnthropicMessages, body.as_bytes().to_vec()).unwrap();
+            NativeEnvelope::parse(Protocol::OpenaiResponses, body.as_bytes().to_vec()).unwrap();
         let call = Call {
             kind,
             transport: &self.transport,
@@ -246,7 +248,7 @@ async fn test_b03_2() {
 
     // Refused locally: nothing held, nothing sent.
     let budget = h.budget("invalid").await;
-    let other = r#"{"model":"other","messages":[]}"#;
+    let other = r#"{"model":"other","input":[]}"#;
     let refused = h.call(&budget, Kind::Main, other, 100).await;
     assert_eq!(reason(&refused.err().unwrap()), "model_not_allowed");
     assert_eq!(h.script.sends(), 0);
@@ -309,7 +311,7 @@ async fn test_b03_3() {
     // Cancelled while queued for a permit: no send and no hold.
     let budget = h.budget("queued").await;
     let native =
-        NativeEnvelope::parse(Protocol::AnthropicMessages, BODY.as_bytes().to_vec()).unwrap();
+        NativeEnvelope::parse(Protocol::OpenaiResponses, BODY.as_bytes().to_vec()).unwrap();
     let never = || -> zipthink_core::BoxFuture<'_, Result<Permit, RunError>> {
         Box::pin(std::future::pending())
     };

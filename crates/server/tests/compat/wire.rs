@@ -3,10 +3,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use zipthink_core::InstallationConfig;
 use zipthink_fixtures::{DispatchState, MockServer, RecordedRequest, Script};
-use zipthink_server::{MESSAGES_PATH, SystemClock};
+use zipthink_server::{CHAT_PATH, RESPONSES_PATH, SystemClock};
 use zipthink_test_support::{LoopbackClient, within};
-
-pub const ANTHROPIC_VERSION: &str = "2023-06-01";
 
 #[derive(Clone)]
 pub struct Turn {
@@ -60,13 +58,8 @@ async fn run(path: &str, turns: &[Turn], proxy: bool) -> Vec<Exchange> {
             if t.cancel {
                 chunks.push(json!({"delay_ms":30000,"text":"data: [DONE]\n\n"}));
             }
-            let request_id = if path == MESSAGES_PATH {
-                "request-id"
-            } else {
-                "x-request-id"
-            };
             let mut headers =
-                json!({"content-type":t.kind(), (request_id):format!("req_step_{i}")});
+                json!({"content-type":t.kind(), "x-request-id":format!("req_step_{i}")});
             if t.status >= 400 {
                 headers["retry-after"] = json!("5");
             }
@@ -137,9 +130,6 @@ policy:
             ("accept-encoding", "identity"),
             ("accept", "*/*"),
         ];
-        if path == MESSAGES_PATH {
-            headers.push(("anthropic-version", ANTHROPIC_VERSION));
-        }
         let addr = if let Some(r) = &route {
             headers.push(("authorization", &r.bearer));
             &r.addr
@@ -156,7 +146,7 @@ policy:
             client.header("content-type") == Some(t.kind()),
             "response.headers.content-type"
         );
-        let headers = ["content-type", "request-id", "x-request-id", "retry-after"]
+        let headers = ["content-type", "x-request-id", "retry-after"]
             .map(|k| client.header(k).map(String::from))
             .to_vec();
         let status = client.status();
@@ -255,8 +245,7 @@ fn check_mutations(tool: &Exchange, stream: &Exchange) {
 
 pub async fn probes() {
     let tool = super::case("mock-tool-loop").unwrap();
-    let tools = paired(MESSAGES_PATH, &[tool.turn]).await;
-    use zipthink_server::{CHAT_PATH, RESPONSES_PATH};
+    let tools = paired(RESPONSES_PATH, &[tool.turn]).await;
     let schema = Turn::whole(
         include_str!("../../../../fixtures/openai/chat/request.json").into(),
         include_str!("../../../../fixtures/openai/chat/response.json").into(),
@@ -300,14 +289,16 @@ pub async fn probes() {
         include_str!("../../../../fixtures/openai/responses/turn2-response.json").into(),
     );
     paired(RESPONSES_PATH, &[first, next]).await;
-    let mut request: Value =
-        serde_json::from_str(include_str!("../../../../fixtures/anthropic/request.json")).unwrap();
-    request["messages"][1]["content"][0]["type"] = json!("future_block");
+    let mut request: Value = serde_json::from_str(include_str!(
+        "../../../../fixtures/openai/responses/request.json"
+    ))
+    .unwrap();
+    // An opaque item alone would take the whole cap.
+    request["input"].as_array_mut().unwrap().remove(1);
+    request["input"][0]["content"][0]["x_future"] = json!({"keep": [1, 2]});
     let error = Turn {
         request: request.to_string(),
-        answer:
-            r#"{"type":"error","error":{"type":"invalid_request_error","message":"synthetic"}}"#
-                .into(),
+        answer: r#"{"error":{"type":"invalid_request_error","message":"synthetic"}}"#.into(),
         status: 400,
         stream: false,
         cancel: false,
@@ -315,12 +306,12 @@ pub async fn probes() {
     request["stream"] = json!(true);
     let events = Turn {
         request: request.to_string(),
-        answer: include_str!("../../../../fixtures/anthropic/sse/message.sse").into(),
+        answer: include_str!("../../../../fixtures/openai/responses/message.sse").into(),
         status: 200,
         stream: true,
         cancel: false,
     };
-    paired(MESSAGES_PATH, &[error, events]).await;
+    paired(RESPONSES_PATH, &[error, events]).await;
 }
 
 // Each current-thread test owns its counter, including both control and proxy.

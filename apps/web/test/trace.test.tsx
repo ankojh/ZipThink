@@ -37,7 +37,7 @@ const TRACE: Trace = {
   session_id: null,
   caller_outcome: null,
   evaluator_result: null,
-  endpoint: "v1.messages",
+  endpoint: "v1.responses",
   created_at_unix_ms: 0,
   route: null,
   transport: { delivery: "completed", reason_code: "completed_transport" },
@@ -68,7 +68,7 @@ const TRACE: Trace = {
         sources: RANGES.map((item, at) => ({
           id: item.source,
           role: ROLES[at]!,
-          block: "messages.2.p0",
+          block: "input.2.p0",
           start: item.start,
           end: item.end,
         })),

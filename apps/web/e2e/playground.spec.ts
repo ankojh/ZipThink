@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { startGateway, type Gateway } from "./gateway";
+import { CREATED, delta, startGateway, type Gateway } from "./gateway";
 
 let gateway: Gateway;
 
@@ -106,24 +106,13 @@ test("the selected connection needs a limit, and a broken stream has no settled 
   page,
 }) => {
   let calls = 0;
-  const event = (data: { type: string; [field: string]: unknown }) =>
-    `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`;
   // Starts an answer and hangs up before its end.
   const provider = createServer((request, response) => {
     request.resume();
     request.on("end", () => {
       calls += 1;
-      const usage = { input_tokens: 10, output_tokens: 1 };
-      const message = { id: "msg", type: "message", role: "assistant", model: "mock-small" };
       response.writeHead(200, { "content-type": "text/event-stream" });
-      response.write(
-        event({ type: "message_start", message: { ...message, content: [], usage } }) +
-          event({
-            type: "content_block_delta",
-            index: 0,
-            delta: { type: "text_delta", text: "Half an ans" },
-          }),
-      );
+      response.write(CREATED + delta("Half an ans"));
       setTimeout(() => response.destroy(), 300);
     });
   });

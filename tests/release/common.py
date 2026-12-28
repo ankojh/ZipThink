@@ -19,7 +19,7 @@ MARKERS = [
     "zt-planted-dotenv-8f3a",
     "zt-planted-settings-27bd",
     "zt-planted-capture-c650",
-    "sk-ant-zt-planted-environment-e1d9",
+    "sk-zt-planted-environment-e1d9",
 ]
 _built: Path | None = None
 
@@ -28,7 +28,7 @@ def plant() -> list[Path]:
     """Local settings, a credential and captured data, as a developer's checkout
     might hold them. Returns the files made, to remove."""
     files = {
-        ".env": f"ANTHROPIC_API_KEY={MARKERS[0]}\n",
+        ".env": f"OPENAI_API_KEY={MARKERS[0]}\n",
         "config/local.yaml": f"token: {MARKERS[1]}\n",
         "docs/captured-planted.db": MARKERS[2],
     }
@@ -57,7 +57,7 @@ def candidate() -> Path:
     if not ready:
         made = plant()
         try:
-            environment = os.environ | {"ANTHROPIC_API_KEY": MARKERS[3]}
+            environment = os.environ | {"OPENAI_API_KEY": MARKERS[3]}
             subprocess.run(
                 [sys.executable, ROOT / "scripts/release.py", "build", "--out", dist],
                 env=environment,

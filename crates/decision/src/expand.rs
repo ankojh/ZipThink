@@ -14,12 +14,12 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
 use crate::{
     client::Audience,
     profiles::Slot,
+    reply::{self, StopClass},
     templates::{Form, LATEST_REVISION, RenderPlan, TemplateId, Value, template},
     validate::{ValidatedDecision, names},
 };
@@ -255,50 +255,24 @@ impl ExpansionRequest {
         self.ids.iter().map(String::as_str)
     }
 
-    /// Reads the body of one Messages response to this request. Nothing is
+    /// Reads the body of one `/v1/responses` answer to this request. Nothing is
     /// repaired.
     pub fn parse(&self, body: &[u8]) -> Result<ProvisionalExpansion, Rejected> {
-        #[derive(Deserialize)]
-        struct Message<'a> {
-            #[serde(borrow)]
-            content: Vec<&'a RawValue>,
-            stop_reason: Option<String>,
-        }
-        #[derive(Deserialize)]
-        struct Block {
-            #[serde(rename = "type")]
-            kind: String,
-            text: Option<String>,
-        }
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Reply {
             sentences: Vec<Sentence>,
         }
 
-        let message: Message<'_> =
-            serde_json::from_slice(body).map_err(|_| Rejected::Incomplete)?;
-        match message.stop_reason.as_deref() {
-            Some("end_turn" | "stop_sequence") => {}
-            Some("refusal") => return Err(Rejected::Refusal),
-            Some("max_tokens" | "model_context_window_exceeded") => {
-                return Err(Rejected::Truncated);
-            }
-            Some("tool_use") => return Err(Rejected::ToolUse),
-            _ => return Err(Rejected::Incomplete),
+        let read = reply::Reply::read(body).ok_or(Rejected::Incomplete)?;
+        match read.stop {
+            StopClass::Finished => {}
+            StopClass::Refusal => return Err(Rejected::Refusal),
+            StopClass::Limit => return Err(Rejected::Truncated),
+            StopClass::ToolUse => return Err(Rejected::ToolUse),
+            StopClass::Unknown => return Err(Rejected::Incomplete),
         }
-        let mut text = None;
-        for block in &message.content {
-            let block: Block =
-                serde_json::from_str(block.get()).map_err(|_| Rejected::Malformed)?;
-            match block.kind.as_str() {
-                "thinking" | "redacted_thinking" => {}
-                "text" if text.is_none() => text = Some(block.text.ok_or(Rejected::Malformed)?),
-                kind if kind.ends_with("tool_use") => return Err(Rejected::ToolUse),
-                _ => return Err(Rejected::Malformed),
-            }
-        }
-        let text = text.ok_or(Rejected::Malformed)?;
+        let text = read.text.ok_or(Rejected::Malformed)?;
         if text.len() > MAX_REPLY_BYTES {
             return Err(Rejected::Malformed);
         }

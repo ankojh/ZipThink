@@ -11,12 +11,12 @@ use std::{
 };
 
 use serde::Serialize;
-use zipthink_accounting::{Limits, RateSheet};
+use zipthink_accounting::{Limits, Query, RateSheet};
 use zipthink_context::{Context, Grant};
 use zipthink_core::{
-    Clock, NativeEnvelope, Protocol, RunId, TraceId,
+    Clock, NativeEnvelope, RunId, TraceId,
     capability::{Registry, Resolution, Target as Endpoint, Transform},
-    config::{Connection, DEFAULT_DATA_CLASS, InstallationConfig},
+    config::{Connection, DEFAULT_DATA_CLASS, InstallationConfig, OPENAI_PROVIDER},
     policy::{EffectivePolicy, Strategy, Usd},
 };
 use zipthink_planner::{
@@ -24,17 +24,16 @@ use zipthink_planner::{
     ExpectedCost, History, Original, OutputContract, Purpose, Range, Reason, RequestFacts, Route,
     RouteReason, SelectedRoute, Snapshot, Stage, StageRole, Target, WriteTtl, estimate, select,
 };
-use zipthink_providers::anthropic::messages::Request;
+use zipthink_providers::openai::responses::{MAX_INPUT_TOKENS, Request};
 use zipthink_runtime::{Input, InputOptions, plan_input};
 
-use crate::{dialect::locations, messages::MESSAGES_PATH};
+use crate::route::{API_VERSION, RESPONSES_PATH};
 
 /// The largest request that is planned. A larger one gets a reason code, so
 /// that planning stays cheap beside a live request.
 pub const MAX_PLANNED_BYTES: usize = 256 * 1024;
 /// Eligible ranges listed in one plan; the count covers all of them.
 const MAX_RANGES: usize = 256;
-const ANTHROPIC_VERSION: &str = "2023-06-01";
 
 /// A half-open byte range of the request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -121,8 +120,6 @@ pub struct PlanInput<'a> {
     pub native: &'a NativeEnvelope,
     /// With the request's overrides applied.
     pub policy: &'a EffectivePolicy,
-    /// The `anthropic-version` the caller sent.
-    pub api_version: Option<&'a str>,
     pub bypass: bool,
     pub bypass_revision: u64,
 }
@@ -214,7 +211,10 @@ impl Planner {
         let view = native.view();
         let model = view.model.as_deref().filter(|m| !m.is_empty());
         let model = model.ok_or(unsupported)?;
-        let facts = Request::read(native.bytes()).ok_or(unsupported)?;
+        // As the route reads it. What it would refuse has no bound here.
+        let priced = self.connection.provider.as_str() == OPENAI_PROVIDER;
+        let facts = Request::read(native.bytes(), priced).ok();
+        let continues = facts.as_ref().is_some_and(|f| f.previous.is_some());
         let at = self.clock.now().map_err(|_| "clock_unavailable")?;
         let run = RunId::generate().map_err(|_| "planning_failed")?;
         let trace = TraceId::generate().map_err(|_| "planning_failed")?;
@@ -223,11 +223,8 @@ impl Planner {
 
         let endpoint = Endpoint {
             provider: self.connection.provider.as_str(),
-            endpoint: MESSAGES_PATH,
-            api_version: input
-                .api_version
-                .or(self.connection.api_version.as_deref())
-                .or(Some(ANTHROPIC_VERSION)),
+            endpoint: RESPONSES_PATH,
+            api_version: Some(API_VERSION),
         };
         let resolve = |body: &NativeEnvelope| self.registry.resolve(&endpoint, body);
         let original = resolve(native);
@@ -253,9 +250,11 @@ impl Planner {
         });
 
         let (mut reduced, mut changes) = (None, Vec::new());
-        if let Input::Verified(envelope, record) = plan_input(&context, &InputOptions::local()) {
-            reduced =
-                NativeEnvelope::parse(Protocol::AnthropicMessages, envelope.body().to_vec()).ok();
+        // A request that continues history the provider holds is not edited.
+        if !continues
+            && let Input::Verified(envelope, record) = plan_input(&context, &InputOptions::local())
+        {
+            reduced = NativeEnvelope::parse(native.protocol(), envelope.body().to_vec()).ok();
             changes = record
                 .changes
                 .iter()
@@ -285,7 +284,7 @@ impl Planner {
             local_cleanup: changes,
         });
 
-        // Where the client's cache markers end. Whether it is warm is unknown.
+        // What a cache key covers. Whether it is warm is unknown.
         let stable_prefix = context
             .blocks()
             .iter()
@@ -298,19 +297,21 @@ impl Planner {
             billing: &self.billing,
             model,
             tokenizer: "unrecorded",
-            tier: if facts.fast { "fast" } else { "standard" },
-            locations: locations(facts.inference_geo.as_deref()),
+            tier: Query::TIER,
+            locations: &[Query::LOCATION],
         };
-        let limits = facts.max_input_tokens.zip(facts.max_tokens);
         let stage = |body| Stage {
             role: StageRole::Main,
             body: Body(body),
             target,
             cached: stable_prefix > 0,
             history: History::default(),
-            limits: limits.map(|(max_input_tokens, max_output_tokens)| Limits {
-                max_input_tokens,
-                max_output_tokens,
+            limits: facts.as_ref().map(|facts| Limits {
+                max_input_tokens: match continues {
+                    true => MAX_INPUT_TOKENS,
+                    false => facts.max_input_tokens,
+                },
+                max_output_tokens: facts.max_output_tokens,
                 tools: &[],
             }),
         };

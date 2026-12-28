@@ -296,13 +296,12 @@ async fn metadata_and_no_storage() {
         let headers = [
             ("x-api-key", A.credential),
             ("content-type", "application/json"),
-            ("anthropic-version", "2023-06-01"),
         ];
         let body = support::request(A.source, false);
         let reply = within(support::send(
             &gateway.addr,
             "POST",
-            "/v1/messages",
+            "/v1/responses",
             &headers,
             &body,
         ))
@@ -390,16 +389,15 @@ async fn a_full_disk() {
 /// The connection drops inside a tool call: whether the client acted on it is
 /// unknown, so it is neither retried nor replayed.
 async fn an_uncertain_tool_call() {
-    let start = json!({"type": "message_start", "message": {"id": "msg_tool", "type": "message",
-        "role": "assistant", "model": "mock-small", "content": [], "stop_reason": null,
-        "usage": {"input_tokens": 10, "output_tokens": 1}}});
-    let tool = json!({"type": "content_block_start", "index": 0, "content_block":
-        {"type": "tool_use", "id": "toolu_j04", "name": "deploy", "input": {}}});
+    let start = json!({"type": "response.created", "response": {"id": "resp_tool",
+        "object": "response", "model": "mock-small", "status": "in_progress", "output": []}});
+    let tool = json!({"type": "response.output_item.added", "output_index": 0, "item":
+        {"type": "function_call", "call_id": "call_j04", "name": "deploy", "arguments": ""}});
     let event = |name: &str, data: &Value| format!("event: {name}\ndata: {data}\n\n");
     let (mock, script) = support::mock(json!({"response": {
         "headers": {"content-type": "text/event-stream"},
-        "chunks": [{"text": event("message_start", &start)},
-                   {"text": event("content_block_start", &tool)}],
+        "chunks": [{"text": event("response.created", &start)},
+                   {"text": event("response.output_item.added", &tool)}],
         "disconnect_at": 2
     }}))
     .await;
@@ -407,21 +405,22 @@ async fn an_uncertain_tool_call() {
     let config = root.path().join("config.yaml");
     write_private(&config, &support::settings(&mock.addr().to_string()));
     let gateway = Gateway::start(&config, &[]);
-    let body = json!({"model": "mock-small", "max_tokens": 64, "stream": true,
-        "tools": [{"name": "deploy", "input_schema": {"type": "object"}}],
-        "messages": [{"role": "user", "content": "deploy it"}]})
+    let body = json!({"model": "mock-small", "max_output_tokens": 64, "store": false,
+        "stream": true,
+        "tools": [{"type": "function", "name": "deploy", "parameters": {"type": "object"}}],
+        "input": [{"role": "user", "content": "deploy it"}]})
     .to_string();
     let headers = support::NATIVE_HEADERS;
     let reply = within(support::send(
         &gateway.addr,
         "POST",
-        "/v1/messages",
+        "/v1/responses",
         &headers,
         &body,
     ))
     .await;
     assert!(
-        reply.body.contains("toolu_j04") && !reply.complete,
+        reply.body.contains("call_j04") && !reply.complete,
         "{reply:?}"
     );
     assert_eq!(script.sends(), 1);

@@ -13,16 +13,16 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::Transport;
 use zipthink_runtime::{Coordinator, Limits, Scheduler};
 use zipthink_server::{
-    Authenticator, Controls, ControlsParts, Gateway, Messages, MessagesParts, Planner, Playground,
-    PlaygroundParts, Policies, SelectedTarget, Shutdown, SystemClock, bind, control_api,
-    playground_routes,
+    Authenticator, Controls, ControlsParts, Gateway, NativeRoute, Planner, Playground,
+    PlaygroundParts, Policies, RESPONSES_PATH, RouteParts, SelectedTarget, Shutdown, SystemClock,
+    bind, control_api, playground_routes,
 };
 use zipthink_store::{Persistence, resolve};
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
 
 const PRICES: &str = r#"{"version":"synthetic","synthetic":true,"rows":[
     {"connection":"mock","model":"mock-small","currency":"USD","tier":"standard","location":"global","effective_from":"2026-01-01","per_mtok":{"input":"2","cache_read":"1","cache_write":"3","output":"5"}}]}"#;
-const ANSWER: &str = r#"{"type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":7,"output_tokens":7}}"#;
+const ANSWER: &str = r#"{"object":"response","model":"mock-small","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":7,"output_tokens":7}}"#;
 
 fn project() -> ProjectId {
     ProjectId::new("prj_test").unwrap()
@@ -35,7 +35,7 @@ async fn mock(replies: &[(u16, &str)], delay_ms: u64, repeat: bool) -> (MockServ
         .enumerate()
         .map(|(number, (status, text))| {
             json!({"id": format!("s{number}"), "required": false, "method": "POST",
-                "path": "/v1/messages", "delay_ms": delay_ms,
+                "path": RESPONSES_PATH, "delay_ms": delay_ms,
                 "response": {"status": status, "headers": {"content-type": "application/json"},
                     "chunks": [{"text": text}]}})
         })
@@ -172,8 +172,8 @@ policy:
     .with_policies(Arc::new(policies.await.unwrap()));
     let controls = Arc::new(controls);
     let transport = Transport::new(&connection, Arc::new(|_| None)).unwrap();
-    let messages = Messages::controlled(
-        MessagesParts {
+    let route = NativeRoute::controlled(
+        RouteParts {
             coordinator: Coordinator::new(clock.clone(), Some(ledger.clone())),
             store: store.clone(),
             capture: None,
@@ -200,7 +200,7 @@ policy:
         example: [example.addr(), example.addr()],
         selected: Some(SelectedTarget {
             connection,
-            messages,
+            route,
             prices: RateSheet::parse(PRICES).unwrap(),
             billing: "mock".into(),
             secrets: Arc::new(|_| None),
@@ -242,7 +242,8 @@ fn draft(target: &str, model: &str) -> Value {
 
 #[tokio::test]
 async fn test_h07_2() {
-    let refused = r#"{"type":"error","error":{"type":"authentication_error","message":"no"}}"#;
+    let refused =
+        r#"{"error":{"type":"invalid_request_error","code":"invalid_api_key","message":"no"}}"#;
     let (upstream, script) = mock(&[(200, ANSWER), (401, refused)], 200, false).await;
     let connection = format!(
         "{{alias: mock, provider: mock, base_url: \"http://{}\", auth: {{kind: none}}, models: [mock-small]}}",
@@ -311,8 +312,8 @@ async fn test_h07_2() {
 
     // Without the credential the selected connection is off, and the example
     // still runs with nothing to spend.
-    let connection = "{alias: mock, provider: anthropic, base_url: \"https://api.anthropic.com\", \
-                      auth: {kind: api_key, env: ZIPTHINK_TEST_UNSET}, models: [mock-small]}";
+    let connection = "{alias: mock, provider: openai, base_url: \"https://api.openai.com\", \
+                      auth: {kind: bearer, env: ZIPTHINK_TEST_UNSET}, models: [mock-small]}";
     let browser = gateway(connection, "0.00").await;
     let (_, offered, _) = browser.open("GET", "/playground", &[], "").await;
     assert_eq!(offered["targets"][0]["reason"], Value::Null);

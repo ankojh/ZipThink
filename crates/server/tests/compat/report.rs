@@ -53,7 +53,7 @@ impl Pin {
         fixture.update(digest(&[&c.path])?);
         fixture.update(c.turn.answer.as_bytes());
         let mut adapter = vec![
-            "crates/engine/src/messages.rs",
+            "crates/engine/src/route.rs",
             "crates/engine/src/dialect.rs",
             "crates/engine/src/relay.rs",
             "crates/providers/src/credentials.rs",
@@ -61,17 +61,12 @@ impl Pin {
             "crates/providers/src/sse.rs",
             "crates/server/src/auth.rs",
             "crates/server/src/router.rs",
-            "crates/server/src/messages.rs",
+            "crates/server/src/native.rs",
             "crates/core/src/envelope.rs",
             "crates/core/src/capability.rs",
             "crates/core/src/capability/features.rs",
         ];
         match c.key.endpoint.as_str() {
-            super::MESSAGES_PATH => adapter.extend([
-                "crates/providers/src/anthropic/messages.rs",
-                "crates/providers/src/anthropic/stream.rs",
-                "crates/providers/src/anthropic/blocks.rs",
-            ]),
             super::CHAT_PATH => adapter.extend([
                 "crates/server/src/chat.rs",
                 "crates/engine/src/chat.rs",
@@ -81,6 +76,7 @@ impl Pin {
                 "crates/server/src/responses.rs",
                 "crates/engine/src/responses.rs",
                 "crates/providers/src/openai/responses.rs",
+                "crates/providers/src/openai/blocks.rs",
                 "crates/store/src/responses.rs",
             ]),
             _ => return None,

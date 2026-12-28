@@ -28,7 +28,7 @@ const PRICES: &str = r#"{"version":"free-1","synthetic":true,"rows":[{"connectio
 "per_mtok":{"input":"0","cache_read":"0","cache_write":"0","output":"0"}}]}"#;
 
 const SCENARIO: &str = r#"{"version":1,"name":"example","steps":[{"id":"one","method":"POST",
-"path":"/v1/messages","response":{"status":200,"chunks":[{"text":"{\"content\":[]}"}]}}]}"#;
+"path":"/v1/responses","response":{"status":200,"chunks":[{"text":"{\"object\":\"response\",\"status\":\"completed\",\"output\":[]}"}]}}]}"#;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -50,8 +50,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         project: ProjectId::new("prj_example")?,
         operations: [Operation::Run].into(),
     };
-    let body = r#"{"model":"mock-small","max_tokens":64,
-        "messages":[{"role":"user","content":"Why did the build fail?"}]}"#;
+    let body = r#"{"model":"mock-small","max_output_tokens":64,"store":false,
+        "input":[{"role":"user","content":"Why did the build fail?"}]}"#;
 
     // A wider permission is refused, and nothing is sent.
     let wider = PartialPolicy::from_json(br#"{"version":1,"privacy":{"capture_content":true}}"#)
@@ -60,7 +60,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         policy: Some(wider),
         ..RunOptions::default()
     };
-    let refused = client.run(&caller, Input::messages(body), options).await;
+    let refused = client.run(&caller, Input::responses(body), options).await;
     println!("wider: {}", refused.err().ok_or("was not refused")?);
 
     // An agent that reads no handoff version written here is refused too.
@@ -89,7 +89,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         policy: Some(narrower),
         ..RunOptions::default()
     };
-    let mut answer = client.run(&caller, Input::messages(body), options).await?;
+    let mut answer = client.run(&caller, Input::responses(body), options).await?;
     answer.read_to_end(1 << 20).await?;
     println!("local only: status {}", answer.status());
     client.shutdown().await;

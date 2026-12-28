@@ -45,11 +45,8 @@ test("the pinned OpenAI client sees the provider's answer through the gateway", 
       .replace("provider: mock\n", `provider: mock\n    base_url: ${origin}\n`)
       .replace('project_limit_usd: "0.00"', 'project_limit_usd: "1.00"')
       .replace('max_spend_usd: "0.00"', 'max_spend_usd: "1.00"');
-  const unconfigured = await startGateway(configured);
-  const gateway = await startGateway((config) => `${configured(config)}\nopenai: mock\n`);
+  const gateway = await startGateway(configured);
   try {
-    await expect(observe(`${unconfigured.origin}/v1`)).rejects.toThrow(/openai/);
-
     const through = await observe(`${gateway.origin}/v1`);
     const direct = await observe(`${origin}/v1`);
     expect(through).toEqual(direct);
@@ -60,7 +57,6 @@ test("the pinned OpenAI client sees the provider's answer through the gateway", 
     expect(calls.flatMap((call) => call.id ?? [])).toEqual(["call_a0", "call_b0", "call_a1"]);
   } finally {
     await gateway.stop();
-    await unconfigured.stop();
     provider.close();
   }
 });

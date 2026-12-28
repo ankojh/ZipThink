@@ -24,9 +24,8 @@ import { createServerClient } from "@zipthink/client/server";
 const client = createServerClient({ baseUrl: "http://127.0.0.1:8787", projectKey });
 const { traceId, response } = await client.run(
   {
-    path: "/v1/messages",
-    headers: { "anthropic-version": "2023-06-01" },
-    body: { model, max_tokens: 64, stream: true, messages },
+    path: "/v1/responses",
+    body: { model, max_output_tokens: 64, store: false, stream: true, input },
   },
   { signal }, // aborting cancels the run
 );

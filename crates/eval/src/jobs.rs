@@ -21,7 +21,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tokio::{sync::watch, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
-use zipthink_accounting::{Ledger, Limits, Measurement, RateSheet};
+use zipthink_accounting::{Ledger, Limits, Measurement, Query, RateSheet};
 use zipthink_core::{
     Admission, AttemptId, Clock, EndpointId, ErrorCode, Event, EventSink, Fingerprint,
     IdempotencyKey, JobId, Limit, LimitScope, Measure, NativeEnvelope, Operation, PolicyV1,
@@ -32,7 +32,7 @@ use zipthink_core::{
 };
 use zipthink_decision::{Allowlist, ExpansionRequest, ProvisionalExpansion, ValidatedDecision};
 use zipthink_providers::{Ask, Transport};
-use zipthink_runtime::{Coordinator, Kind, RunSpec, renderer_body};
+use zipthink_runtime::{Coordinator, Kind, RunSpec, helper_request, helper_text, renderer_body};
 
 pub use queue::{Claim, JobQueue};
 pub use review::{
@@ -978,7 +978,7 @@ impl Jobs {
         } = arm.map_err(|error| reason(&error))?;
         let checked = contract.is_some();
         let differences = differences(&original, &sent);
-        let native = NativeEnvelope::parse(Protocol::AnthropicMessages, sent)
+        let native = NativeEnvelope::parse(Protocol::OpenaiResponses, sent)
             .map_err(|_| "request_unreadable")?;
         let price_revision = claim.price_revision.as_deref().unwrap_or_default();
         let digest = Fingerprint::of(&[
@@ -1056,7 +1056,7 @@ impl Jobs {
                 cell.answer
                     .take()
                     .as_deref()
-                    .and_then(variant::text_of)
+                    .and_then(helper_text)
                     .ok_or("invalid_receipt")?
             } else {
                 queue
@@ -1143,7 +1143,7 @@ impl Jobs {
         };
         let mut answer = match record {
             Some(record) => Some(Answer::text(record)),
-            None => answer.and_then(|body| Answer::from_message(body.bytes())),
+            None => answer.and_then(|body| Answer::from_response(body.bytes())),
         };
         let mut undeliverable = false;
         if let Some(decision) = rendered {
@@ -1262,7 +1262,7 @@ impl Jobs {
         };
         let mut answer = match record {
             Some(record) => Some(Answer::text(record)),
-            None => answer.as_deref().and_then(Answer::from_message),
+            None => answer.as_deref().and_then(Answer::from_response),
         };
         let mut explained = None;
         let mut undeliverable = false;
@@ -1360,13 +1360,7 @@ impl Jobs {
                 return Err(reason);
             }
         };
-        let body = serde_json::json!({
-            "model": model,
-            "max_tokens": plan.max_tokens,
-            "stream": false,
-            "system": plan.system,
-            "messages": [{"role": "user", "content": plan.user}],
-        });
+        let body = helper_request(model, plan.max_tokens, plan.system, &plan.user);
         let native = native(body.to_string().into_bytes())?;
         if cell.bound(&native).is_err() {
             return Err("helper_unpriced");
@@ -1431,7 +1425,7 @@ impl Jobs {
         })?;
         rendering.state = RenderState::Failed;
         if let Some(usage) = reply.answer.usage.as_deref() {
-            let measured = Measurement::anthropic_messages(usage);
+            let measured = Measurement::openai_responses(usage);
             let count = |measure| match measure {
                 Measure::Measured(tokens) => Some(tokens),
                 _ => None,
@@ -1508,7 +1502,7 @@ impl Jobs {
             project: self.parts.project.clone(),
             operations: [Operation::Run].into(),
         };
-        let native = NativeEnvelope::opaque(Protocol::AnthropicMessages, &b"{}"[..]);
+        let native = NativeEnvelope::opaque(Protocol::OpenaiResponses, &b"{}"[..]);
         let run = RunRequest::new(trace.clone(), scope, RunHeader::default(), native)?;
         let endpoint = EndpointId::new("v1.compare").map_err(|_| internal())?;
         let fingerprint = Fingerprint::of(&[label.as_bytes()]);
@@ -1541,7 +1535,7 @@ fn extra_model<'a>(
     missing: &'static str,
 ) -> Result<&'a str, &'static str> {
     let ask = Ask {
-        protocol: Protocol::AnthropicMessages,
+        protocol: Protocol::OpenaiResponses,
         model: Some(model.as_str()),
         data_class: DEFAULT_DATA_CLASS,
         origin: None,
@@ -1566,7 +1560,7 @@ fn extra_model<'a>(
 }
 
 fn native(body: Vec<u8>) -> Result<NativeEnvelope, &'static str> {
-    NativeEnvelope::parse(Protocol::AnthropicMessages, body).map_err(|_| "request_unreadable")
+    NativeEnvelope::parse(Protocol::OpenaiResponses, body).map_err(|_| "request_unreadable")
 }
 
 /// An offline arm's request and what it changed.
@@ -1610,15 +1604,8 @@ fn covered(paid: &PaidDeps, model: &str, at_unix_ms: u64) -> bool {
         max_output_tokens: 1,
         tools: &[],
     };
-    let asked = (model, "standard", None);
-    variant::dearest(
-        &paid.prices,
-        &paid.price_connection,
-        asked,
-        &one,
-        at_unix_ms,
-    )
-    .is_ok()
+    let query = Query::standard(&paid.price_connection, model);
+    paid.prices.upper_bound(&query, &one, at_unix_ms).is_ok()
 }
 
 /// The public code of an error, such as `budget_exceeded`.

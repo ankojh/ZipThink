@@ -105,7 +105,7 @@ ids! {
     NativeActionId => "act",
     /// Handle to the block that proves how an action ended.
     EvidenceRef => "evd",
-    /// A local route label such as `v1.messages`.
+    /// A local route label such as `v1.responses`.
     EndpointId => "end",
     /// A bounded event label such as `over_budget`.
     ReasonCode => "reason",

@@ -19,36 +19,39 @@ use zipthink_runtime::{
     Call, Class, Coordinator, Kind, Latency, Limits, Metric, RunSpec, Scheduler,
 };
 use zipthink_server::{
-    Authenticator, Controls, ControlsParts, Gateway, MESSAGES_PATH, Messages, MessagesParts,
-    Operations, OperationsParts, Planner, Shutdown, SystemClock, bind, control_api,
-    messages_routes, metrics_routes,
+    Authenticator, Controls, ControlsParts, Gateway, NativeRoute, Operations, OperationsParts,
+    Planner, RESPONSES_PATH, RouteParts, Shutdown, SystemClock, bind, control_api, metrics_routes,
+    responses_routes,
 };
 use zipthink_store::{ContentError, ContentStore, Persistence, SqliteStore, resolve};
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
 
 const KEY: &str = "zt-test-project-key-0123456789";
-const PRICES: &str = r#"{"version":"synthetic-both","synthetic":true,"rows":[
-    {"connection":"mock","model":"mock-small","currency":"USD","tier":"standard","location":"global","effective_from":"2026-01-01","per_mtok":{"input":"2","cache_read":"1","cache_write":"3","output":"5"}},
-    {"connection":"mock","model":"mock-small","currency":"USD","tier":"standard","location":"us","effective_from":"2026-01-01","per_mtok":{"input":"2","cache_read":"1","cache_write":"3","output":"5"}}]}"#;
+const PRICES: &str = r#"{"version":"synthetic","synthetic":true,"rows":[
+    {"connection":"mock","model":"mock-small","currency":"USD","tier":"standard","location":"global","effective_from":"2026-01-01","per_mtok":{"input":"2","cache_read":"1","cache_write":"3","output":"5"}}]}"#;
 const SECRET: &str = "the launch code is heron-7";
 
 fn project() -> ProjectId {
     ProjectId::new("prj_test").unwrap()
 }
 
+fn answer() -> Value {
+    json!({"object": "response", "model": "mock-small", "status": "completed",
+        "output": [{"type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": "ok"}]}]})
+}
+
 /// An answer that reports its usage, so that its cost is known.
 fn known() -> Value {
-    let body = json!({"type": "message", "role": "assistant",
-        "content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn",
-        "usage": {"input_tokens": 7, "output_tokens": 7,
-            "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}});
+    let mut body = answer();
+    body["usage"] = json!({"input_tokens": 7, "output_tokens": 7,
+        "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0}});
     json!({"headers": {"content-type": "application/json"}, "chunks": [{"text": body.to_string()}]})
 }
 
 /// An answer whose usage is lost: its cost stays unknown.
 fn unknown() -> Value {
-    let body = json!({"type": "message", "role": "assistant",
-        "content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn"});
+    let body = answer();
     json!({"headers": {"content-type": "application/json"}, "chunks": [{"text": body.to_string()}]})
 }
 
@@ -77,7 +80,7 @@ async fn harness(replies: Vec<Value>, limits: Limits, export: bool, allowed: &st
         .into_iter()
         .enumerate()
         .map(|(i, response)| {
-            json!({"id": format!("s{i}"), "method": "POST", "path": "/v1/messages",
+            json!({"id": format!("s{i}"), "method": "POST", "path": RESPONSES_PATH,
                 "response": response})
         })
         .collect();
@@ -141,8 +144,8 @@ async fn harness(replies: Vec<Value>, limits: Limits, export: bool, allowed: &st
     }));
     let scheduler = Scheduler::new(clock.clone(), limits);
     let transport = Transport::new(config.connection("mock").unwrap(), Arc::new(|_| None));
-    let messages = Messages::controlled(
-        MessagesParts {
+    let route = NativeRoute::controlled(
+        RouteParts {
             coordinator: Coordinator::new(clock.clone(), Some(ledger.clone()))
                 .with_scheduler(scheduler.clone(), Class::Live),
             store: store.clone(),
@@ -176,7 +179,7 @@ async fn harness(replies: Vec<Value>, limits: Limits, export: bool, allowed: &st
     let addr = listener.addr().to_string();
     let gateway = Gateway::new(auth)
         .ready(true)
-        .native_routes(messages_routes(messages))
+        .native_routes(responses_routes(route))
         .local_routes(control_api(controls).merge(metrics_routes(operations.clone())));
     tokio::spawn(gateway.serve(listener, Shutdown::new()));
     Harness {
@@ -218,11 +221,9 @@ impl Harness {
     }
 
     async fn post(&self, headers: &[(&str, &str)]) -> (u16, String) {
-        let body = json!({"model": "mock-small", "max_tokens": 64,
-            "messages": [{"role": "user", "content": SECRET}]});
-        let mut all = vec![("anthropic-version", "2023-06-01")];
-        all.extend_from_slice(headers);
-        self.request("POST", MESSAGES_PATH, &all, &body.to_string())
+        let body = json!({"model": "mock-small", "max_output_tokens": 64, "store": false,
+            "input": [{"role": "user", "content": SECRET}]});
+        self.request("POST", RESPONSES_PATH, headers, &body.to_string())
             .await
     }
 
@@ -240,7 +241,7 @@ impl Harness {
                 resumes_task: false,
                 run_id: run.clone(),
                 trace_id: trace.clone(),
-                endpoint: EndpointId::new("v1.messages").unwrap(),
+                endpoint: EndpointId::new("v1.responses").unwrap(),
                 key: None,
                 fingerprint: Fingerprint::of(&[]),
             })
@@ -259,8 +260,8 @@ impl Harness {
         let budget = coordinator.budget(spec, Arc::new(policy), &cancel).unwrap();
         let transport =
             Transport::new(self.config.connection("mock").unwrap(), Arc::new(|_| None)).unwrap();
-        let body = br#"{"model":"mock-small","max_tokens":64,"messages":[]}"#;
-        let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body.to_vec()).unwrap();
+        let body = br#"{"model":"mock-small","max_output_tokens":64,"input":[]}"#;
+        let native = NativeEnvelope::parse(Protocol::OpenaiResponses, body.to_vec()).unwrap();
         let bound = Ok(Reservation {
             amount: Usd::from_nanos(1_000).unwrap(),
             currency: "USD".into(),
@@ -339,14 +340,14 @@ async fn test_j03_1() {
     assert_eq!(seen.attempts.settled, h.attempts("completed").await);
     assert_eq!(seen.attempts.dispatched, 3);
     for latency in Latency::ALL {
-        let key = (latency, "anthropic_messages");
+        let key = (latency, "openai_responses");
         assert!(counts.latency[&key].count >= 1, "{latency:?}");
     }
     assert!(
         counts
             .series
             .keys()
-            .all(|series| series.protocol == "anthropic_messages")
+            .all(|series| series.protocol == "openai_responses")
     );
 
     let series = counts.series.len();

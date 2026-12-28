@@ -80,7 +80,7 @@ async fn admit(store: &dyn RunStore, name: &str) {
 }
 
 fn body(text: &str) -> NativeEnvelope {
-    NativeEnvelope::opaque(Protocol::AnthropicMessages, text.as_bytes())
+    NativeEnvelope::opaque(Protocol::OpenaiResponses, text.as_bytes())
 }
 
 async fn open(
@@ -113,18 +113,17 @@ fn disk(directory: &Path) -> String {
 
 #[tokio::test]
 async fn test_c04_1() {
-    let request = r#"{"model":"m","system":"MARK_SYSTEM",
+    let request = r#"{"model":"m","instructions":"MARK_SYSTEM",
         "metadata":{"user_id":"LEAK_UNLISTED"},"api_key":"LEAK_TOP",
-        "messages":[
+        "input":[
           {"role":"user","content":"MARK_INPUT sk-LEAKPREFIX123456 password=LEAK_ASSIGNED"},
-          {"role":"assistant","content":[{"type":"tool_use","id":"t","name":"http","input":{
-            "query":"MARK_TOOL","password":"LEAK_PASSWORD","headers":{"a":"LEAK_HEADER"},
-            "cmd":"curl -H 'Authorization: Bearer LEAKBEARER12345'"}}]},
-          {"role":"user","content":[{"type":"tool_result","tool_use_id":"t",
-            "content":"MARK_RESULT SERVERKEY-abc {\"Cookie\": \"LEAK_COOKIE\"}"}]},
-          {"role":"assistant","tool_calls":[{"function":{"name":"f","arguments":
-            "{\"q\":\"MARK_ARGUMENT\",\"headers\":{\"a\":\"LEAK_ENCODED\"}}"}}]}]}"#;
-    let response = r#"{"content":[{"type":"text","text":"MARK_RESPONSE"}]}"#;
+          {"type":"custom_tool_call","call_id":"t","name":"http","input":
+            "{\"query\":\"MARK_TOOL\",\"password\":\"LEAK_PASSWORD\",\"headers\":{\"a\":\"LEAK_HEADER\"},\"cmd\":\"curl -H 'Authorization: Bearer LEAKBEARER12345'\"}"},
+          {"type":"custom_tool_call_output","call_id":"t",
+            "output":"MARK_RESULT SERVERKEY-abc {\"Cookie\": \"LEAK_COOKIE\"}"},
+          {"type":"function_call","call_id":"f","name":"f","arguments":
+            "{\"q\":\"MARK_ARGUMENT\",\"headers\":{\"a\":\"LEAK_ENCODED\"}}"}]}"#;
+    let response = r#"{"output":[{"content":[{"type":"output_text","text":"MARK_RESPONSE"}]}]}"#;
     let clock = FakeClock::new();
     let root = tempfile::tempdir().unwrap();
 

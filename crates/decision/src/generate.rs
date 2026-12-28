@@ -1,12 +1,12 @@
 //! Asks the selected main model for a compact record and reads how the call
 //! ended.
 //!
-//! [`prepare`] adds one instruction to the native `system` field, and a reply
+//! [`prepare`] adds one instruction to the native `instructions`, and a reply
 //! format only where a capability row supports it. Every other byte stays as
 //! the client wrote it, and a client that cannot take a record keeps all of
 //! them. The instruction holds contract text, the profile's obligations and
 //! source aliases: never anything the user wrote. [`generate`] looks at the
-//! transport, then the stop reason, and only then at the content.
+//! transport, then how the answer ended, and only then at its text.
 
 use std::{collections::BTreeMap, fmt};
 
@@ -21,25 +21,26 @@ use crate::{
     client::{Audience, ClientContract, NativeReason, Negotiation, negotiate},
     evidence::SourceAliases,
     profiles::{Profile, Slot, StatusRule},
+    reply::{Reply, StopClass},
     types::{Citation, DecisionError, DecisionV1, Reason, Task},
     validate::ValidationFailure,
 };
 
 /// Change the version, and the file, whenever the instruction changes.
-pub const PROMPT_VERSION: &str = "decision.1";
-const TEMPLATE: &str = include_str!("../../../prompts/decision/decision.1.md");
+pub const PROMPT_VERSION: &str = "decision.2";
+const TEMPLATE: &str = include_str!("../../../prompts/decision/decision.2.md");
 /// Change the version, and the file, whenever the repair instruction changes.
-pub const REPAIR_VERSION: &str = "repair.1";
-const REPAIR_TEMPLATE: &str = include_str!("../../../prompts/decision/repair.1.md");
+pub const REPAIR_VERSION: &str = "repair.2";
+const REPAIR_TEMPLATE: &str = include_str!("../../../prompts/decision/repair.2.md");
 /// The major version of `contracts/v1/decision.schema.json`.
 pub const SCHEMA_VERSION: &str = "1";
 const SCHEMA: &str = include_str!("../../../contracts/v1/decision.schema.json");
 
-/// Where a source sits in the request: a block of `system`, or of a message.
-/// Both numbers are 1-based.
+/// Where a source sits in the request: in `instructions`, or in an item of
+/// `input`. Both numbers are 1-based.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Place {
-    pub message: Option<u32>,
+    pub item: Option<u32>,
     pub block: u32,
 }
 
@@ -121,21 +122,15 @@ fn build(context: &RequestContext<'_>) -> Result<Prepared, NativeReason> {
     use NativeReason::{CachedPrefix, UnsupportedRequest};
     let native = context.native;
     // Unique keys, so that the places edited are the ones the provider reads.
-    if native.protocol() != Protocol::AnthropicMessages || NativeFeatures::of(native).is_unparsed()
-    {
+    if native.protocol() != Protocol::OpenaiResponses || NativeFeatures::of(native).is_unparsed() {
         return Err(UnsupportedRequest);
     }
     let bytes = native.bytes();
     let body: Value = serde_json::from_slice(bytes).map_err(|_| UnsupportedRequest)?;
 
-    // Effort sits in `output_config` and says nothing about the reply's form.
+    // How hard the model thinks says nothing about the reply's form.
     let mut shown = body.clone();
-    if let Some(config) = shown["output_config"].as_object_mut() {
-        config.remove("effort");
-        if config.is_empty() {
-            shown["output_config"] = Value::Null;
-        }
-    }
+    shown["reasoning"] = Value::Null;
     let features = features(&shown);
     let client = context.client.clone().with_request(&features);
     let (profile, audience) = match negotiate(context.task, &client) {
@@ -143,28 +138,28 @@ fn build(context: &RequestContext<'_>) -> Result<Prepared, NativeReason> {
         Negotiation::NativeOnly(reason) => return Err(reason),
     };
 
-    // A stop sequence could cut the object, and a prefilled answer is already
-    // another format.
-    let messages = body["messages"].as_array().ok_or(UnsupportedRequest)?;
-    if !body["stop_sequences"].is_null()
-        || messages.last().is_none_or(|m| m["role"] != "user")
-        || !context.sources.iter().all(is_label)
-    {
+    // The model must be answering the user, whose turn a repair can add to.
+    let asked = match &body["input"] {
+        Value::String(_) => true,
+        Value::Array(items) => items.last().is_some_and(|item| item["role"] == "user"),
+        _ => false,
+    };
+    if !asked || !context.sources.iter().all(is_label) {
         return Err(UnsupportedRequest);
     }
-    // A breakpoint in `tools` or `system` stays ahead of what is appended. One
-    // in the messages, or the automatic one, would cover another prefix.
-    if !body["cache_control"].is_null() || messages.iter().any(cached) {
+    // `instructions` come first, so a prefix the request names would change.
+    if !body["prompt_cache_key"].is_null() {
         return Err(CachedPrefix);
     }
 
     let instruction = instruction(profile, context.sources);
-    let mut sent = with_system(bytes, &instruction).ok_or(UnsupportedRequest)?;
+    let mut sent = with_instruction(bytes, &instruction).ok_or(UnsupportedRequest)?;
     let mut format = TextFormat::TextContract;
     if let Some(structured) = context.structured {
         let schema: Value = serde_json::from_str(SCHEMA).map_err(|_| UnsupportedRequest)?;
-        let asked = json!({"type": "json_schema", "schema": schema});
-        shown["output_config"] = json!({ "format": asked });
+        let asked = json!({"type": "json_schema", "name": "decision", "strict": true,
+            "schema": schema});
+        shown["text"] = json!({ "format": asked });
         let resolution = structured
             .registry
             .resolve(&structured.target, &envelope(&shown));
@@ -192,7 +187,7 @@ fn envelope(body: &Value) -> NativeEnvelope {
     if let Some(fields) = body.as_object_mut() {
         fields.retain(|_, value| !value.is_null());
     }
-    NativeEnvelope::opaque(Protocol::AnthropicMessages, body.to_string().into_bytes())
+    NativeEnvelope::opaque(Protocol::OpenaiResponses, body.to_string().into_bytes())
 }
 
 fn features(body: &Value) -> NativeFeatures {
@@ -201,16 +196,6 @@ fn features(body: &Value) -> NativeFeatures {
 
 fn is_label(source: &SourceLabel) -> bool {
     Citation::new(&format!("{}:1", source.alias)).is_some()
-}
-
-fn cached(value: &Value) -> bool {
-    match value {
-        Value::Array(items) => items.iter().any(cached),
-        Value::Object(fields) => {
-            fields.get("cache_control").is_some_and(|c| !c.is_null()) || fields.values().any(cached)
-        }
-        _ => false,
-    }
 }
 
 /// The template with the profile's obligations and the run's source aliases.
@@ -226,12 +211,12 @@ fn instruction(profile: &Profile, sources: &[SourceLabel]) -> String {
     }
     text.push_str(
         "\nCite a source as <alias>:<line> or <alias>:<first>-<last>. Lines are counted from 1 \
-         in that block's own text, or for a document in its data.\n",
+         in that block's own text.\n",
     );
     for source in sources {
-        let place = match source.place.message {
-            Some(message) => format!("message {message}"),
-            None => "system".into(),
+        let place = match source.place.item {
+            Some(item) => format!("input item {item}"),
+            None => "instructions".into(),
         };
         text.push_str(&format!(
             "- {} (revision {}): {place}, content block {}\n",
@@ -280,8 +265,8 @@ fn obligations(rule: &StatusRule) -> String {
 
 /// The request to ask the same model once more, after `sent` was answered by a
 /// record with a format failure. Every byte of `sent` stays. The rejected reply
-/// follows the last message's content as a document, which is data, and the
-/// instruction holds only the field path and reason. `None` unless the failure
+/// follows the last message's content as text that the instruction calls data,
+/// and the instruction holds only the field path and reason. `None` unless the failure
 /// is repairable and there is a record to show.
 pub fn repair_request(failure: &ValidationFailure, sent: &[u8]) -> Option<Vec<u8>> {
     let record = std::str::from_utf8(failure.invalid_record()?).ok()?;
@@ -293,16 +278,21 @@ pub fn repair_request(failure: &ValidationFailure, sent: &[u8]) -> Option<Vec<u8
     let instruction = REPAIR_TEMPLATE
         .replace("{path}", path)
         .replace("{reason}", reason.as_str()?);
-    let document = json!({"type": "document", "title": "rejected_reply", "source":
-        {"type": "text", "media_type": "text/plain", "data": record}});
-    with_document(&with_system(sent, &instruction)?, &document.to_string())
+    let part = json!({"type": "input_text", "text": format!("rejected_reply:\n{record}")});
+    with_part(&with_instruction(sent, &instruction)?, &part.to_string())
 }
 
-/// `body` with `block` last in the content of its last message, a user's.
-fn with_document(body: &[u8], block: &str) -> Option<Vec<u8>> {
-    let messages: Vec<&RawValue> =
-        serde_json::from_str(fields(body)?.get("messages")?.get()).ok()?;
-    let message = fields(messages.last()?.get().as_bytes())?;
+/// `body` with `part` last in the content of its last item, a user's message.
+fn with_part(body: &[u8], part: &str) -> Option<Vec<u8>> {
+    let input = fields(body)?.get("input")?.get();
+    let parts = |text: &str| format!(r#"[{{"type":"input_text","text":{text}}},{part}]"#);
+    if input.starts_with('"') {
+        let start = offset(body, input);
+        let message = format!(r#"[{{"role":"user","content":{}}}]"#, parts(input));
+        return Some(splice(body, start..start + input.len(), message.as_bytes()));
+    }
+    let items: Vec<&RawValue> = serde_json::from_str(input).ok()?;
+    let message = fields(items.last()?.get().as_bytes())?;
     if message.get("role")?.get() != r#""user""# {
         return None;
     }
@@ -310,18 +300,11 @@ fn with_document(body: &[u8], block: &str) -> Option<Vec<u8>> {
     let start = offset(body, content);
     let end = start + content.len();
     match content.as_bytes().first()? {
-        b'"' => {
-            let first = format!(r#"{{"type":"text","text":{content}}}"#);
-            Some(splice(
-                body,
-                start..end,
-                format!("[{first},{block}]").as_bytes(),
-            ))
-        }
+        b'"' => Some(splice(body, start..end, parts(content).as_bytes())),
         b'[' => Some(splice(
             body,
             end - 1..end - 1,
-            format!(",{block}").as_bytes(),
+            format!(",{part}").as_bytes(),
         )),
         _ => None,
     }
@@ -345,56 +328,38 @@ fn insert(bytes: &[u8], open: usize, member: &str) -> Vec<u8> {
     splice(bytes, open + 1..open + 1, format!("{member},").as_bytes())
 }
 
-/// `body` with `instruction` last in `system`; what was there keeps its bytes.
-fn with_system(body: &[u8], instruction: &str) -> Option<Vec<u8>> {
+/// `body` with `instruction` last in `instructions`; what was there keeps its
+/// bytes.
+fn with_instruction(body: &[u8], instruction: &str) -> Option<Vec<u8>> {
     let text = serde_json::to_string(instruction).ok()?;
-    let block = format!(r#"{{"type":"text","text":{text}}}"#);
-    let Some(system) = fields(body)?.get("system").map(|v| v.get()) else {
+    let Some(given) = fields(body)?.get("instructions").map(|v| v.get()) else {
         let open = body.iter().position(|&b| b == b'{')?;
-        return Some(insert(body, open, &format!(r#""system":{text}"#)));
+        return Some(insert(body, open, &format!(r#""instructions":{text}"#)));
     };
-    let start = offset(body, system);
-    let end = start + system.len();
-    Some(match system.as_bytes().first()? {
-        b'"' => {
-            let first = format!(r#"{{"type":"text","text":{system}}}"#);
-            splice(body, start..end, format!("[{first},{block}]").as_bytes())
+    let start = offset(body, given);
+    let end = start + given.len();
+    match given {
+        "null" | r#""""# => Some(splice(body, start..end, text.as_bytes())),
+        _ if given.starts_with('"') => {
+            // Inside the closing quote, after a blank line.
+            let more = format!(r"\n\n{}", &text[1..text.len() - 1]);
+            Some(splice(body, end - 1..end - 1, more.as_bytes()))
         }
-        b'[' => {
-            let empty = system[1..system.len() - 1].trim().is_empty();
-            let comma = if empty { "" } else { "," };
-            splice(body, end - 1..end - 1, format!("{comma}{block}").as_bytes())
-        }
-        b'n' => splice(body, start..end, text.as_bytes()),
-        _ => return None,
-    })
+        _ => None,
+    }
 }
 
-/// `body` with `format` in `output_config`, next to any effort.
+/// `body` with `format` in `text`, next to anything else there.
 fn with_format(body: &[u8], format: &str) -> Option<Vec<u8>> {
     let member = format!(r#""format":{format}"#);
-    let Some(config) = fields(body)?.get("output_config").map(|v| v.get()) else {
+    let Some(config) = fields(body)?.get("text").map(|v| v.get()) else {
         let open = body.iter().position(|&b| b == b'{')?;
-        let config = format!(r#""output_config":{{{member}}}"#);
+        let config = format!(r#""text":{{{member}}}"#);
         return Some(insert(body, open, &config));
     };
-    // An object holding at least the effort; anything else is not touched.
+    // An empty object, or anything else, is not touched.
     let others = fields(config.as_bytes())?;
     (!others.is_empty()).then(|| insert(body, offset(body, config), &member))
-}
-
-/// The provider's stop reason, read before any content.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StopClass {
-    EndTurn,
-    Refusal,
-    /// The output limit or the context window.
-    Limit,
-    ToolUse,
-    Paused,
-    /// None, or one this version does not know.
-    Unknown,
 }
 
 /// A record that parsed. Nothing has checked it against its task, sources or
@@ -451,38 +416,14 @@ pub enum Outcome {
 /// How one call ended, with the usage the provider reported for it.
 #[derive(Debug)]
 pub struct Generated {
-    /// `None` if the response did not arrive whole or is not a message.
+    /// `None` if the response did not arrive whole or is not one.
     pub stop: Option<StopClass>,
     pub outcome: Outcome,
     /// The `usage` object as written.
     pub usage: Option<Vec<u8>>,
 }
 
-#[derive(Deserialize)]
-struct Message<'a> {
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    stop_reason: Option<String>,
-    #[serde(borrow)]
-    content: Vec<&'a RawValue>,
-    #[serde(borrow)]
-    usage: Option<&'a RawValue>,
-}
-
-/// A block's type. No other field of a block is read before it is known to be
-/// the answer, so thinking is never read.
-#[derive(Deserialize)]
-struct Kind {
-    #[serde(rename = "type")]
-    kind: String,
-}
-
-#[derive(Deserialize)]
-struct Text {
-    text: String,
-}
-
-/// Classifies one Messages response. `complete` says that the transport
+/// Classifies one `/v1/responses` answer. `complete` says that the transport
 /// delivered all of `body`.
 pub fn generate(
     profile: &'static Profile,
@@ -490,12 +431,8 @@ pub fn generate(
     complete: bool,
     sources: &dyn SourceAliases,
 ) -> Generated {
-    let message = serde_json::from_slice::<Message>(body).ok();
-    let message = message.filter(|m| m.kind.as_deref().is_none_or(|k| k == "message"));
-    let usage = message
-        .as_ref()
-        .and_then(|m| m.usage)
-        .map(|u| u.get().into());
+    let reply = Reply::read(body);
+    let usage = reply.as_ref().and_then(|r| r.usage).map(|u| u.get().into());
     if !complete {
         return Generated {
             stop: None,
@@ -503,30 +440,22 @@ pub fn generate(
             usage,
         };
     }
-    let Some(message) = message else {
+    let Some(reply) = reply else {
         return Generated {
             stop: None,
             outcome: malformed("", Reason::Malformed, None),
             usage,
         };
     };
-    let stop = match message.stop_reason.as_deref() {
-        Some("end_turn" | "stop_sequence") => StopClass::EndTurn,
-        Some("refusal") => StopClass::Refusal,
-        Some("max_tokens" | "model_context_window_exceeded") => StopClass::Limit,
-        Some("tool_use") => StopClass::ToolUse,
-        Some("pause_turn") => StopClass::Paused,
-        _ => StopClass::Unknown,
-    };
-    let outcome = match stop {
+    let outcome = match reply.stop {
         StopClass::Refusal => Outcome::Refusal,
         StopClass::Limit => Outcome::Limit,
         StopClass::ToolUse => Outcome::NativeAction,
-        StopClass::Paused | StopClass::Unknown => Outcome::Incomplete,
-        StopClass::EndTurn => content(profile, &message.content, sources),
+        StopClass::Unknown => Outcome::Incomplete,
+        StopClass::Finished => content(profile, reply.text, sources),
     };
     Generated {
-        stop: Some(stop),
+        stop: Some(reply.stop),
         outcome,
         usage,
     }
@@ -541,25 +470,10 @@ fn malformed(path: &str, reason: Reason, text: Option<Vec<u8>>) -> Outcome {
 
 fn content(
     profile: &'static Profile,
-    blocks: &[&RawValue],
+    text: Option<String>,
     sources: &dyn SourceAliases,
 ) -> Outcome {
-    let mut texts = Vec::new();
-    let mut other = false;
-    for block in blocks {
-        let kind = serde_json::from_str::<Kind>(block.get()).map(|k| k.kind);
-        match kind.as_deref() {
-            Ok("thinking" | "redacted_thinking") => {}
-            Ok("text") => texts.push(block),
-            Ok(kind) if kind.ends_with("tool_use") => return Outcome::NativeAction,
-            _ => other = true,
-        }
-    }
-    let text = match texts[..] {
-        [block] if !other => serde_json::from_str::<Text>(block.get()).ok(),
-        _ => None,
-    };
-    let Some(Text { text }) = text else {
+    let Some(text) = text else {
         return malformed("", Reason::Malformed, None);
     };
     let bytes = text.into_bytes();

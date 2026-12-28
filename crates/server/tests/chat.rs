@@ -15,7 +15,7 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, openai::chat};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    Authenticator, CHAT_PATH, Gateway, Messages, MessagesParts, Shutdown, SystemClock, bind,
+    Authenticator, CHAT_PATH, Gateway, NativeRoute, RouteParts, Shutdown, SystemClock, bind,
     chat_routes,
 };
 use zipthink_store::{Persistence, resolve};
@@ -63,9 +63,9 @@ fn answers(steps: &[(&str, &[(u64, &str)])]) -> Scenario {
     serde_json::from_value(json!({ "version": 1, "name": "chat", "steps": steps })).unwrap()
 }
 
-/// A gateway whose chat route, if `configured`, is the mock, under a policy
+/// A gateway whose chat route is the mock that `openai` names, under a policy
 /// that allows the connections in `allowed`.
-async fn harness(scenario: Scenario, configured: bool, allowed: &str) -> Harness {
+async fn harness(scenario: Scenario, allowed: &str) -> Harness {
     let clock = Arc::new(SystemClock::default());
     let script = Script::new(scenario).unwrap();
     script.record_requests();
@@ -77,9 +77,9 @@ async fn harness(scenario: Scenario, configured: bool, allowed: &str) -> Harness
         r#"
 version: 1
 project: prj_test
-selected: claude
+selected: primary
 connections:
-  - alias: claude
+  - alias: primary
     provider: mock
     base_url: "http://{address}"
     auth: {{kind: none}}
@@ -116,22 +116,20 @@ policy:
         .await
         .unwrap();
     let transport = Transport::new(config.connection("mock").unwrap(), Arc::new(|_| None));
-    let route = configured.then(|| {
-        let parts = MessagesParts {
-            coordinator: Coordinator::new(clock.clone(), Some(ledger.clone())),
-            store: store.clone(),
-            capture: None,
-            transport: Some(transport.unwrap()),
-            provider: "mock".into(),
-            prices: RateSheet::parse(PRICES).unwrap(),
-            price_connection: "mock".into(),
-            policy,
-            registry: builtin_registry().unwrap(),
-            sink: None,
-            clock,
-        };
-        Messages::chat_completions(parts, None)
-    });
+    let parts = RouteParts {
+        coordinator: Coordinator::new(clock.clone(), Some(ledger.clone())),
+        store: store.clone(),
+        capture: None,
+        transport: Some(transport.unwrap()),
+        provider: "mock".into(),
+        prices: RateSheet::parse(PRICES).unwrap(),
+        price_connection: "mock".into(),
+        policy,
+        registry: builtin_registry().unwrap(),
+        sink: None,
+        clock,
+    };
+    let route = NativeRoute::chat_completions(parts, None);
     let auth = Authenticator::new(project(), Arc::new(FakeClock::new()));
     let auth = Arc::new(auth.with_project_key(KEY).unwrap());
     let listener = bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
@@ -207,7 +205,7 @@ impl Harness {
 #[tokio::test]
 async fn test_i01_1() {
     let scenario = answers(&[("application/json", &[(0, RESPONSE)])]);
-    let gateway = harness(scenario.clone(), true, "claude, mock").await;
+    let gateway = harness(scenario.clone(), "primary, mock").await;
 
     // Unbounded cost and provider-side work are refused before anything is sent.
     for (body, field) in [
@@ -242,7 +240,7 @@ async fn test_i01_1() {
     assert_eq!(sent.path, CHAT_PATH);
     assert_eq!(sent.body, REQUEST.as_bytes());
     for (name, value) in &sent.headers {
-        assert!(!name.starts_with("anthropic-") && name != "authorization");
+        assert!(name != "authorization");
         assert!(!value.windows(KEY.len()).any(|w| w == KEY.as_bytes()));
     }
     assert_eq!(gateway.ended(1).await, ["completed_transport"]);
@@ -261,14 +259,11 @@ async fn test_i01_1() {
     assert_eq!(row.fixture_id.as_deref(), Some("mock-chat-text"));
     assert!(row.allowed_ops.is_empty());
 
-    // Neither a missing OpenAI connection nor one the policy does not list
-    // falls back to another connection.
-    for (configured, allowed) in [(false, "claude, mock"), (true, "claude")] {
-        let refused = harness(scenario.clone(), configured, allowed).await;
-        let (status, _) = refused.post(REQUEST).await;
-        assert_eq!(status / 100, 4, "{configured} {allowed}");
-        assert_eq!(refused.script.sends(), 0, "{configured} {allowed}");
-    }
+    // A connection the policy does not list has no other in its place.
+    let refused = harness(scenario, "primary").await;
+    let (status, _) = refused.post(REQUEST).await;
+    assert_eq!(status / 100, 4);
+    assert_eq!(refused.script.sends(), 0);
 }
 
 #[tokio::test]
@@ -311,7 +306,7 @@ async fn test_i01_2() {
 
     let stream = "text/event-stream";
     let scenario = answers(&[(stream, &[(0, TOOLS)]), (stream, &[(0, &TOOLS[..cut])])]);
-    let gateway = harness(scenario, true, "claude, mock").await;
+    let gateway = harness(scenario, "primary, mock").await;
     assert_eq!(gateway.post(STREAMING).await, (200, TOOLS.into()));
     let first = gateway.ended(1).await;
     assert_eq!(first, ["completed_transport"]);
@@ -356,7 +351,7 @@ async fn test_i01_3() {
         (stream, &[(0, refusal)]),
         (stream, &[(0, head), (20_000, done)]),
     ]);
-    let gateway = harness(scenario, true, "claude, mock").await;
+    let gateway = harness(scenario, "primary, mock").await;
 
     // The client sees the provider's IDs, finish reasons and order.
     assert_eq!(gateway.post(STREAMING).await, (200, TOOLS.into()));

@@ -2,7 +2,7 @@ import { expect, request, test } from "@playwright/test";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { PLANTED_KEY, PROJECT_KEY } from "./gateway";
+import { answered, PLANTED_KEY, PROJECT_KEY } from "./gateway";
 import { rotate, workspace } from "./workspace";
 
 const UPSTREAM_SECRET = "sk-upstream-error-secret-7f3a";
@@ -16,14 +16,8 @@ test("test_j03_2", async ({ browser }) => {
     calls += 1;
     const body =
       calls === 1
-        ? {
-            type: "message",
-            role: "assistant",
-            content: [{ type: "text", text: "ok" }],
-            stop_reason: "end_turn",
-            usage: { input_tokens: 3, output_tokens: 3 },
-          }
-        : { type: "error", error: { type: "api_error", message: UPSTREAM_SECRET } };
+        ? answered("ok")
+        : { error: { type: "server_error", message: UPSTREAM_SECRET, param: null, code: null } };
     res.writeHead(calls === 1 ? 200 : 500, { "content-type": "application/json" });
     res.end(JSON.stringify(body));
   });

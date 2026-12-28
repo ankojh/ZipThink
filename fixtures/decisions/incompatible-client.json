@@ -1,9 +1,12 @@
 {
   "model": "mock-small",
-  "max_tokens": 64,
-  "output_config": {
+  "max_output_tokens": 64,
+  "store": false,
+  "text": {
     "format": {
       "type": "json_schema",
+      "name": "cause",
+      "strict": true,
       "schema": {
         "type": "object",
         "additionalProperties": false,
@@ -18,7 +21,7 @@
       }
     }
   },
-  "messages": [
+  "input": [
     {
       "role": "user",
       "content": "Why did CI fail? Reply in the schema."

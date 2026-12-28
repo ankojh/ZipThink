@@ -102,7 +102,7 @@ async fn run_case(case: &FaultCase) {
         let addr = gateway.addr.clone();
         let body = request("Why did the build fail?", case.request == "stream");
         Some(tokio::spawn(async move {
-            let path = "/v1/messages";
+            let path = "/v1/responses";
             LoopbackClient::send_with(&addr, "POST", path, &NATIVE_HEADERS, body.as_bytes()).await
         }))
     };
@@ -201,7 +201,7 @@ async fn run_case(case: &FaultCase) {
         let reply = within(support::send(
             &restarted.addr,
             "POST",
-            "/v1/messages",
+            "/v1/responses",
             &NATIVE_HEADERS,
             &body,
         ))

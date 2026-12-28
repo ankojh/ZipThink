@@ -283,7 +283,7 @@ impl Remote {
         if (native
             && !matches!(
                 path,
-                "/v1/messages" | "/v1/chat/completions" | "/v1/responses" | "/zipthink/v1/preview"
+                "/v1/chat/completions" | "/v1/responses" | "/zipthink/v1/preview"
             ))
             || !grant.allows(request.method().as_str(), path)
             || (headers.contains_key("x-zipthink-bypass") && grant.role != "admin")

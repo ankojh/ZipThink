@@ -330,13 +330,13 @@ impl Chain {
             self.previous.prose()
         };
         let mut content = vec![
-            json!({"type":"text","text":text}),
-            json!({"type":"text","text":INSTRUCTION}),
+            json!({"type":"input_text","text":text}),
+            json!({"type":"input_text","text":INSTRUCTION}),
         ];
         if self.available() {
-            content.push(json!({"type":"text","text":"Source reference: rule"}));
+            content.push(json!({"type":"input_text","text":"Source reference: rule"}));
         }
-        body["messages"] = json!([{"role":"user","content":content}]);
+        body["input"] = json!([{"role":"user","content":content}]);
         Ok(body.to_string().into_bytes())
     }
 
@@ -344,7 +344,7 @@ impl Chain {
     // never the expected answer or a copy of the original obligations.
     pub fn scripted(&self, request: &NativeEnvelope) -> Result<String, &'static str> {
         let body: Value = serde_json::from_slice(request.bytes()).map_err(|_| INVALID)?;
-        let text = body["messages"][0]["content"][0]["text"]
+        let text = body["input"][0]["content"][0]["text"]
             .as_str()
             .ok_or(INVALID)?;
         let mut reply = json!(Receipt::parse(text).ok_or(INVALID)?);

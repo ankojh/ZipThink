@@ -18,7 +18,7 @@ grants: one the recipient may not read carries no handle.
 `report.schema.json` describes the economics report of one comparison job (`ReportV1`).
 `sdk/sdk.json` states what the embedded Rust interface (`zipthink-sdk`) supports: its own contract version, the run and
 handoff versions, its feature flags and its error codes.
-`examples/messages-request.json` is a native body. ZipThink carries it byte for byte and has no schema for it.
+`examples/responses-request.json` is a native body. ZipThink carries it byte for byte and has no schema for it.
 
 ## Extensibility rules
 

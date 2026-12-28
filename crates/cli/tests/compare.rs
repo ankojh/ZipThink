@@ -51,21 +51,19 @@ fn compare(config: &Path, args: &str) -> Output {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_d04_3() {
-    // The first call is refused; the other eleven are answered.
-    let message = json!({"type": "message", "role": "assistant", "model": "mock-small",
-        "content": [], "stop_reason": "end_turn",
+    // The first call is refused, which does not say whether it was billed. The
+    // other eleven are answered.
+    let message = json!({"object": "response", "model": "mock-small", "status": "completed",
+        "output": [],
         "usage": {"input_tokens": 1, "output_tokens": 1}})
     .to_string();
     let steps: Vec<Value> = (0..12)
         .map(|i| {
             let (status, text) = match i {
-                0 => (
-                    400,
-                    r#"{"type":"error","error":{"type":"invalid_request_error"}}"#,
-                ),
+                0 => (400, r#"{"error":{"type":"invalid_request_error"}}"#),
                 _ => (200, message.as_str()),
             };
-            json!({"id": format!("s{i}"), "method": "POST", "path": "/v1/messages",
+            json!({"id": format!("s{i}"), "method": "POST", "path": "/v1/responses",
                 "response": {"status": status, "chunks": [{"text": text}]}})
         })
         .collect();
@@ -132,10 +130,10 @@ async fn test_d04_3() {
         let text = String::from_utf8(metered.stdout).unwrap();
         assert_eq!(metered.status.code(), Some(1), "{text}");
         assert!(
-            text.contains("11 of 12 cells completed, 1 failed"),
+            text.contains("11 of 12 cells completed, 0 failed, 1 unresolved"),
             "{text}"
         );
-        assert_eq!(text.matches("\"state\":\"failed\"").count(), 1);
+        assert_eq!(text.matches("\"state\":\"unresolved\"").count(), 1);
         assert!(text.contains("MOCK PROVIDER"));
         assert_eq!(script.sends(), 12);
     });

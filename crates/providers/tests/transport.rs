@@ -19,10 +19,15 @@ use zipthink_providers::{
     CancellationToken, SecretLookup, SendRequest, Transport, UpstreamResponse,
 };
 
-const BODY: &[u8] = br#"{ "model" : "mock-small", "messages": [] }"#;
+const BODY: &[u8] = br#"{ "model" : "mock-small", "input": [] }"#;
 
-/// Two connections, `first` with an API key and `second` with a bearer token.
+/// Two connections with a credential each: `second` and any hosted provider
+/// use a bearer token, a mock `first` an API key.
 fn config(provider: &str, first: &str, second: &str) -> InstallationConfig {
+    let kind = match provider {
+        "mock" => "api_key",
+        _ => "bearer",
+    };
     let yaml = format!(
         r#"
 version: 1
@@ -32,9 +37,8 @@ connections:
   - alias: first
     provider: {provider}
     base_url: "{first}"
-    auth: {{kind: api_key, env: FIRST_KEY}}
+    auth: {{kind: {kind}, env: FIRST_KEY}}
     models: [mock-small]
-    api_version: "2023-06-01"
   - alias: second
     provider: {provider}
     base_url: "{second}"
@@ -73,7 +77,7 @@ async fn send(
     data_class: &str,
     origin: Option<&str>,
 ) -> Result<UpstreamResponse, RunError> {
-    let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body.to_vec()).unwrap();
+    let native = NativeEnvelope::parse(Protocol::OpenaiResponses, body.to_vec()).unwrap();
     let trace_id = TraceId::new("trc_test").unwrap();
     let request = SendRequest {
         native: &native,
@@ -96,7 +100,7 @@ async fn simple(t: &Transport, c: &InstallationConfig) -> Result<UpstreamRespons
 async fn mock(step: &str) -> (Arc<Script>, MockServer, String) {
     let scenario = format!(
         r#"{{"version":1,"name":"b02","steps":[
-            {{"id":"one","method":"POST","path":"/v1/messages","required":false,{step}}}]}}"#
+            {{"id":"one","method":"POST","path":"/v1/responses","required":false,{step}}}]}}"#
     );
     let scenario: Scenario = serde_json::from_str(&scenario).unwrap();
     let script = Script::new(scenario).unwrap();
@@ -111,14 +115,14 @@ async fn mock(step: &str) -> (Arc<Script>, MockServer, String) {
 #[tokio::test]
 async fn test_b02_1() {
     let config = config(
-        "anthropic",
+        "openai",
         "https://api.example.test",
         "https://other.example.test:8443",
     );
     let (lookup, calls) = secrets();
     let first = transport(&config, "first", lookup.clone());
     let headers = HeaderMap::new();
-    let unknown_model = br#"{"model":"mock-large","messages":[]}"#;
+    let unknown_model = br#"{"model":"mock-large","input":[]}"#;
     let general = DEFAULT_DATA_CLASS;
     for (body, class, origin, reason) in [
         (BODY, "internal", None, "data_class_not_allowed"),
@@ -144,7 +148,7 @@ async fn test_b02_1() {
         (
             BODY,
             general,
-            Some("https://api.example.test/v1/messages"),
+            Some("https://api.example.test/v1/responses"),
             "origin_mismatch",
         ),
     ] {
@@ -161,7 +165,7 @@ async fn test_b02_1() {
           connections: [{alias: mock, provider: mock, auth: {kind: none}}]}",
     )
     .unwrap();
-    let native = NativeEnvelope::parse(Protocol::AnthropicMessages, BODY.to_vec()).unwrap();
+    let native = NativeEnvelope::parse(Protocol::OpenaiResponses, BODY.to_vec()).unwrap();
     let trace_id = TraceId::new("trc_test").unwrap();
     let error = first
         .send_once(
@@ -182,7 +186,7 @@ async fn test_b02_1() {
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 
     // Plain HTTP is refused for anything but a loopback mock.
-    let plain = self::config("anthropic", "http://127.0.0.1:1", "http://example.test");
+    let plain = self::config("openai", "http://127.0.0.1:1", "http://example.test");
     for connection in &plain.connections {
         assert!(Transport::new(connection, lookup.clone()).is_err());
     }
@@ -191,7 +195,7 @@ async fn test_b02_1() {
 #[tokio::test]
 async fn test_b02_2() {
     let ok = r#""response":{"headers":{"retry-after":"2","set-cookie":"a=b",
-        "anthropic-ratelimit-requests-remaining":"9"},"chunks":[{"text":"{\"a\": "},{"text":"1}"}]}"#;
+        "x-ratelimit-remaining-requests":"9"},"chunks":[{"text":"{\"a\": "},{"text":"1}"}]}"#;
     let (first_script, _first, first_origin) = mock(ok).await;
     let (second_script, _second, second_origin) = mock(ok).await;
     let config = config("mock", &first_origin, &second_origin);
@@ -209,8 +213,8 @@ async fn test_b02_2() {
         ("x-hop", "1"),
         ("host", "evil.test"),
         ("accept-encoding", "gzip"),
-        ("anthropic-beta", "a-1"),
-        ("anthropic-beta", "b-2"),
+        ("accept", "text/event-stream"),
+        ("accept", "application/json"),
     ] {
         headers.append(name, value.parse().unwrap());
     }
@@ -223,7 +227,7 @@ async fn test_b02_2() {
     assert!(
         response
             .headers()
-            .contains_key("anthropic-ratelimit-requests-remaining")
+            .contains_key("x-ratelimit-remaining-requests")
     );
     assert!(!response.headers().contains_key("set-cookie"));
     assert_eq!(response.read_to_end(64).await.unwrap(), br#"{"a": 1}"#);
@@ -240,11 +244,9 @@ async fn test_b02_2() {
         seen,
         [
             "accept-encoding: identity".to_owned(),
-            "accept: */*".to_owned(),
-            "anthropic-beta: a-1".to_owned(),
-            "anthropic-beta: b-2".to_owned(),
-            "anthropic-version: 2023-06-01".to_owned(),
-            "content-length: 42".to_owned(),
+            "accept: application/json".to_owned(),
+            "accept: text/event-stream".to_owned(),
+            "content-length: 39".to_owned(),
             "content-type: application/json".to_owned(),
             format!("host: {}", &first_origin["http://".len()..]),
             "x-api-key: sentinel-FIRST_KEY".to_owned(),
@@ -303,7 +305,7 @@ async fn test_b02_3() {
     use DeliveryState::{Incomplete, NotSent, Unknown};
     let (target, _target_server, target_origin) = mock(r#""response":{}"#).await;
     let redirect = format!(
-        r#""response":{{"status":307,"headers":{{"location":"{target_origin}/v1/messages"}}}}"#
+        r#""response":{{"status":307,"headers":{{"location":"{target_origin}/v1/responses"}}}}"#
     );
     let (redirecting, _redirect_server, redirect_origin) = mock(&redirect).await;
     let (resetting, _reset_server, reset_origin) = mock(r#""fault":"connection_loss""#).await;
@@ -340,7 +342,7 @@ async fn test_b02_3() {
     let error = response.read_to_end(64).await.unwrap_err();
     assert_eq!(outcome(&error), (Incomplete, RetryClass::Ambiguous, ""));
     let second = transport(&config, "second", lookup.clone());
-    let native = NativeEnvelope::parse(Protocol::AnthropicMessages, BODY.to_vec()).unwrap();
+    let native = NativeEnvelope::parse(Protocol::OpenaiResponses, BODY.to_vec()).unwrap();
     let trace_id = TraceId::new("trc_test").unwrap();
     let cancel = CancellationToken::new();
     let request = SendRequest {

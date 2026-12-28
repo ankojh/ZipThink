@@ -105,7 +105,7 @@ async fn admit(store: &SqliteStore, name: &str, n: u32, session: &str) -> (RunId
             resumes_task: false,
             run_id: run.clone(),
             trace_id: TraceId::new(format!("trc_{n}")).unwrap(),
-            endpoint: EndpointId::new("v1.messages").unwrap(),
+            endpoint: EndpointId::new("v1.responses").unwrap(),
             key: None,
             fingerprint: Fingerprint::of(&[]),
         })
@@ -318,8 +318,8 @@ async fn keep(content: &ContentStore, policy: &zipthink_core::PolicyV1, run: &st
         project: project("prj_a"),
         operations: BTreeSet::from([Operation::ReadContent]),
     };
-    let body = json!({ "content": text }).to_string();
-    let body = NativeEnvelope::opaque(Protocol::AnthropicMessages, body.into_bytes());
+    let body = json!({ "input": text }).to_string();
+    let body = NativeEnvelope::opaque(Protocol::OpenaiResponses, body.into_bytes());
     let run = RunId::new(run).unwrap();
     content
         .put(&owner, policy, &run, ContentStage::Request, 0, &body)

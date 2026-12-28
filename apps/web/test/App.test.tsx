@@ -13,11 +13,11 @@ test("test_a01_2: one heading, and no server key in the bundle", () => {
   const headings = screen.getAllByRole("heading", { level: 1 });
   expect(headings.map((heading) => heading.textContent)).toEqual(["ZipThink"]);
 
-  const key = "sk-ant-synthetic-a01-2-must-not-ship";
+  const key = "sk-synthetic-a01-2-must-not-ship";
   const out = mkdtempSync(join(tmpdir(), "zipthink-web-"));
   try {
     execFileSync("npm", ["run", "build", "--", "--outDir", out, "--emptyOutDir"], {
-      env: { ...process.env, NODE_ENV: "production", ANTHROPIC_API_KEY: key },
+      env: { ...process.env, NODE_ENV: "production", OPENAI_API_KEY: key },
       stdio: "pipe",
     });
     const files = readdirSync(out, { recursive: true, withFileTypes: true })

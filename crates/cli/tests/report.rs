@@ -97,11 +97,11 @@ async fn over_http(jobs: Arc<Jobs>, project: &str, job: &str) -> (u16, Value) {
 async fn test_d06_3() {
     // The first call fails after the provider counted its tokens; the other
     // three are answered. No answer says anything about its cache.
-    let answered = json!({"type": "message", "role": "assistant", "model": "mock-small",
-        "content": [], "stop_reason": "end_turn",
+    let answered = json!({"object": "response", "model": "mock-small", "status": "completed",
+        "output": [],
         "usage": {"input_tokens": 10, "output_tokens": 5}})
     .to_string();
-    let failed = json!({"type": "error", "error": {"type": "api_error"},
+    let failed = json!({"error": {"type": "server_error"},
         "usage": {"input_tokens": 1000, "output_tokens": 1000}})
     .to_string();
     let steps: Vec<Value> = (0..4)
@@ -111,7 +111,7 @@ async fn test_d06_3() {
             } else {
                 (200, &answered)
             };
-            json!({"id": format!("s{i}"), "method": "POST", "path": "/v1/messages",
+            json!({"id": format!("s{i}"), "method": "POST", "path": "/v1/responses",
                 "response": {"status": status, "chunks": [{"text": text}]}})
         })
         .collect();

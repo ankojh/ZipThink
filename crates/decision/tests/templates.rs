@@ -116,7 +116,7 @@ fn test_f04_3() {
     };
     let mut run = ci_01();
     let reply = provider(with(json!({})));
-    let diagnosis = run.reply(&reply, "end_turn").unwrap();
+    let diagnosis = run.reply(&reply, "completed").unwrap();
 
     let first = render(&diagnosis, SHORT).unwrap();
     assert_eq!(render(&diagnosis, SHORT).unwrap(), first);

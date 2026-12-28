@@ -9,16 +9,17 @@ use serde_json::{Map, Value};
 use zeroize::Zeroizing;
 
 /// Recorded with each item. Change it when the rules change.
-pub(crate) const RULE: &str = "zipthink.redact.1";
+pub(crate) const RULE: &str = "zipthink.redact.2";
 const REDACTED: &str = "[redacted]";
 
 /// The only object keys kept from a body, its messages and its blocks.
 const ALLOWED: &[&str] = &[
     "model",
     "stream",
+    "max_output_tokens",
+    "max_completion_tokens",
     "max_tokens",
-    "stop_reason",
-    "system",
+    "status",
     "instructions",
     "messages",
     "input",
@@ -29,15 +30,14 @@ const ALLOWED: &[&str] = &[
     "type",
     "content",
     "text",
+    "refusal",
     "id",
     "name",
-    "tool_use_id",
     "tool_call_id",
     "call_id",
     "tool_calls",
     "function",
     "arguments",
-    "is_error",
 ];
 
 static PATTERNS: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
@@ -82,14 +82,16 @@ fn listed(value: Value, secrets: &[String]) -> Value {
         Value::String(text) => Value::String(scrub(text, secrets)),
         Value::Array(items) => items.into_iter().map(|v| listed(v, secrets)).collect(),
         Value::Object(object) => {
-            let tool_use = object.get("type").and_then(Value::as_str) == Some("tool_use");
+            let custom = object.get("type").and_then(Value::as_str) == Some("custom_tool_call");
             let kept = object
                 .into_iter()
                 .filter(|(key, _)| ALLOWED.contains(&key.as_str()))
                 .map(|(key, value)| {
                     let value = match value {
-                        value if tool_use && key == "input" => arguments(value, secrets),
-                        Value::String(text) if key == "arguments" => encoded(text, secrets),
+                        // A custom tool may take JSON text too.
+                        Value::String(text) if key == "arguments" || (custom && key == "input") => {
+                            encoded(text, secrets)
+                        }
                         value => listed(value, secrets),
                     };
                     (key, value)

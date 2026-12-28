@@ -1021,7 +1021,7 @@ fn finish(
             Rejected::Invariant => Finding::FinalCheckFailed,
         }
     })?;
-    NativeEnvelope::parse(Protocol::AnthropicMessages, body.as_slice())
+    NativeEnvelope::parse(Protocol::OpenaiResponses, body.as_slice())
         .map_err(|_| Finding::FinalCheckFailed)?;
     Ok(body)
 }
@@ -1084,8 +1084,8 @@ mod tests {
     ];
 
     fn context(random: &mut Seeded) -> Context {
-        let mut documents = Vec::new();
-        for _ in 0..1 + random.below(2) {
+        let mut items = Vec::new();
+        for number in 0..1 + random.below(2) {
             let ending = ["\n", "\r\n", "\n\n", "\r\n\r\n"][random.below(4)];
             let repeated = PARTS[random.below(PARTS.len())];
             let mut text = String::new();
@@ -1097,14 +1097,12 @@ mod tests {
                 text.push_str(ending);
             }
             text.push_str(&format!("{repeated}{ending}").repeat(random.below(8)));
-            documents.push(json!({"type": "document",
-                "source": {"type": "text", "media_type": "text/plain", "data": text}}));
+            items.push(json!({"type": "function_call_output",
+                "call_id": format!("call_{number}"), "output": text}));
         }
-        documents.push(json!({"type": "text", "text": "Why did the lookup retry?"}));
-        let body = json!({"model": "m", "max_tokens": 16,
-            "messages": [{"role": "user", "content": documents}]})
-        .to_string();
-        let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body.as_bytes()).unwrap();
+        items.push(json!({"role": "user", "content": "Why did the lookup retry?"}));
+        let body = json!({"model": "m", "max_output_tokens": 16, "input": items}).to_string();
+        let native = NativeEnvelope::parse(Protocol::OpenaiResponses, body.as_bytes()).unwrap();
         let grant = Grant {
             destinations: BTreeSet::from([Alias::new("main").unwrap()]),
             ..Grant::default()
@@ -1121,11 +1119,11 @@ mod tests {
     /// Every protected string is still in the body as often as before.
     fn protected_intact(context: &Context, body: &[u8]) -> bool {
         let decoded: serde_json::Value = serde_json::from_slice(body).unwrap();
-        let sent = decoded["messages"][0]["content"].as_array().unwrap();
+        let sent = decoded["input"].as_array().unwrap();
         context.blocks().iter().zip(sent).all(|(block, sent)| {
             let Some(text) = &block.text else { return true };
-            let now = sent["source"]["data"].as_str();
-            let now = now.or(sent["text"].as_str()).unwrap_or_default();
+            let now = sent["output"].as_str();
+            let now = now.or(sent["content"].as_str()).unwrap_or_default();
             // In order, each after the last.
             let mut from = 0;
             block.protected.iter().all(|kept| {

@@ -5,7 +5,7 @@
     {
       "id": "stream",
       "method": "POST",
-      "path": "/v1/messages",
+      "path": "/v1/responses",
       "response": {
         "headers": {"content-type": "text/event-stream"},
         "chunks": [

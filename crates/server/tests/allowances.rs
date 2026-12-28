@@ -130,7 +130,7 @@ async fn admit(store: &SqliteStore, n: u32) -> (RunId, TaskId) {
             resumes_task: false,
             run_id: run.clone(),
             trace_id: TraceId::new(format!("trc_{n}")).unwrap(),
-            endpoint: EndpointId::new("v1.messages").unwrap(),
+            endpoint: EndpointId::new("v1.responses").unwrap(),
             key: None,
             fingerprint: Fingerprint::of(&[]),
         })

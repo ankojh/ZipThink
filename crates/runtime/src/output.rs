@@ -2,7 +2,7 @@
 //! checked text for a person, or a [`HandoffV1`] record for an agent, with no
 //! renderer call.
 //!
-//! [`deliver_output`] is a library path. Live `/v1/messages` traffic does not
+//! [`deliver_output`] is a library path. Live `/v1/responses` traffic does not
 //! use it. It never changes the caller's request and never makes a fallback
 //! call: it says whether one is permitted. It logs nothing.
 
@@ -12,7 +12,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use serde_json::{json, value::RawValue};
+use serde_json::{Value, json, value::RawValue};
 use zipthink_accounting::{Reservation, Unbounded};
 use zipthink_core::{
     ActionReport, BoxFuture, ByteRange, Clock, DeliveryState, ErrorCode, NativeEnvelope, Protocol,
@@ -25,7 +25,7 @@ use zipthink_decision::{
     SourceLabel, Status, StopClass, Task, TemplateId, ValidatedDecision, generate,
     negotiate_handoff, prepare, template, validate, verify_render,
 };
-use zipthink_providers::{Transport, anthropic::messages::Response, header::HeaderMap};
+use zipthink_providers::{Transport, header::HeaderMap, openai::responses::Response};
 
 use crate::{
     attempt::{Admit, Call, Coordinator, Kind},
@@ -168,17 +168,54 @@ pub struct OutputResult {
     pub spent: Accounting,
 }
 
-/// The body of the one renderer call: the instruction and the approved fields.
-pub fn renderer_body(model: &str, request: &ExpansionRequest) -> Vec<u8> {
+/// A request of ZipThink's own: one instruction and one text, answered in one
+/// piece, not stored, at the tier the prices are for. Reasoning counts toward
+/// `max_tokens`, so it is kept low to leave room for the text.
+pub fn helper_request(model: &str, max_tokens: u64, instructions: &str, text: &str) -> Value {
     json!({
         "model": model,
-        "max_tokens": EXPANSION_MAX_TOKENS,
+        "max_output_tokens": max_tokens,
         "stream": false,
-        "system": request.system(),
-        "messages": [{"role": "user", "content": request.user()}],
+        "store": false,
+        "service_tier": "default",
+        "reasoning": {"effort": "low"},
+        "instructions": instructions,
+        "input": [{"role": "user", "content": text}],
     })
-    .to_string()
-    .into_bytes()
+}
+
+/// The text of a finished answer to a [`helper_request`]. A refusal, a cut
+/// answer or a tool call has none.
+pub fn helper_text(body: &[u8]) -> Option<String> {
+    let reply: Value = serde_json::from_slice(body).ok()?;
+    if reply["status"] != "completed" {
+        return None;
+    }
+    let mut text = String::new();
+    for item in reply["output"].as_array()? {
+        match item["type"].as_str()? {
+            "reasoning" => {}
+            "message" => {
+                for part in item["content"].as_array()? {
+                    text.push_str(
+                        part["text"]
+                            .as_str()
+                            .filter(|_| part["type"] == "output_text")?,
+                    );
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(text)
+}
+
+/// The body of the one renderer call: the instruction and the approved fields.
+pub fn renderer_body(model: &str, request: &ExpansionRequest) -> Vec<u8> {
+    let (system, user) = (request.system(), request.user());
+    helper_request(model, EXPANSION_MAX_TOKENS, system, user)
+        .to_string()
+        .into_bytes()
 }
 
 /// Runs a helper call within half of the time the run has left, so that the
@@ -278,7 +315,7 @@ async fn answer(
         Prepared::Native(reason) => return Answered::Native(NativeCause::Contract(reason)),
     };
     let sent = unstreamed(body)
-        .and_then(|body| NativeEnvelope::parse(Protocol::AnthropicMessages, body).ok());
+        .and_then(|body| NativeEnvelope::parse(Protocol::OpenaiResponses, body).ok());
     let Some(sent) = sent else {
         let reason = zipthink_decision::NativeReason::UnsupportedRequest;
         return Answered::Native(NativeCause::Contract(reason));
@@ -504,7 +541,7 @@ async fn expand(
     };
     let request = ExpansionRequest::new(decision, &allowed).ok()?;
     let body = renderer_body(renderer.model, &request);
-    let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body).ok()?;
+    let native = NativeEnvelope::parse(Protocol::OpenaiResponses, body).ok()?;
     let bound = (renderer.price)(&native);
     // The client's headers belong to the main connection.
     let headers = HeaderMap::new();

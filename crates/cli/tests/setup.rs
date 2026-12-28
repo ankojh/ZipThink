@@ -11,7 +11,7 @@ use std::{
 use serde_json::{Value, json};
 use zipthink_core::{InstallationConfig, builtin_registry, config};
 
-const MARKER: &str = "sk-ant-MARKER-4f9c2b";
+const MARKER: &str = "sk-MARKER-4f9c2b";
 
 fn run(args: &[&str], config: &Path, key: Option<&str>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_zipthink"));
@@ -19,9 +19,9 @@ fn run(args: &[&str], config: &Path, key: Option<&str>) -> Output {
         .args(args)
         .arg("--config")
         .arg(config)
-        .env_remove("ANTHROPIC_API_KEY");
+        .env_remove("OPENAI_API_KEY");
     if let Some(key) = key {
-        command.env("ANTHROPIC_API_KEY", key);
+        command.env("OPENAI_API_KEY", key);
     }
     command.output().unwrap()
 }
@@ -103,8 +103,8 @@ fn test_a06_2() {
     ] {
         let (code, report) = report(&path, key);
         assert_eq!(code, Some(0), "the mock stays usable");
-        assert_eq!(check(&report, "connections.claude.credential").0, status);
-        assert_eq!(report["connections"][1]["env_name"], "ANTHROPIC_API_KEY");
+        assert_eq!(check(&report, "connections.codex.credential").0, status);
+        assert_eq!(report["connections"][1]["env_name"], "OPENAI_API_KEY");
     }
     // Neither the value, a part of it nor its length reaches either stream.
     for args in [
@@ -121,17 +121,14 @@ fn test_a06_2() {
 
     // The lookup is asked only for configured names, never for unsupported auth.
     let registry = builtin_registry().unwrap();
-    let text = config::EXAMPLE_CONFIG.replace("kind: api_key", "kind: subscription_token");
+    let text = config::EXAMPLE_CONFIG.replace("kind: bearer", "kind: subscription_token");
     let unsupported = InstallationConfig::from_yaml(text.as_bytes()).unwrap();
     let rows = unsupported.readiness(&registry, &|name| panic!("looked up {name}"));
     assert_eq!(json!(rows[1].status), "unsupported");
     assert!(!rows[1].usable() && rows[0].usable());
 
     // A pasted key is rejected by field, not repeated.
-    write(
-        &path,
-        &[("env: ANTHROPIC_API_KEY", &format!("env: {MARKER}"))],
-    );
+    write(&path, &[("env: OPENAI_API_KEY", &format!("env: {MARKER}"))]);
     let out = run(&["doctor", "--offline", "--json"], &path, None);
     assert_eq!(out.status.code(), Some(2));
     let said = String::from_utf8(out.stdout).unwrap();
@@ -172,7 +169,7 @@ fn test_a06_3() {
     let live = format!("https://{address}");
     let edits = [
         ("provider: mock", mock.as_str()),
-        ("https://api.anthropic.com", live.as_str()),
+        ("https://api.openai.com", live.as_str()),
     ];
 
     write(&path, &edits);
@@ -181,17 +178,17 @@ fn test_a06_3() {
     assert_eq!(usable["selected"], "mock");
     assert_eq!(check(&usable, "connections.mock.models").0, "warning");
 
-    let selected = [edits[0], edits[1], ("selected: mock", "selected: claude")];
+    let selected = [edits[0], edits[1], ("selected: mock", "selected: codex")];
     write(&path, &selected);
     let out = run(&["doctor", "--offline"], &path, None);
     assert_eq!(out.status.code(), Some(3));
     let said = String::from_utf8(out.stdout).unwrap();
-    assert!(said.contains("ANTHROPIC_API_KEY") && said.contains("variable_missing"));
+    assert!(said.contains("OPENAI_API_KEY") && said.contains("variable_missing"));
     // A key alone grants nothing.
     let (code, ungranted) = report(&path, Some(MARKER));
     assert_eq!(code, Some(3));
     assert_eq!(
-        check(&ungranted, "connections.claude.policy").1,
+        check(&ungranted, "connections.codex.policy").1,
         "not_allowed_by_policy"
     );
 

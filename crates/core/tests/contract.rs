@@ -30,11 +30,11 @@ fn scope() -> Scope {
 }
 
 fn parse(bytes: &[u8]) -> NativeEnvelope {
-    NativeEnvelope::parse(Protocol::AnthropicMessages, bytes).unwrap()
+    NativeEnvelope::parse(Protocol::OpenaiResponses, bytes).unwrap()
 }
 
 fn request(header: RunHeader) -> RunRequest {
-    let native = parse(&contract("examples/messages-request.json"));
+    let native = parse(&contract("examples/responses-request.json"));
     RunRequest::new(TraceId::generate().unwrap(), scope(), header, native).unwrap()
 }
 
@@ -49,17 +49,17 @@ fn ready<T>(future: impl Future<Output = T>) -> T {
 #[test]
 fn test_a02_1() {
     let compact =
-        br#"{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"},{"type":"tool_result","content":"x"},{"type":"new_block","content":"y"}]}]}"#;
+        br#"{"model":"m","input":[{"role":"user","content":[{"type":"input_text","text":"hi"}]},{"type":"function_call_output","output":"x"},{"type":"new_block","content":"y"}]}"#;
     let spaced = br#"{ "model" : "m",
-        "messages" : [ { "role" : "user", "content" : [ { "type" : "text", "text" : "hi" },
-        { "type" : "tool_result", "content" : "x" }, { "type" : "new_block", "content" : "y" } ] } ] }"#;
+        "input" : [ { "role" : "user", "content" : [ { "type" : "input_text", "text" : "hi" } ] },
+        { "type" : "function_call_output", "output" : "x" }, { "type" : "new_block", "content" : "y" } ] }"#;
     let (a, b) = (parse(compact), parse(spaced));
     assert_eq!(a.view(), b.view());
     assert_eq!(a.bytes(), compact);
     assert_eq!(b.bytes(), spaced);
     assert_eq!(
         b.block_bytes(0).unwrap(),
-        br#"{ "type" : "text", "text" : "hi" }"#
+        br#"{ "type" : "input_text", "text" : "hi" }"#
     );
     let kinds: Vec<_> = a.view().blocks.iter().map(|block| block.kind).collect();
     assert_eq!(
@@ -69,8 +69,8 @@ fn test_a02_1() {
     assert!(!format!("{a:?} {:?}", a.view()).contains("hi"));
     assert!(
         NativeEnvelope::parse(
-            Protocol::AnthropicMessages,
-            &br#"{"messages":[],"messages":[]}"#[..]
+            Protocol::OpenaiResponses,
+            &br#"{"input":[],"input":[]}"#[..]
         )
         .is_err()
     );
@@ -115,7 +115,7 @@ fn test_a02_2() {
     assert!(std::error::Error::source(&error).is_none());
     assert_eq!(error.upstream_body().unwrap().bytes(), body.as_bytes());
 
-    let response = parse(br#"{"content":[{"type":"text","text":"All tests pass."}]}"#)
+    let response = parse(br#"{"output":[{"type":"message","content":[{"type":"output_text","text":"All tests pass."}]}]}"#)
         .with_upstream(Upstream {
             status: 200,
             request_id: None,
@@ -132,7 +132,7 @@ impl Provider for FixedProvider {
     fn send(&self, request: RunRequest) -> BoxFuture<'_, Result<NativeEnvelope, RunError>> {
         Box::pin(async move {
             self.0.lock().unwrap().push(request.run_id().clone());
-            Ok(parse(br#"{"content":[]}"#))
+            Ok(parse(br#"{"output":[]}"#))
         })
     }
 }
@@ -195,7 +195,7 @@ fn test_a02_3() {
     round_trip::<BriefV1>("brief");
     round_trip::<ContextRequest>("context-request");
     round_trip::<zipthink_decision::DecisionV1>("decision");
-    let native = contract("examples/messages-request.json");
+    let native = contract("examples/responses-request.json");
     assert_eq!(first.native().bytes(), native);
     assert_eq!(first.native().view().blocks.len(), 4);
     let meta = serde_json::to_string(&first.meta()).unwrap();

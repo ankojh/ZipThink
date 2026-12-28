@@ -131,14 +131,12 @@ class Serving:
         """One call as a client of the proxy makes it."""
         body = {
             "model": "mock-small",
-            "max_tokens": 64,
-            "messages": [{"role": "user", "content": "Say that the install works."}],
+            "max_output_tokens": 64,
+            "store": False,
+            "input": [{"role": "user", "content": "Say that the install works."}],
         }
-        headers = {
-            "authorization": f"Bearer {PROJECT_KEY}",
-            "anthropic-version": "2023-06-01",
-        }
-        self.json("POST", "/v1/messages", body, headers)
+        headers = {"authorization": f"Bearer {PROJECT_KEY}"}
+        self.json("POST", "/v1/responses", body, headers)
 
     def assets(self, names) -> dict[str, str]:
         """The digest of each web file as this server serves it."""

@@ -135,7 +135,7 @@ pub(crate) fn check(
     match (before, counting.count(body)) {
         (Some(before), Some(after)) if after >= before => Err(Rejected::NoGain),
         (Some(_), Some(after)) => {
-            let parses = NativeEnvelope::parse(Protocol::AnthropicMessages, body).is_ok();
+            let parses = NativeEnvelope::parse(Protocol::OpenaiResponses, body).is_ok();
             let exact = expanded.is_some_and(|expanded| expanded == original);
             match parses && exact {
                 true => Ok(after),

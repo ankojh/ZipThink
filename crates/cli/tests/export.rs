@@ -53,7 +53,7 @@ async fn test_i05_3() {
             resumes_task: false,
             run_id: run.clone(),
             trace_id: trace.clone(),
-            endpoint: EndpointId::new("v1.messages").unwrap(),
+            endpoint: EndpointId::new("v1.responses").unwrap(),
             key: None,
             fingerprint: Fingerprint::of(&[]),
         })

@@ -62,13 +62,12 @@ export class SseDecoder {
   }
 }
 
-/** Whether an event ends a provider's answer, in any of the three native protocols. */
+/** Whether an event ends a provider's answer, in either native protocol. */
 export function endsAnswer({ data }: SseEvent): boolean {
   if (data === "[DONE]") return true;
   try {
     const { type } = JSON.parse(data) as { type?: unknown };
     return (
-      type === "message_stop" ||
       type === "error" ||
       type === "response.completed" ||
       type === "response.incomplete" ||

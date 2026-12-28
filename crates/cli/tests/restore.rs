@@ -26,7 +26,7 @@ fn path(path: &Path) -> &str {
 async fn test_j04_3() {
     // The second call loses the provider, and stays without a receipt.
     let answer = support::answer("Done.")["response"].clone();
-    let step = |id: &str| json!({"id": id, "method": "POST", "path": "/v1/messages"});
+    let step = |id: &str| json!({"id": id, "method": "POST", "path": "/v1/responses"});
     let mut steps: Vec<Value> = ["a", "lost", "b", "c"].map(step).into();
     for (index, step) in steps.iter_mut().enumerate() {
         match index {

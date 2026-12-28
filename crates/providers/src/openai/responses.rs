@@ -8,8 +8,10 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 use zipthink_core::{ActionLog, EvidenceRef, NativeActionId, Reported, Trust};
 
-use super::chat::{FRAMING_TOKENS, MAX_ITEMS, Refusal, action_id};
-use crate::anthropic::{messages::Stop, stream::StreamCall};
+use super::{
+    Stop, StreamCall,
+    chat::{FRAMING_TOKENS, MAX_ITEMS, Refusal, action_id},
+};
 use crate::sse::Frames;
 
 /// The largest input any priced model accepts, so also the most that a request
@@ -238,6 +240,11 @@ pub struct Response {
 impl Response {
     pub fn read(body: &[u8]) -> Self {
         Self::of(&serde_json::from_slice(body).unwrap_or_default())
+    }
+
+    /// The model answered, whole or cut off.
+    pub fn is_answer(&self) -> bool {
+        self.is_response && matches!(self.status, Status::Completed | Status::Incomplete)
     }
 
     fn of(fields: &Value) -> Self {

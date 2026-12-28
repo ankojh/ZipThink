@@ -139,7 +139,7 @@ async fn serve(
     let head = exchange.head().await.map_err(|_| Lost)?;
     let mut reply = hyper::Response::builder()
         .status(head.status)
-        .header("request-id", head.request_id);
+        .header("x-request-id", head.request_id);
     for (name, value) in head.headers {
         reply = reply.header(name, value);
     }

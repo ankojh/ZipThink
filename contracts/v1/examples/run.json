@@ -6,7 +6,7 @@
   "run_id": "run_example",
   "trace_id": "trc_example",
   "native": {
-    "protocol": "anthropic_messages",
+    "protocol": "openai_responses",
     "byte_len": 312,
     "block_count": 4
   },

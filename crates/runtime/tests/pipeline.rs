@@ -66,9 +66,12 @@ fn replies(case: &str) -> Vec<Value> {
     names
         .map(|name| {
             let reply = &cases["replies"][name.as_str().unwrap()];
-            let stop = reply["stop_reason"].as_str().unwrap_or("end_turn");
-            let body = json!({"type": "message", "role": "assistant", "stop_reason": stop,
-                "content": [{"type": "text", "text": reply["text"]}],
+            let part = match reply["refusal"].as_str() {
+                Some(refusal) => json!({"type": "refusal", "refusal": refusal}),
+                None => json!({"type": "output_text", "text": reply["text"]}),
+            };
+            let body = json!({"object": "response", "status": "completed",
+                "output": [{"type": "message", "role": "assistant", "content": [part]}],
                 "usage": {"input_tokens": 7, "output_tokens": 7}});
             json!({"status": reply["status"].as_u64().unwrap_or(200),
                 "chunks": [{"text": body.to_string()}]})
@@ -138,7 +141,7 @@ async fn harness(case: &str, options: &Options) -> Harness {
         .iter()
         .enumerate()
         .map(|(i, response)| {
-            json!({"id": format!("s{i}"), "method": "POST", "path": "/v1/messages",
+            json!({"id": format!("s{i}"), "method": "POST", "path": "/v1/responses",
                 "response": response})
         })
         .collect();
@@ -208,7 +211,7 @@ policy:
             resumes_task: false,
             run_id: run.clone(),
             trace_id: trace.clone(),
-            endpoint: EndpointId::new("v1.messages").unwrap(),
+            endpoint: EndpointId::new("v1.responses").unwrap(),
             key: None,
             fingerprint: Fingerprint::of(&[]),
         })
@@ -237,7 +240,7 @@ policy:
     let caller = SourceCaller::new(scope, session, run.clone(), Duration::from_secs(60));
     let mut log = ActionLog::new(project(), None);
     if options.open_action {
-        log.request(0, NativeActionId::new("toolu_1").unwrap());
+        log.request(0, NativeActionId::new("call_1").unwrap());
     }
     Harness {
         coordinator,
@@ -255,7 +258,7 @@ policy:
 }
 
 fn request() -> NativeEnvelope {
-    NativeEnvelope::parse(Protocol::AnthropicMessages, REQUEST.as_bytes().to_vec()).unwrap()
+    NativeEnvelope::parse(Protocol::OpenaiResponses, REQUEST.as_bytes().to_vec()).unwrap()
 }
 
 /// One combined run. `sources` receives a handle on the run's source store.
@@ -277,6 +280,7 @@ async fn run(
     let destination = Alias::new("mock").unwrap();
     let grant = Grant {
         destinations: BTreeSet::from([destination.clone()]),
+        attachments: BTreeSet::from([(0, None)]),
         ..Grant::default()
     };
     let guard = RunSources::open(
@@ -433,7 +437,7 @@ async fn test_g03_1() {
 
     // Compressor, main, renderer, in that order.
     assert_eq!(h.script.sends(), 3);
-    assert!(sent(&h, 0).contains("\"max_tokens\":2048"));
+    assert!(sent(&h, 0).contains("\"max_output_tokens\":2048"));
     // The brief dropped the text, not the constraint.
     assert!(!sent(&h, 1).contains(EVIDENCE));
     assert!(sent(&h, 1).contains(CONSTRAINT));

@@ -351,7 +351,7 @@ fn units(context: &Context) -> (Vec<Unit>, Vec<Unit>) {
 
 /// The things that must match, besides the bytes. Destinations are one set for
 /// a whole request.
-type Scope = (Source, Option<Role>, Trust, u32);
+type Scope = (Source, Option<Role>, Trust);
 
 /// Units with equal scope and raw bytes, in the order of their first copy.
 fn groups(context: &Context, units: &[Unit]) -> Vec<Vec<Unit>> {
@@ -362,7 +362,7 @@ fn groups(context: &Context, units: &[Unit]) -> Vec<Vec<Unit>> {
         .iter()
         .map(|b| {
             let next = scopes.len();
-            let scope = (b.source, b.role, b.trust, b.anchors.segment);
+            let scope = (b.source, b.role, b.trust);
             *scopes.entry(scope).or_insert(next)
         })
         .collect();

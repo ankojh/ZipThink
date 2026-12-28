@@ -49,7 +49,7 @@ impl Jobs {
         let mut used = BTreeSet::new();
         for case in suite.cases().iter().filter(|c| c.split() == Split::HeldOut) {
             let request = original_request(&case.provider_input(), &controls);
-            let Ok(native) = NativeEnvelope::parse(Protocol::AnthropicMessages, request) else {
+            let Ok(native) = NativeEnvelope::parse(Protocol::OpenaiResponses, request) else {
                 continue;
             };
             if let Some(features) = NativeFeatures::of(&native).features() {

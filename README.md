@@ -1,7 +1,7 @@
 # ZipThink
 
-A local gateway between your tools and a model provider: it forwards Anthropic
-and OpenAI requests, records what each run cost, and shows it in a web app and a
+A local gateway between your tools and a model provider: it forwards OpenAI
+requests, records what each run cost, and shows it in a web app and a
 CLI. It ships in observe mode with a built-in mock provider, so it runs with no
 account and no key.
 
@@ -36,14 +36,21 @@ spending caps of zero refuse it. To try one, stop `serve`, set both
 configuration, start it again, and from another shell with the same key:
 
 ```sh
-curl -s http://127.0.0.1:8787/v1/messages \
-  -H "authorization: Bearer $ZIPTHINK_API_KEY" -H 'anthropic-version: 2023-06-01' \
-  -H 'content-type: application/json' \
-  -d '{"model":"mock-small","max_tokens":64,"messages":[{"role":"user","content":"hello"}]}'
+curl -s http://127.0.0.1:8787/v1/responses \
+  -H "authorization: Bearer $ZIPTHINK_API_KEY" -H 'content-type: application/json' \
+  -d '{"model":"mock-small","max_output_tokens":64,"store":false,"input":"hello"}'
 ```
 
 Stop `serve`, then `zipthink inspect TRACE_ID` shows the same run and cost as the
 web app. The trace ID is in the server's `request` line and in the web app.
+
+## Use it with OpenAI
+
+Export `OPENAI_API_KEY` where `serve` runs. In the configuration, list a priced
+model such as `gpt-6-luna` under the `codex` connection, add `codex` to
+`policy.privacy.allowed_connections`, set `selected: codex` and set both limits.
+A request then also needs `"service_tier":"default"`. OpenAI bills these calls
+to the key; a ChatGPT or Codex subscription does not cover them.
 
 ## Operating it
 

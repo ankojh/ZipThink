@@ -15,30 +15,6 @@ use serde_json::{Map, Value};
 
 use crate::envelope::{NativeEnvelope, Protocol};
 
-/// Anthropic-defined tool types that the *caller* runs, each with the most
-/// input tokens its definition is documented to add. A dated version that the
-/// pricing page gives no figure for is not listed, so it is refused like a
-/// hosted tool.
-/// <https://platform.claude.com/docs/en/about-claude/pricing#specific-tool-pricing>
-pub const CALLER_TOOLS: [(&str, u64); 6] = [
-    ("bash_20250124", 325),
-    ("text_editor_20250728", 974),
-    // "466-499" of system prompt plus "about 735" per definition.
-    ("computer_20251124", 1_234),
-    ("computer_20250124", 1_234),
-    // "About 4,590" on the dearest model.
-    ("computer_toolset_20260801", 4_590),
-    // "About 6,670", and "about 880" more with every optional member.
-    ("browser_toolset_20260801", 7_550),
-];
-
-/// The documented overhead of a caller-run Anthropic tool type, or `None` for
-/// any other type.
-pub fn caller_tool_tokens(kind: &str) -> Option<u64> {
-    let found = CALLER_TOOLS.iter().find(|(name, _)| *name == kind);
-    found.map(|(_, tokens)| *tokens)
-}
-
 /// A block type or request flag. The declaration order is the canonical order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -261,77 +237,9 @@ impl Walk {
             self.add(Feature::Stream);
         }
         match protocol {
-            Protocol::AnthropicMessages => self.messages(&body),
             Protocol::OpenaiChatCompletions => self.chat(&body),
             Protocol::OpenaiResponses => self.responses(&body),
         }
-    }
-
-    // Anthropic Messages.
-
-    fn messages(&mut self, body: &Map<String, Value>) -> Read {
-        for (key, value) in body {
-            match key.as_str() {
-                "model" | "stream" | "max_tokens" | "temperature" | "top_p" | "top_k"
-                | "stop_sequences" | "metadata" | "service_tier" => {}
-                "system" => self.content(value, Self::text_block)?,
-                "messages" => {
-                    for message in array(value)? {
-                        let message = object(message)?;
-                        only(message, &["role", "content"])?;
-                        if !matches!(text(message, "role"), Some("user" | "assistant")) {
-                            return Err(UNKNOWN);
-                        }
-                        self.content(message.get("content").ok_or(UNKNOWN)?, Self::block)?;
-                    }
-                }
-                "tools" => {
-                    for tool in array(value)? {
-                        let tool = object(tool)?;
-                        only(
-                            tool,
-                            &[
-                                "type",
-                                "name",
-                                "description",
-                                "input_schema",
-                                "cache_control",
-                            ],
-                        )?;
-                        // Any other type has no evidence: it may run at the provider.
-                        if tool.get("type").is_some_and(|t| t != "custom") {
-                            return Err(UNKNOWN);
-                        }
-                        self.cached(tool)?;
-                    }
-                    self.add(Feature::Tools);
-                }
-                "tool_choice" => {
-                    only(
-                        object(value)?,
-                        &["type", "name", "disable_parallel_tool_use"],
-                    )?;
-                    self.add(Feature::ToolChoice);
-                }
-                "thinking" => {
-                    let thinking = object(value)?;
-                    only(thinking, &["type", "budget_tokens", "display"])?;
-                    if text(thinking, "type") != Some("disabled") {
-                        self.add(Feature::Reasoning);
-                    }
-                }
-                "output_config" => {
-                    let config = object(value)?;
-                    only(config, &["format"])?;
-                    if let Some(format) = config.get("format") {
-                        self.format(format, &["type", "schema"])?;
-                    }
-                }
-                "cache_control" => self.add(Feature::CacheControl),
-                _ => return Err(UNKNOWN),
-            }
-        }
-        Ok(())
     }
 
     /// A string is one text block; otherwise every item goes to `item`.
@@ -342,87 +250,6 @@ impl Walk {
         }
         for block in array(value)? {
             item(self, object(block)?)?;
-        }
-        Ok(())
-    }
-
-    fn cached(&mut self, map: &Map<String, Value>) -> Read {
-        if let Some(control) = map.get("cache_control").filter(|c| !c.is_null()) {
-            only(object(control)?, &["type", "ttl"])?;
-            self.add(Feature::CacheControl);
-        }
-        Ok(())
-    }
-
-    fn text_block(&mut self, block: &Map<String, Value>) -> Read {
-        only(block, &["type", "text", "cache_control"])?;
-        if text(block, "type") != Some("text") {
-            return Err(UNKNOWN);
-        }
-        self.add(Feature::Text);
-        self.cached(block)
-    }
-
-    /// A block allowed inside a tool result.
-    fn result_block(&mut self, block: &Map<String, Value>) -> Read {
-        match text(block, "type") {
-            Some("text") => return self.text_block(block),
-            Some("image") => {
-                only(block, &["type", "source", "cache_control"])?;
-                self.source(block, &["base64"])?;
-                self.add(Feature::Image);
-            }
-            Some("document") => {
-                only(
-                    block,
-                    &["type", "source", "title", "context", "cache_control"],
-                )?;
-                self.source(block, &["base64", "text"])?;
-                self.add(Feature::Document);
-            }
-            _ => return Err(UNKNOWN),
-        }
-        self.cached(block)
-    }
-
-    /// A source carried in the request, not a URL or a stored file.
-    fn source(&mut self, block: &Map<String, Value>, types: &[&str]) -> Read {
-        let source = object(block.get("source").ok_or(UNKNOWN)?)?;
-        only(source, &["type", "media_type", "data"])?;
-        if text(source, "type").is_some_and(|t| types.contains(&t)) {
-            Ok(())
-        } else {
-            Err(UNKNOWN)
-        }
-    }
-
-    fn block(&mut self, block: &Map<String, Value>) -> Read {
-        match text(block, "type") {
-            // Opaque: carried byte for byte, so its fields do not matter.
-            Some("thinking" | "redacted_thinking") => self.add(Feature::Signed),
-            Some("tool_use") => {
-                only(block, &["type", "id", "name", "input", "cache_control"])?;
-                self.add(Feature::ToolUse);
-                self.cached(block)?;
-            }
-            Some("tool_result") => {
-                only(
-                    block,
-                    &[
-                        "type",
-                        "tool_use_id",
-                        "content",
-                        "is_error",
-                        "cache_control",
-                    ],
-                )?;
-                if let Some(content) = block.get("content") {
-                    self.content(content, Self::result_block)?;
-                }
-                self.add(Feature::ToolResult);
-                self.cached(block)?;
-            }
-            _ => return self.result_block(block),
         }
         Ok(())
     }
@@ -578,6 +405,7 @@ impl Walk {
                 | "top_p"
                 | "metadata"
                 | "user"
+                | "service_tier"
                 | "parallel_tool_calls" => {}
                 "instructions" => {
                     value.as_str().ok_or(UNKNOWN)?;

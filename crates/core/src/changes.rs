@@ -58,7 +58,7 @@ pub struct SourceRange {
     pub id: String,
     /// `replaced`, `kept` (the replacement needs it) or `evidence`.
     pub role: String,
-    /// The block's structural position, such as `messages.0.p1`.
+    /// The block's structural position, such as `input.0.p1`.
     pub block: String,
     /// UTF-8 bytes of the block's decoded text.
     pub start: u64,

@@ -1,21 +1,21 @@
 # OpenAI Responses and continuation
 
-`POST /v1/responses` sends your request to the OpenAI connection unchanged,
-once, and returns the items or events unchanged. Nothing is edited, run,
-optimized or retried. Limits, policies, spending, capture, traces and bypass
-work as for Messages.
+`POST /v1/responses` is the main route. It sends your request to the `selected`
+connection once, and returns the items or events unchanged. Your request goes
+unchanged too, unless a workload with a promotion approval shortens its input.
+Nothing is run or retried. For limits, spending and errors see
+[forwarding](../02-observe/forward-responses-and-provider-errors.md).
 
 ## Set up
 
-Use the `openai:` connection as for
-[Chat Completions](support-openai-chat-completions-natively.md). OpenAI stores a
+Name an OpenAI connection with `selected:`. OpenAI stores a
 response unless the request says `store: false`, so storing is off until you
 allow it:
 
 ```yaml
-openai: gpt
+selected: codex
 connections:
-  - alias: gpt
+  - alias: codex
     provider: openai
     base_url: https://api.openai.com
     auth: {kind: bearer, env: OPENAI_API_KEY}
@@ -37,7 +37,7 @@ client.responses.create(
 Without `allow_stored_responses`, every request must say `store: false`; a
 request that leaves `store` out is refused. ZipThink never adds or changes the
 field. With `privacy.storage: none` only `store: false` works and nothing can
-be continued. Without storing, send earlier items back in `input` yourself.
+be continued. A request that continues one is never shortened. Without storing, send earlier items back in `input` yourself.
 
 ## Continuing a response
 
@@ -56,7 +56,8 @@ turn names another model, the bound assumes a full context window.
 - `max_output_tokens`.
 - On a paid connection, `service_tier: "default"`, no cache lifetime settings
   and no fields ZipThink does not list.
-- Function and custom tools only. No `background`, `conversation`, `prompt`,
+- Function and custom tools only. The Codex CLI also sends hosted tools and
+  leaves out some of the fields above, so it cannot use this route as it is. No `background`, `conversation`, `prompt`,
   `context_management`, `item_reference`, hosted tools, or files given by ID or
   URL.
 - Images, files and `reasoning` or `compaction` items have no local size limit,

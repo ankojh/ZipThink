@@ -18,8 +18,8 @@ mod connections;
 mod controls;
 mod error;
 mod listener;
-mod messages;
 mod metrics;
+mod native;
 mod playground;
 mod policies;
 mod promotions;
@@ -44,21 +44,21 @@ pub use connections::connection_routes;
 pub use controls::control_api;
 pub use error::LocalError;
 pub use listener::{Listener, Shutdown, SystemClock, bind};
-pub use messages::{MESSAGES_BODY_LIMIT, messages_routes};
 pub use metrics::{
     Alert, AlertChange, OperationSnapshot, Operations, OperationsParts, metrics_routes,
     operations_routes,
 };
+pub use native::NATIVE_BODY_LIMIT;
 pub use playground::{Playground, PlaygroundParts, SelectedTarget, playground_routes};
 pub use privacy::{content_routes, privacy_routes};
 pub use reports::reports_routes;
-pub use responses::{RESPONSES_PATH, responses_routes};
+pub use responses::responses_routes;
 pub use reviews::reviews_routes;
 pub use router::{Access, Gateway, MAX_REQUEST_BYTES, TRACE_HEADER};
 pub use traces::{MAX_PAGE_LIMIT, trace_routes};
 /// The service behind these routes, which `zipthink-engine` holds.
 pub use zipthink_engine::{
     AllowableChanges, Bypass, CandidateRoute, Change, Controls, ControlsParts, LiveRoute,
-    MAX_PLANNED_BYTES, MESSAGES_PATH, Messages, MessagesParts, Plan, PlanInput, Planner, Policies,
-    Projection, Promotions, ProtectedCounts, Revisions, SESSION_HEADER, Span, TASK_HEADER,
+    MAX_PLANNED_BYTES, NativeRoute, Plan, PlanInput, Planner, Policies, Projection, Promotions,
+    ProtectedCounts, RESPONSES_PATH, Revisions, RouteParts, SESSION_HEADER, Span, TASK_HEADER,
 };

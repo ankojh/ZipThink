@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { PROJECT_KEY, startGateway, type Gateway } from "./gateway";
+import { answered, asks, respond, startGateway, type Gateway } from "./gateway";
 
 const PRIVATE = "private-h06-marker";
 
@@ -16,17 +16,7 @@ test.beforeAll(async () => {
     request.on("end", () => {
       calls += 1;
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(
-        JSON.stringify({
-          id: "msg",
-          type: "message",
-          role: "assistant",
-          model: "mock-small",
-          content: [{ type: "text", text: "Done." }],
-          stop_reason: "end_turn",
-          usage: { input_tokens: 10, output_tokens: 2 },
-        }),
-      );
+      response.end(JSON.stringify(answered("Done.")));
     });
   });
   await new Promise<void>((done) => mock.listen(0, "127.0.0.1", done));
@@ -51,19 +41,7 @@ test.afterAll(async () => {
 });
 
 async function run(): Promise<string> {
-  const answer = await fetch(`${gateway.origin}/v1/messages`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": PROJECT_KEY,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: "mock-small",
-      max_tokens: 16,
-      messages: [{ role: "user", content: `Why did CI fail? ${PRIVATE}` }],
-    }),
-  });
+  const answer = await respond(gateway.origin, asks(`Why did CI fail? ${PRIVATE}`));
   return answer.headers.get("x-zipthink-trace-id")!;
 }
 

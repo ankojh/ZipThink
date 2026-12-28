@@ -1,7 +1,7 @@
 # Account for subscriptions and local inference
 
 A connection's `accounting` is `metered` (the default), `subscription` or
-`local`. Mock and Anthropic connections are always metered. A subscription takes
+`local`. Mock and OpenAI connections are always metered. A subscription takes
 `auth: {kind: none}`: no login is stored and no account is read. Only metered
 calls are priced or held by the ledger. An observation grants nothing; a paid
 helper still needs a budget.

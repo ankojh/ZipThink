@@ -16,7 +16,7 @@ use serde_json::{Value, value::RawValue};
 use zipthink_core::{
     Field, NativeEnvelope, Protocol, Role, RunError, RunId, TraceId, Trust, policy::Alias,
 };
-use zipthink_providers::anthropic::blocks::{self, BlockIndex, Kind, NativeText};
+use zipthink_providers::openai::blocks::{self, BlockIndex, Kind, NativeText};
 
 use crate::protect::{Protected, Reason, protect};
 
@@ -212,7 +212,7 @@ pub enum Source {
     Assistant,
     ToolCall,
     ToolOutput,
-    /// A document, also when a user message wraps it.
+    /// A file, or user text that the [`Grant`] says came from one.
     Attachment,
     Signed,
     Media,
@@ -260,26 +260,29 @@ pub struct Grant {
     /// The trust of tool output. Everything else is always untrusted.
     pub tool_trust: Trust,
     pub edits: EditPolicy,
+    /// User text the server itself made from attached files: the index in
+    /// `input`, and in that item's `content` unless it is a string. The protocol
+    /// has no text file block, so nothing in a body can say this.
+    pub attachments: BTreeSet<(usize, Option<usize>)>,
 }
 
 /// The position of a block in the native body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NativePath {
     pub field: Field,
-    /// Index in `messages` or in the `system` array.
+    /// Index in `input`.
     pub item: Option<usize>,
     /// Index in a message's `content` array.
     pub part: Option<usize>,
-    /// Index in a tool result's `content` array.
+    /// Index in a tool result's `output` array.
     pub nested: Option<usize>,
 }
 
 impl fmt::Display for NativePath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self.field {
-            Field::System => "system",
-            Field::Messages => "messages",
-            _ => "content",
+            Field::Instructions => "instructions",
+            _ => "input",
         })?;
         for (name, index) in [("", self.item), ("p", self.part), ("n", self.nested)] {
             if let Some(index) = index {
@@ -309,10 +312,7 @@ impl fmt::Display for BlockId {
 /// Where something stands relative to the prompt cache.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Anchors {
-    /// The number of cache breakpoints before it, in the provider's order
-    /// (tools, system, messages). Do not join content of different segments.
-    pub segment: u32,
-    /// A breakpoint follows or ends it, so changing it breaks a cached prefix.
+    /// The request names a cached prefix to reuse, so changing this breaks it.
     pub cached: bool,
 }
 
@@ -403,7 +403,7 @@ pub struct Context {
 }
 
 impl Context {
-    /// Indexes and classifies a `/v1/messages` request. An error means the
+    /// Indexes and classifies a `/v1/responses` request. An error means the
     /// caller sends the body unchanged. An envelope that was not parsed has no
     /// blocks, so nothing in it is eligible.
     pub fn index(
@@ -414,7 +414,7 @@ impl Context {
     ) -> Result<Self, RunError> {
         let index = blocks::index(body, trace)?;
         let current = current_request(&index);
-        let mut cache = Cache::read(body.bytes());
+        let cached = asks_cache(body.bytes());
         let destinations = Arc::new(grant.destinations.clone());
         let mut found: Vec<Block> = Vec::new();
         for (number, native) in index.blocks.iter().enumerate() {
@@ -449,7 +449,13 @@ impl Context {
                     part: native.path.part,
                     nested,
                 };
-                let source = source(native.kind, kind, native.role, path, current);
+                let mut source = source(native.kind, kind, native.role, path, current);
+                let place = path.item.map(|item| (item, path.part));
+                if matches!(source, Source::CurrentRequest | Source::UserHistory)
+                    && place.is_some_and(|place| grant.attachments.contains(&place))
+                {
+                    source = Source::Attachment;
+                }
                 let decoded = text.and_then(|t| Text::decode(body.bytes(), t.span.clone()));
                 let exact = match (source, text, &decoded) {
                     (Source::Instructions, ..) => Some(Reason::Instructions),
@@ -502,14 +508,10 @@ impl Context {
                     text: decoded,
                     exact,
                     protected,
-                    anchors: cache.next(&body.bytes()[span]),
+                    anchors: Anchors { cached },
                 });
             }
-            if native.kind == Kind::ToolResult && !texts.is_empty() {
-                cache.pass(raw);
-            }
         }
-        let cached = cache.finish(&mut found);
         Ok(Self {
             body: body.clone(),
             index,
@@ -642,7 +644,6 @@ impl Context {
             destinations: self.destinations.clone(),
             anchors: block.map_or(
                 Anchors {
-                    segment: 0,
                     cached: self.cached,
                 },
                 |b| b.anchors,
@@ -651,13 +652,13 @@ impl Context {
     }
 }
 
-/// The first message of the request being answered: the last user turn that
+/// The first item of the request being answered: the last user turn that
 /// says something besides tool results, with the user turns just before it.
 fn current_request(index: &BlockIndex) -> Option<usize> {
     let mut roles = BTreeMap::new();
     let mut last = None;
     for block in &index.blocks {
-        if let (Field::Messages, Some(item)) = (block.path.field, block.path.item) {
+        if let (Field::Input, Some(item)) = (block.path.field, block.path.item) {
             roles.insert(item, block.role);
             // Media inside a tool result is not something the user said.
             let said = block.kind != Kind::ToolResult && block.nested.is_none();
@@ -681,14 +682,14 @@ fn source(
     current: Option<usize>,
 ) -> Source {
     let instructions =
-        path.field == Field::System || matches!(role, Some(Role::System | Role::Developer));
+        path.field == Field::Instructions || matches!(role, Some(Role::System | Role::Developer));
     match (outer, kind) {
         _ if instructions => Source::Instructions,
         (Kind::ToolUse, _) => Source::ToolCall,
         (Kind::Signed, _) => Source::Signed,
         (_, Kind::File) => Source::Attachment,
         (_, Kind::Image) => Source::Media,
-        (Kind::ToolResult, Kind::Text | Kind::ToolResult) if role == Some(Role::User) => {
+        (Kind::ToolResult, Kind::Text | Kind::ToolResult) if role == Some(Role::Tool) => {
             Source::ToolOutput
         }
         (Kind::Text, _) => match role {
@@ -701,14 +702,14 @@ fn source(
     }
 }
 
-/// The parts of a tool result's array content, relative to its raw value.
+/// The parts of a tool result's array output, relative to its raw value.
 fn parts(kind: Kind, raw: &[u8]) -> Vec<(Range<usize>, Kind)> {
     if kind != Kind::ToolResult {
         return Vec::new();
     }
     let fields: BTreeMap<String, &RawValue> = serde_json::from_slice(raw).unwrap_or_default();
     let parts: Vec<&RawValue> = fields
-        .get("content")
+        .get("output")
         .and_then(|c| serde_json::from_str(c.get()).ok())
         .unwrap_or_default();
     parts
@@ -717,9 +718,9 @@ fn parts(kind: Kind, raw: &[u8]) -> Vec<(Range<usize>, Kind)> {
             let start = part.get().as_ptr() as usize - raw.as_ptr() as usize;
             let value: Value = serde_json::from_str(part.get()).unwrap_or_default();
             let kind = match value.get("type").and_then(Value::as_str) {
-                Some("text") => Kind::Text,
-                Some("image") => Kind::Image,
-                Some("document") => Kind::File,
+                Some("input_text" | "output_text") => Kind::Text,
+                Some("input_image") => Kind::Image,
+                Some("input_file") => Kind::File,
                 _ => Kind::Opaque,
             };
             (start..start + part.get().len(), kind)
@@ -727,76 +728,12 @@ fn parts(kind: Kind, raw: &[u8]) -> Vec<(Range<usize>, Kind)> {
         .collect()
 }
 
-fn marked(value: &Value) -> bool {
-    value.get("cache_control").is_some_and(|c| !c.is_null())
-}
-
-fn breakpoints(value: &Value) -> u32 {
-    let own = u32::from(marked(value));
-    own + match value {
-        Value::Array(items) => items.iter().map(breakpoints).sum(),
-        Value::Object(fields) => fields.values().map(breakpoints).sum(),
-        _ => 0,
-    }
-}
-
-/// Counts cache breakpoints as blocks are visited in the provider's order.
-struct Cache {
-    before: u32,
-    /// Breakpoints this walk knows the place of.
-    known: u32,
-    /// All of them, wherever they are.
-    total: u32,
-    /// A top-level `cache_control` caches up to the last block.
-    automatic: bool,
-}
-
-impl Cache {
-    fn read(body: &[u8]) -> Self {
-        let value: Value = serde_json::from_slice(body).unwrap_or_default();
-        let tools = value.get("tools").and_then(Value::as_array);
-        let tools = tools.map_or(0, |t| t.iter().filter(|t| marked(t)).count());
-        let tools = u32::try_from(tools).unwrap_or(u32::MAX);
-        let automatic = marked(&value);
-        Self {
-            before: tools,
-            known: tools + u32::from(automatic),
-            total: breakpoints(&value),
-            automatic,
-        }
-    }
-
-    fn next(&mut self, block: &[u8]) -> Anchors {
-        let anchors = Anchors {
-            segment: self.before,
-            cached: false,
-        };
-        self.pass(block);
-        anchors
-    }
-
-    /// The breakpoint of this object itself, if it has one.
-    fn pass(&mut self, object: &[u8]) {
-        if serde_json::from_slice::<Value>(object).is_ok_and(|v| marked(&v)) {
-            self.before += 1;
-            self.known += 1;
-        }
-    }
-
-    /// Marks what a breakpoint covers. One in a place this walk does not know
-    /// covers everything and keeps every block apart.
-    fn finish(self, blocks: &mut [Block]) -> bool {
-        let unknown = self.total > self.known;
-        for (order, block) in blocks.iter_mut().enumerate() {
-            if unknown {
-                block.anchors = Anchors {
-                    segment: u32::try_from(order).unwrap_or(u32::MAX),
-                    cached: true,
-                };
-            } else {
-                block.anchors.cached = self.automatic || block.anchors.segment < self.before;
-            }
-        }
-        self.total > 0
-    }
+/// Whether the request names a prompt cache to reuse. The provider matches
+/// whole prefixes, so every block may be part of one.
+/// <https://developers.openai.com/api/docs/guides/prompt-caching>
+fn asks_cache(body: &[u8]) -> bool {
+    let fields: BTreeMap<String, &RawValue> = serde_json::from_slice(body).unwrap_or_default();
+    fields
+        .get("prompt_cache_key")
+        .is_some_and(|key| key.get() != "null")
 }

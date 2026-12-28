@@ -1,9 +1,9 @@
-//! Where the tool calls, results, media and signed state of a `/v1/messages`
+//! Where the tool calls, results, media and signed state of a `/v1/responses`
 //! body lie, as byte ranges of the original. Nothing is copied or rebuilt.
 //!
 //! A body may be changed only inside a [`Kind::Text`] block that is not
 //! `protected`, or inside the quotes of an `editable` [`NativeText`] (the text
-//! of a tool result or of a plain-text document). Everything else, listed here
+//! of a tool result). Everything else, listed here
 //! or not (tool definitions, parameters, punctuation), must reach the provider
 //! byte for byte.
 
@@ -12,8 +12,8 @@ use std::{collections::BTreeMap, ops::Range};
 use serde::de::{Deserializer as _, Error as _, MapAccess, Visitor};
 use serde_json::value::RawValue;
 use zipthink_core::{
-    ActionLog, BlockKind, BlockPath, DeliveryState, ErrorCode, EvidenceRef, Field, NativeActionId,
-    NativeEnvelope, Protocol, Reported, Role, RunError, TraceId, Trust,
+    BlockKind, BlockPath, DeliveryState, ErrorCode, Field, NativeActionId, NativeEnvelope,
+    Protocol, Reported, Role, RunError, TraceId,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,9 +22,8 @@ pub enum Kind {
     ToolUse,
     ToolResult,
     Image,
-    /// A document or an uploaded file.
     File,
-    /// `thinking` and `redacted_thinking`.
+    /// `reasoning` and `compaction`, which hold encrypted state.
     Signed,
     /// A type or shape this version does not know.
     Opaque,
@@ -35,18 +34,19 @@ pub enum Kind {
 pub struct NativeBlock {
     /// Index in the envelope's `view().blocks`.
     pub block: usize,
-    /// Index in a tool result's `content`, for an image or file inside one.
+    /// Index in a tool result's `output`, for an image or file inside one.
     pub nested: Option<usize>,
     pub path: BlockPath,
     pub role: Option<Role>,
     pub kind: Kind,
     /// The block's raw JSON value in the original bytes.
     pub span: Range<usize>,
-    /// The raw JSON of a tool call's `input`.
+    /// The raw JSON of a call's `arguments`, or of a custom call's `input`.
     pub input: Option<Range<usize>>,
-    /// A call's `id` or a result's `tool_use_id`, if usable as metadata.
+    /// The `call_id` of a call or a result, if usable as metadata.
     pub native_id: Option<NativeActionId>,
-    /// What a result says about its call. It is a claim, not a receipt.
+    /// Set for a result. The protocol has no error flag, so an output is taken
+    /// as success. It is a claim, not a receipt.
     pub reported: Option<Reported>,
     /// Must never be transformed.
     pub protected: bool,
@@ -57,7 +57,7 @@ pub struct NativeBlock {
 pub struct NativeText {
     /// Index in [`BlockIndex::blocks`] of the block that holds it.
     pub block: usize,
-    /// Index in a tool result's `content` array.
+    /// Index in a tool result's `output` array.
     pub part: Option<usize>,
     /// The raw JSON string in the original bytes, with its quotes.
     pub span: Range<usize>,
@@ -71,8 +71,8 @@ pub struct BlockIndex {
     pub blocks: Vec<NativeBlock>,
     /// The readable strings, in source order.
     pub texts: Vec<NativeText>,
-    /// The number of `messages`, which is the turn an answer to them takes.
-    pub messages: u32,
+    /// The number of `input` items, which is the turn an answer to them takes.
+    pub items: u32,
 }
 
 type Object<'a> = BTreeMap<String, &'a RawValue>;
@@ -87,12 +87,12 @@ fn string(fields: &Object<'_>, key: &str) -> Option<String> {
 
 fn kind_of(name: Option<&str>) -> Kind {
     match name {
-        Some("text") => Kind::Text,
-        Some("tool_use") => Kind::ToolUse,
-        Some("tool_result") => Kind::ToolResult,
-        Some("image") => Kind::Image,
-        Some("document" | "container_upload") => Kind::File,
-        Some("thinking" | "redacted_thinking") => Kind::Signed,
+        Some("input_text" | "output_text") => Kind::Text,
+        Some("function_call" | "custom_tool_call") => Kind::ToolUse,
+        Some("function_call_output" | "custom_tool_call_output") => Kind::ToolResult,
+        Some("input_image") => Kind::Image,
+        Some("input_file") => Kind::File,
+        Some("reasoning" | "compaction") => Kind::Signed,
         _ => Kind::Opaque,
     }
 }
@@ -130,57 +130,43 @@ fn is_string(value: &RawValue) -> bool {
     value.get().starts_with('"')
 }
 
-/// The data of a plain-text document with nothing that refers into it.
-fn document<'a>(fields: &Object<'a>) -> Option<&'a RawValue> {
-    let known = ["type", "source", "title", "context", "cache_control"];
-    let source = strict(fields.get("source")?.get())?;
-    let data = *source.get("data")?;
-    (only(fields, &known)
-        && string(fields, "type").as_deref() == Some("document")
-        && only(&source, &["type", "media_type", "data"])
-        && string(&source, "type").as_deref() == Some("text")
-        && is_string(data))
-    .then_some(data)
+/// Whether a text part has nothing beside its text. Annotations and unknown
+/// fields may refer to the exact text.
+fn is_plain(part: &Object<'_>) -> bool {
+    let empty = part
+        .get("annotations")
+        .is_none_or(|list| matches!(list.get(), "[]" | "null"));
+    empty && only(part, &["type", "text", "annotations"])
 }
 
-/// The strings of a tool result, and whether all of it is a known shape.
+/// The strings of a tool result, and whether all of it is a known shape. An
+/// `id` may name what the provider holds, so a result with one is not clear.
 fn result_texts(raw: &[u8]) -> (Vec<(Option<usize>, &RawValue)>, bool) {
-    let known = [
-        "type",
-        "tool_use_id",
-        "content",
-        "is_error",
-        "cache_control",
-    ];
     let Some(fields) = std::str::from_utf8(raw).ok().and_then(strict) else {
         return (Vec::new(), false);
     };
-    let mut clear = only(&fields, &known);
-    let Some(&content) = fields.get("content") else {
+    let mut clear = only(&fields, &["type", "call_id", "output", "status"]);
+    let Some(&output) = fields.get("output") else {
         return (Vec::new(), clear);
     };
-    if is_string(content) {
-        return (vec![(None, content)], clear);
+    if is_string(output) {
+        return (vec![(None, output)], clear);
     }
-    let parts: Vec<&RawValue> = serde_json::from_str(content.get()).unwrap_or_default();
+    let parts: Vec<&RawValue> = serde_json::from_str(output.get()).unwrap_or_default();
     let mut texts = Vec::new();
     for (number, part) in parts.into_iter().enumerate() {
         let Some(part) = strict(part.get()) else {
             clear = false;
             continue;
         };
-        match string(&part, "type").as_deref() {
-            Some("text") if only(&part, &["type", "text", "cache_control"]) => {
+        match kind_of(string(&part, "type").as_deref()) {
+            Kind::Text if is_plain(&part) => {
                 match part.get("text").filter(|text| is_string(text)) {
                     Some(&text) => texts.push((Some(number), text)),
                     None => clear = false,
                 }
             }
-            Some("image") => {}
-            Some("document") => match document(&part) {
-                Some(data) => texts.push((Some(number), data)),
-                None => clear = false,
-            },
+            Kind::Image | Kind::File => {}
             _ => clear = false,
         }
     }
@@ -193,17 +179,37 @@ fn span(bytes: &[u8], value: &RawValue) -> Range<usize> {
     start..start + value.get().len()
 }
 
-/// Indexes a request or a whole response. A body of another protocol cannot be
-/// converted: it is refused here, before anything is sent.
+/// The role of a block. An item that is not a message names none.
+fn role_of(path: BlockPath, role: Option<Role>, kind: Kind) -> Option<Role> {
+    match kind {
+        Kind::ToolUse | Kind::Signed => Some(Role::Assistant),
+        Kind::ToolResult => Some(Role::Tool),
+        // A bare `input` string is the user's.
+        _ if path.field == Field::Input && path.item.is_none() => Some(Role::User),
+        _ => role,
+    }
+}
+
+/// Indexes a request. A body of another protocol cannot be converted: it is
+/// refused here, before anything is sent.
 pub fn index(envelope: &NativeEnvelope, trace: &TraceId) -> Result<BlockIndex, RunError> {
-    if envelope.protocol() != Protocol::AnthropicMessages {
+    if envelope.protocol() != Protocol::OpenaiResponses {
         return Err(incompatible(trace, "protocol", "no_conversion"));
     }
     let bytes = envelope.bytes();
-    let messages: Vec<&RawValue> = object(bytes)
-        .get("messages")
+    let items: Vec<&RawValue> = object(bytes)
+        .get("input")
         .and_then(|list| serde_json::from_str(list.get()).ok())
         .unwrap_or_default();
+    // An item with an ID may be matched to what the provider holds.
+    let named: Vec<bool> = items
+        .iter()
+        .map(|item| object(item.get().as_bytes()).contains_key("id"))
+        .collect();
+    let is_named = |path: BlockPath| {
+        let item = path.item.filter(|_| path.field == Field::Input);
+        item.is_some_and(|item| named.get(item) == Some(&true))
+    };
     let mut blocks = Vec::new();
     let mut texts = Vec::new();
     for (number, block) in envelope.view().blocks.iter().enumerate() {
@@ -215,13 +221,13 @@ pub fn index(envelope: &NativeEnvelope, trace: &TraceId) -> Result<BlockIndex, R
             block: number,
             nested: None,
             path: block.path,
-            role: block.role,
+            role: role_of(block.path, block.role, Kind::Text),
             kind: Kind::Text,
             span: at,
             input: None,
             native_id: None,
             reported: None,
-            protected: false,
+            protected: is_named(block.path),
         };
         // A bare string is a text block with nothing else in it.
         if raw.first() == Some(&b'"') && block.kind == BlockKind::Text {
@@ -229,38 +235,32 @@ pub fn index(envelope: &NativeEnvelope, trace: &TraceId) -> Result<BlockIndex, R
                 block: blocks.len(),
                 part: None,
                 span: found.span.clone(),
-                editable: true,
+                editable: !found.protected,
             });
             blocks.push(found);
             continue;
         }
         let fields = object(raw);
         found.kind = kind_of(string(&fields, "type").as_deref());
-        // Unknown fields, such as citations, may refer to the exact text.
-        let plain = fields
-            .keys()
-            .all(|key| ["type", "text", "cache_control"].contains(&key.as_str()));
+        found.role = role_of(block.path, block.role, found.kind);
+        let plain = !found.protected && is_plain(&fields);
         found.protected = found.kind != Kind::Text || !plain;
-        let id = |key| string(&fields, key).and_then(|id| NativeActionId::new(id).ok());
+        let id = || string(&fields, "call_id").and_then(|id| NativeActionId::new(id).ok());
         let mut media = Vec::new();
         match found.kind {
             Kind::ToolUse => {
-                found.native_id = id("id");
-                found.input = fields.get("input").map(|input| {
+                found.native_id = id();
+                let input = fields.get("arguments").or_else(|| fields.get("input"));
+                found.input = input.map(|input| {
                     let inner = span(raw, input);
                     found.span.start + inner.start..found.span.start + inner.end
                 });
             }
             Kind::ToolResult => {
-                found.native_id = id("tool_use_id");
-                let flag = fields.get("is_error").map(|flag| flag.get());
-                found.reported = Some(match flag {
-                    None | Some("false" | "null") => Reported::Success,
-                    Some("true") => Reported::Error,
-                    Some(_) => Reported::Unreadable,
-                });
-                let content = fields.get("content");
-                let parts: Vec<&RawValue> = content
+                found.native_id = id();
+                found.reported = Some(Reported::Success);
+                let output = fields.get("output");
+                let parts: Vec<&RawValue> = output
                     .and_then(|c| serde_json::from_str(c.get()).ok())
                     .unwrap_or_default();
                 for (nested, part) in parts.into_iter().enumerate() {
@@ -288,11 +288,6 @@ pub fn index(envelope: &NativeEnvelope, trace: &TraceId) -> Result<BlockIndex, R
                 (text.map(|&t| (None, t)).into_iter().collect(), plain)
             }
             Kind::ToolResult => result_texts(raw),
-            Kind::File => {
-                let strict = std::str::from_utf8(raw).ok().and_then(strict);
-                let data = strict.as_ref().and_then(document);
-                (data.map(|d| (None, d)).into_iter().collect(), true)
-            }
             _ => (Vec::new(), false),
         };
         for (part, value) in strings {
@@ -307,29 +302,26 @@ pub fn index(envelope: &NativeEnvelope, trace: &TraceId) -> Result<BlockIndex, R
         blocks.push(found);
         blocks.append(&mut media);
     }
-    // A signature can depend on everything before it, so editing earlier
-    // content can invalidate it.
-    // <https://platform.claude.com/docs/en/build-with-claude/preserved-thinking>
+    // Encrypted reasoning was made from everything before it and belongs with
+    // the rest of its turn, so none of that is edited.
+    // <https://developers.openai.com/api/docs/guides/reasoning>
     if let Some(last) = blocks.iter().rposition(|b| b.kind == Kind::Signed) {
-        let turn = blocks[last].path.item;
-        for (at, block) in blocks.iter_mut().enumerate() {
-            let same_turn = block.path.field == Field::Messages && block.path.item == turn;
-            if at < last || same_turn || block.path.field == Field::System {
-                block.protected = true;
-            }
-        }
+        let rest = blocks[last..].iter();
+        let turn = rest.take_while(|b| b.role == Some(Role::Assistant)).count();
+        let kept = |at: usize, block: &NativeBlock| {
+            at < last + turn || block.path.field == Field::Instructions
+        };
         for text in &mut texts {
-            let path = blocks[text.block].path;
-            let same_turn = path.field == Field::Messages && path.item == turn;
-            if text.block < last || same_turn || path.field == Field::System {
-                text.editable = false;
-            }
+            text.editable &= !kept(text.block, &blocks[text.block]);
+        }
+        for (at, block) in blocks.iter_mut().enumerate() {
+            block.protected |= kept(at, block);
         }
     }
     Ok(BlockIndex {
         blocks,
         texts,
-        messages: u32::try_from(messages.len()).unwrap_or(u32::MAX),
+        items: u32::try_from(items.len().max(1)).unwrap_or(u32::MAX),
     })
 }
 
@@ -376,55 +368,6 @@ impl BlockIndex {
             Ok(())
         } else {
             Err(incompatible(trace, "body", "protected_content"))
-        }
-    }
-
-    /// Adds a request's calls and results to `log`. Calls that a later turn
-    /// passed by without a result are left unresolved.
-    pub fn transcript(&self, log: &mut ActionLog, trust: Trust) {
-        for block in &self.blocks {
-            let (Field::Messages, Some(item), None) =
-                (block.path.field, block.path.item, block.nested)
-            else {
-                continue;
-            };
-            let Ok(turn) = u32::try_from(item) else {
-                continue;
-            };
-            match (block.kind, block.role) {
-                (Kind::ToolUse, Some(Role::Assistant)) => match &block.native_id {
-                    Some(id) => {
-                        log.request(turn, id.clone());
-                    }
-                    None => log.skip(),
-                },
-                (Kind::ToolResult, role) => {
-                    let place = format!("msg.{item}.{}", block.path.part.unwrap_or(0));
-                    let evidence = EvidenceRef::new(place).ok();
-                    match (&block.native_id, block.reported, evidence) {
-                        // Only a user turn carries results.
-                        (Some(id), Some(reported), Some(evidence)) => {
-                            let turn = if role == Some(Role::User) { turn } else { 0 };
-                            log.result(turn, id, reported, trust, evidence);
-                        }
-                        _ => log.skip(),
-                    }
-                }
-                _ => {}
-            }
-        }
-        log.close_before(self.messages.saturating_sub(1));
-    }
-
-    /// Adds the calls of a whole response, which answers turn `turn`.
-    pub fn answer(&self, log: &mut ActionLog, turn: u32) {
-        for block in self.blocks.iter().filter(|b| b.kind == Kind::ToolUse) {
-            match &block.native_id {
-                Some(id) => {
-                    log.request(turn, id.clone());
-                }
-                None => log.skip(),
-            }
         }
     }
 }

@@ -594,23 +594,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/messages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description The body is the provider protocol's own and is passed through as it is. */
-        post: operations["runMessages"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/chat/completions": {
         parameters: {
             query?: never;
@@ -3349,51 +3332,6 @@ export interface operations {
                 };
             };
             default: components["responses"]["Refused"];
-        };
-    };
-    runMessages: {
-        parameters: {
-            query?: never;
-            header?: {
-                "x-zipthink-session"?: string;
-                "x-zipthink-task"?: string;
-                "x-zipthink-policy"?: string;
-                "x-zipthink-mode"?: string;
-                "x-zipthink-strategy"?: string;
-                "x-zipthink-max-spend-usd"?: string;
-                "x-zipthink-deadline-ms"?: string;
-                "anthropic-version"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": unknown;
-            };
-        };
-        responses: {
-            /** @description The provider's status, headers and body, unchanged. */
-            200: {
-                headers: {
-                    "x-zipthink-trace-id": components["headers"]["TraceId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                    "text/event-stream": string;
-                };
-            };
-            /** @description A ZipThink refusal (Refusal, with the same trace ID as the header) or the provider's own error, unchanged. */
-            default: {
-                headers: {
-                    "x-zipthink-trace-id": components["headers"]["TraceId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
         };
     };
     runChatCompletions: {

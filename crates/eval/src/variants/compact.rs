@@ -10,15 +10,15 @@ use zipthink_core::{
 };
 use zipthink_decision::{
     ArtifactScope, Artifacts, Asked, ClientContract, FailureClass, Generated, Grounds,
-    NativeReason, Place, Prepared, Reason, Receipts, RequestContext, SourceLabel, SourceTexts,
-    Task, ValidatedDecision, ValidationFailure, generate, prepare, profile, validate,
+    NativeReason, Prepared, Reason, Receipts, RequestContext, SourceLabel, SourceTexts, Task,
+    ValidatedDecision, ValidationFailure, generate, prepare, profile, validate,
 };
 use zipthink_fixtures::Scenario;
 
 use crate::{
-    cases::{Case, Part, Speaker, TaskProfile},
+    cases::{Case, Part, TaskProfile},
     jobs::{Armed, CellState, JobCell, JobMode, Variant, variant_error},
-    variants::Controls,
+    variants::{Controls, Places, Slot, scripted_answer},
 };
 
 /// The revision of every source of a case.
@@ -84,26 +84,20 @@ fn native_reason(reason: NativeReason) -> &'static str {
 /// The case's part IDs as the aliases the model cites, with where each sits in
 /// [`crate::variants::original_request`] and its text.
 fn sources(case: &Case) -> Vec<(SourceLabel, &str)> {
-    let (mut system, mut message) = (0, 0);
+    let mut places = Places::default();
     let mut found = Vec::new();
     for turn in &case.spec().public.messages {
-        let in_system = turn.role == Speaker::System;
-        message += u32::from(!in_system);
-        let mut block = 0;
+        places.turn();
         for part in &turn.parts {
-            let place = if in_system {
-                system += 1;
-                Place {
-                    message: None,
-                    block: system,
-                }
-            } else {
-                block += 1;
-                Place {
-                    message: Some(message),
-                    block,
-                }
+            let slot = match part {
+                Part::Text { .. } => Slot::Text,
+                Part::Attachment { .. } => Slot::Attachment,
+                Part::ToolCall { .. } => Slot::Call,
+                Part::ToolResult { is_error, .. } => Slot::Result {
+                    is_error: *is_error,
+                },
             };
+            let place = places.next(turn.role, &slot);
             let (id, text) = match part {
                 Part::Text { id, text, .. } => (id, Some(text.as_str())),
                 Part::Attachment { id, .. } => (id, case.source(id)),
@@ -226,7 +220,7 @@ impl Variant for Compact {
     }
 
     fn arm_for(&self, original: &[u8], _: &Controls, case: &Case) -> Result<Armed, RunError> {
-        let native = NativeEnvelope::parse(Protocol::AnthropicMessages, original)
+        let native = NativeEnvelope::parse(Protocol::OpenaiResponses, original)
             .map_err(|_| variant_error(ErrorCode::Unsupported))?;
         let (task, client) = contract(case);
         let labels: Vec<SourceLabel> = sources(case).into_iter().map(|(l, _)| l).collect();
@@ -263,11 +257,10 @@ impl Variant for Compact {
         let record = json!({"version": "1", "task": task, "status": "uncertain",
             "findings": [], "exceptions": [], "recommendations": [], "actions_taken": [],
             "unknowns": ["Scripted answer."], "needs_context": [], "artifacts": []});
-        let message = json!({"type": "message", "role": "assistant", "stop_reason": "end_turn",
-            "content": [{"type": "text", "text": record.to_string()}]});
+        let answer = scripted_answer(&record.to_string());
         let script = json!({"version": 1, "name": "offline-compact", "steps": [{"id": "answer",
-            "method": "POST", "path": "/v1/messages",
-            "response": {"chunks": [{"text": message.to_string()}]}}]});
+            "method": "POST", "path": "/v1/responses",
+            "response": {"chunks": [{"text": answer.to_string()}]}}]});
         Scenario::from_json(script.to_string().as_bytes()).ok()
     }
 }

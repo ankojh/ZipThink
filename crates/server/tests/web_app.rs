@@ -18,7 +18,7 @@ use zipthink_server::{
 use zipthink_test_support::{LoopbackClient, within};
 
 const KEY: &str = "zt-test-project-key-0123456789";
-const PROVIDER_KEY: &str = "sk-ant-planted-fake-provider-key-7f3a";
+const PROVIDER_KEY: &str = "sk-planted-fake-provider-key-7f3a";
 
 struct Reply {
     status: u16,
@@ -54,7 +54,7 @@ async fn get(host: &str, path: &str, headers: &[(&str, &str)]) -> Reply {
 }
 
 fn env(name: &str) -> Option<OsString> {
-    (name == "ANTHROPIC_API_KEY").then(|| PROVIDER_KEY.into())
+    (name == "OPENAI_API_KEY").then(|| PROVIDER_KEY.into())
 }
 
 struct Server {
@@ -175,9 +175,9 @@ async fn test_h01_1() {
         seen.push_str(&reply.text);
     }
     // The planted key was read: its variable counts as set, and only its name shows.
-    assert!(seen.contains("ANTHROPIC_API_KEY") && seen.contains("not_allowed_by_policy"));
+    assert!(seen.contains("OPENAI_API_KEY") && seen.contains("not_allowed_by_policy"));
     seen.push_str(&server.log.lock().unwrap());
-    assert!(!seen.contains("sk-ant") && !seen.contains(PROVIDER_KEY));
+    assert!(!seen.contains("sk-planted") && !seen.contains(PROVIDER_KEY));
     server.shutdown.trigger();
 
     // Without a build the pages say so and the API still answers.

@@ -1,4 +1,4 @@
-//! Native Messages forwarding over real sockets, against the mock provider.
+//! The native send path over real sockets, against the mock provider.
 
 use std::{
     net::SocketAddr,
@@ -17,19 +17,19 @@ use zipthink_core::{
 use zipthink_fixtures::{MockEventKind, MockServer, Scenario, Script};
 use zipthink_providers::{
     Transport,
-    anthropic::{blocks, messages::Request},
+    openai::{blocks, responses},
 };
 use zipthink_runtime::{Class, Coordinator, Limits, Scheduler};
 use zipthink_server::{
-    Authenticator, Gateway, MESSAGES_PATH, Messages, MessagesParts, Shutdown, SystemClock,
-    TRACE_HEADER, bind, content_routes, messages_routes,
+    Authenticator, Gateway, NativeRoute, RESPONSES_PATH, RouteParts, Shutdown, SystemClock,
+    TRACE_HEADER, bind, content_routes, responses_routes,
 };
 use zipthink_store::{Persistence, resolve};
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
 
 const KEY: &str = "zt-test-project-key-0123456789";
-const REQUEST: &str = include_str!("../../../fixtures/anthropic/request.json");
-const SCENARIO: &str = include_str!("../../../fixtures/anthropic/messages.json");
+const REQUEST: &str = include_str!("../../../fixtures/openai/responses/request.json");
+const SCENARIO: &str = include_str!("../../../fixtures/openai/responses/scenario.json");
 const PRICES: &str = include_str!("../../../config/prices/synthetic.json");
 
 const TOOL_REQUEST: &str = include_str!("../../../fixtures/tools/request.json");
@@ -106,14 +106,14 @@ async fn harness() -> Harness {
 
 /// `upstream_clock` times the mock's delays, so that a test can hold a chunk.
 async fn harness_with(scenario: Scenario, upstream_clock: Arc<dyn Clock>) -> Harness {
-    harness_on(scenario, upstream_clock, Messages::new).await
+    harness_on(scenario, upstream_clock, NativeRoute::new).await
 }
 
-/// `route` builds the Messages route: the closed default or the input seam.
+/// `route` builds the route: the closed default or the input seam.
 async fn harness_on(
     scenario: Scenario,
     upstream_clock: Arc<dyn Clock>,
-    route: fn(MessagesParts) -> Arc<Messages>,
+    route: fn(RouteParts) -> Arc<NativeRoute>,
 ) -> Harness {
     // Price rows are dated, so the route needs the real date.
     let clock = Arc::new(SystemClock::default());
@@ -139,7 +139,7 @@ policy:
   mode: observe
   limits:
     deadline_ms: 30000
-    max_spend_usd: "1"
+    max_spend_usd: "3"
   privacy:
     allowed_connections: [mock]
 "#,
@@ -155,7 +155,8 @@ policy:
         panic!("expected metadata storage")
     };
     let ledger = Ledger::open(store.clone(), clock.clone()).await.unwrap();
-    let limit = Limit::Cap(Usd::from_nanos(1_000_000_000).unwrap());
+    // Opaque items and images are bounded by the whole window of the model.
+    let limit = Limit::Cap(Usd::from_nanos(20_000_000_000).unwrap());
     ledger
         .set_limit(project(), LimitScope::Project, limit)
         .await
@@ -163,7 +164,7 @@ policy:
     let transport = Transport::new(config.connection("mock").unwrap(), Arc::new(|_| None));
     let scheduler = Scheduler::new(clock.clone(), Limits::default());
     let reports = Arc::new(Recorder::default());
-    let messages = route(MessagesParts {
+    let route = route(RouteParts {
         coordinator: Coordinator::new(clock.clone(), Some(ledger.clone()))
             .with_scheduler(scheduler.clone(), Class::Live),
         store: store.clone(),
@@ -180,7 +181,7 @@ policy:
     let control = content_routes(content.clone());
     let (addr, auth) = serve(project(), |gateway| {
         gateway
-            .native_routes(messages_routes(messages))
+            .native_routes(responses_routes(route))
             .control_routes(control)
     })
     .await;
@@ -216,9 +217,9 @@ async fn request(
         }
         let names = [
             TRACE_HEADER,
-            "request-id",
+            "x-request-id",
             "content-type",
-            "anthropic-ratelimit-requests-remaining",
+            "x-ratelimit-remaining-requests",
             "set-cookie",
         ];
         Reply {
@@ -236,7 +237,7 @@ impl Harness {
     async fn post(&self, headers: &[(&str, &str)], body: &str) -> Reply {
         let mut all = vec![("x-api-key", KEY), ("content-type", "application/json")];
         all.extend_from_slice(headers);
-        request(&self.addr, "POST", MESSAGES_PATH, &all, body).await
+        request(&self.addr, "POST", RESPONSES_PATH, &all, body).await
     }
 
     /// The bytes the mock answers with at step `id`.
@@ -262,26 +263,27 @@ impl Harness {
 #[tokio::test]
 async fn test_b04_1() {
     let harness = harness().await;
-    let without_model = r#"{"max_tokens":8,"messages":[]}"#;
-    let duplicate = r#"{"model":"mock-small","model":"other","max_tokens":8,"messages":[]}"#;
-    let blocked = r#"{"model":"mock-large","max_tokens":8,"messages":[]}"#;
+    let without_model = r#"{"max_output_tokens":8,"store":false,"input":[]}"#;
+    let duplicate = r#"{"model":"mock-small","model":"other","max_output_tokens":8,"input":[]}"#;
+    let blocked = r#"{"model":"mock-large","max_output_tokens":8,"store":false,"input":[]}"#;
+    let unlimited = r#"{"model":"mock-small","store":false,"input":[]}"#;
+    // Left out, the provider keeps the answer, which this route may not ask.
+    let kept = r#"{"model":"mock-small","max_output_tokens":8,"input":[]}"#;
     for (body, field) in [
         (without_model, "model"),
         (duplicate, "body"),
         (blocked, "model"),
+        (unlimited, "max_output_tokens"),
+        (kept, "store"),
         ("{", "body"),
     ] {
         let reply = harness.post(&[], body).await;
         assert!(reply.status >= 400, "{body}");
         assert_eq!(reply.json()["error"]["fields"][0]["field"], field, "{body}");
     }
-    // An unapproved beta can change what a request costs or does.
-    let beta = [("anthropic-beta", "context-1m-2025-08-07")];
-    assert!(harness.post(&beta, REQUEST).await.status >= 400);
     assert_eq!(harness.script.sends(), 0);
 
-    let approved = [("anthropic-beta", "prompt-caching-2024-07-31")];
-    let reply = harness.post(&approved, REQUEST).await;
+    let reply = harness.post(&[], REQUEST).await;
     assert_eq!(reply.status, 200);
     assert_eq!(reply.body, harness.answer("text"));
     assert_eq!(harness.script.requests()[0].body, REQUEST.as_bytes());
@@ -291,25 +293,24 @@ async fn test_b04_1() {
 async fn test_b04_2() {
     let harness = harness().await;
     let headers = [
-        ("anthropic-version", "2023-06-01"),
+        ("openai-beta", "responses=v1"),
         ("x-zipthink-mode", "observe"),
     ];
     let reply = harness.post(&headers, REQUEST).await;
     assert_eq!(reply.status, 200);
     assert_eq!(reply.body, harness.answer("text"));
     // The mock assigns its own request ID over the scripted one.
-    assert!(reply.header("request-id").is_some());
-    let remaining = reply.header("anthropic-ratelimit-requests-remaining");
+    assert!(reply.header("x-request-id").is_some());
+    let remaining = reply.header("x-ratelimit-remaining-requests");
     assert_eq!(remaining, Some("9"));
     assert_eq!(reply.header("set-cookie"), None);
     let trace = reply.header(TRACE_HEADER).unwrap();
 
     assert_eq!(harness.script.sends(), 1);
     let sent = &harness.script.requests()[0];
-    assert!(sent.headers.iter().any(|(n, _)| n == "anthropic-version"));
     for (name, value) in &sent.headers {
         assert!(
-            !name.starts_with("x-zipthink") && name != "x-api-key",
+            !name.starts_with("x-zipthink") && name != "x-api-key" && name != "openai-beta",
             "{name}"
         );
         assert!(!value.windows(KEY.len()).any(|w| w == KEY.as_bytes()));
@@ -384,15 +385,18 @@ async fn test_b04_3() {
     assert_eq!(outcomes, expected);
     assert!(!format!("{runs:?}").contains("synthetic rejection text"));
 
-    // The rejected request holds nothing; the others were charged.
+    // The provider does not say which errors are free, so the rejected request
+    // keeps its hold. The others were charged.
     let balance = harness.ledger.balance(project(), LimitScope::Project);
     let balance = balance.await.unwrap();
-    assert_eq!((balance.held, balance.unresolved), Default::default());
+    assert_eq!(balance.held, Usd::default());
+    assert!(balance.unresolved > Usd::default());
     assert!(balance.paid > Usd::default());
 }
 
-const STREAM: &str = include_str!("../../../fixtures/anthropic/sse/message.sse");
-const STREAMING: &str = r#"{"model":"mock-small","max_tokens":64,"stream":true,"messages":[]}"#;
+const STREAM: &str = include_str!("../../../fixtures/openai/responses/message.sse");
+const STREAMING: &str =
+    r#"{"model":"mock-small","max_output_tokens":64,"store":false,"stream":true,"input":[]}"#;
 
 /// One streamed step per list of `(delay_ms, text)` chunks.
 fn streams(steps: &[&[(u64, &str)]]) -> Scenario {
@@ -407,7 +411,7 @@ fn streams(steps: &[&[(u64, &str)]]) -> Scenario {
             json!({
                 "id": format!("s{number}"),
                 "method": "POST",
-                "path": "/v1/messages",
+                "path": RESPONSES_PATH,
                 "response": {
                     "headers": { "content-type": "text/event-stream" },
                     "chunks": chunks,
@@ -422,7 +426,7 @@ impl Harness {
     async fn open(&self) -> LoopbackClient {
         let headers = [("x-api-key", KEY), ("content-type", "application/json")];
         let body = STREAMING.as_bytes();
-        let send = LoopbackClient::send_with(&self.addr, "POST", MESSAGES_PATH, &headers, body);
+        let send = LoopbackClient::send_with(&self.addr, "POST", RESPONSES_PATH, &headers, body);
         within(send).await.unwrap()
     }
 
@@ -467,7 +471,7 @@ async fn read(client: &mut LoopbackClient, into: &mut Vec<u8>, length: usize) {
 
 #[tokio::test]
 async fn test_b05_2() {
-    let cut = STREAM.find("event: some_future_event").unwrap();
+    let cut = STREAM.find("event: response.zipfuture.delta").unwrap();
     let (head, tail) = STREAM.split_at(cut);
     // Far more than the channel and the sockets can hold.
     let filler = format!(": {}\n\n", "x".repeat(256 * 1024));
@@ -526,12 +530,12 @@ async fn test_b05_2() {
 
 #[tokio::test]
 async fn test_b05_3() {
-    let start = &STREAM[..STREAM.find("event: some_future_event").unwrap()];
+    let start = &STREAM[..STREAM.find("event: response.zipfuture.delta").unwrap()];
     let error =
-        "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}\n\n";
+        "event: error\ndata: {\"type\":\"error\",\"code\":\"server_error\",\"message\":\"\"}\n\n";
     let failing = format!("{start}{error}");
-    // All the counts, but no terminal event.
-    let unended = &STREAM[..STREAM.find("event: message_stop").unwrap()];
+    // The whole answer, but no terminal event.
+    let unended = &STREAM[..STREAM.find("event: response.completed").unwrap()];
     let clock = FakeClock::new();
     let scenario = streams(&[
         &[(0, &failing)],
@@ -570,7 +574,8 @@ async fn test_b05_3() {
         let ended = ended.unwrap();
         assert_eq!(ended.kind, EventKind::Failed, "{outcome}");
         assert_eq!(ended.delivery, Some(DeliveryState::Incomplete));
-        assert_eq!(ended.usage.unwrap().output_tokens, Measure::Unknown);
+        // Counts come only with the terminal event.
+        assert_eq!(ended.usage, None);
 
         // The whole hold stays, and the connection's permit is free again.
         let balance = harness.ledger.balance(project(), LimitScope::Project);
@@ -592,7 +597,7 @@ fn answers(bodies: &[&str]) -> Vec<Value> {
             json!({
                 "id": format!("a{number}"),
                 "method": "POST",
-                "path": "/v1/messages",
+                "path": RESPONSES_PATH,
                 "response": {
                     "headers": { "content-type": "application/json" },
                     "chunks": [{ "text": body }],
@@ -613,16 +618,16 @@ fn states(report: &ActionReport) -> Vec<(&str, ActionState)> {
 
 #[tokio::test]
 async fn test_b06_2() {
-    use ActionState::{Confirmed, Failed, Unresolved};
+    use ActionState::{Confirmed, Unresolved};
 
     // Two calls, then a stream that stops being read before it ends.
-    let cut = STREAM.find("event: message_delta").unwrap();
+    let cut = STREAM.find("event: response.completed").unwrap();
     let clock = FakeClock::new();
     let mut steps = answers(&[TOOL_RESPONSE]);
     let held = json!({
         "id": "held",
         "method": "POST",
-        "path": "/v1/messages",
+        "path": RESPONSES_PATH,
         "response": {
             "headers": { "content-type": "text/event-stream" },
             "chunks": [
@@ -638,9 +643,9 @@ async fn test_b06_2() {
     assert_eq!(harness.post(&[], TOOL_REQUEST).await.status, 200);
     let report = harness.reports.0.lock().unwrap()[0].clone();
     let expected = [
-        ("toolu_a", Unresolved),
-        ("toolu_b", Unresolved),
-        ("toolu_c", ActionState::Requested),
+        ("call_a", Unresolved),
+        ("call_b", Unresolved),
+        ("call_c", ActionState::Requested),
     ];
     assert_eq!(states(&report), expected);
     assert_eq!((report.untrusted_results, report.unmatched_results), (3, 1));
@@ -648,18 +653,16 @@ async fn test_b06_2() {
 
     // The same transcript from a caller the server trusts.
     let trace = TraceId::generate().unwrap();
-    let body = NativeEnvelope::parse(Protocol::AnthropicMessages, TOOL_REQUEST.as_bytes()).unwrap();
     let mut log = ActionLog::new(project(), None);
-    let index = blocks::index(&body, &trace).unwrap();
-    index.transcript(&mut log, Trust::TrustedExecutor);
+    responses::transcript(TOOL_REQUEST.as_bytes(), &mut log, Trust::TrustedExecutor);
     let trusted = log.report(report.run_id.clone(), trace.clone());
     assert_eq!(
         states(&trusted),
-        [("toolu_a", Confirmed), ("toolu_b", Failed)]
+        [("call_a", Confirmed), ("call_b", Confirmed)]
     );
     assert_eq!(trusted.unmatched_results, 1);
     // A second result, even the same one, takes the proof away.
-    index.transcript(&mut log, Trust::TrustedExecutor);
+    responses::transcript(TOOL_REQUEST.as_bytes(), &mut log, Trust::TrustedExecutor);
     assert!(log.actions().all(|a| a.state == Unresolved));
 
     let mut client = harness.open().await;
@@ -676,7 +679,7 @@ async fn test_b06_2() {
     })
     .await;
     let interrupted = harness.reports.0.lock().unwrap()[1].clone();
-    assert_eq!(states(&interrupted), [("toolu_synthetic", Unresolved)]);
+    assert_eq!(states(&interrupted), [("call_synthetic", Unresolved)]);
     assert_eq!(harness.script.sends(), 2);
 }
 
@@ -685,20 +688,22 @@ async fn test_b06_3() {
     let directory = tempfile::tempdir().unwrap();
     let marker = directory.path().join("ran");
     let response = TOOL_RESPONSE.replace("MARKER", marker.to_str().unwrap());
-    let steps = answers(&[&response, &response]);
+    let steps = answers(&[&response]);
     let harness = harness_with(scenario(steps), Arc::new(SystemClock::default())).await;
 
     // Hosted tools are refused before anything is sent.
     for extra in [
-        r#""tools":[{"type":"web_search_20250305","name":"web_search"}]"#,
-        r#""tools":[{"type":"text_editor_20250124","name":"str_replace_editor"}]"#,
-        r#""mcp_servers":[{"type":"url","url":"https://mcp.invalid","name":"m"}]"#,
+        r#""tools":[{"type":"web_search"}]"#,
+        r#""tools":[{"type":"code_interpreter","container":{"type":"auto"}}]"#,
+        r#""tools":[{"type":"mcp","server_label":"m","server_url":"https://mcp.invalid"}]"#,
     ] {
-        let body = format!(r#"{{"model":"mock-small","max_tokens":8,"messages":[],{extra}}}"#);
+        let body = format!(
+            r#"{{"model":"mock-small","max_output_tokens":8,"store":false,"input":[],{extra}}}"#
+        );
         let reply = harness.post(&[], &body).await;
         assert!(reply.status >= 400, "{extra}");
         let reason = &reply.json()["error"]["fields"][0]["reason"];
-        assert_eq!(reason, "hosted_tool_not_approved", "{extra}");
+        assert_eq!(reason, "provider_work_not_approved", "{extra}");
     }
     assert_eq!(harness.script.sends(), 0);
 
@@ -707,16 +712,9 @@ async fn test_b06_3() {
     assert_eq!(reply.body, response.as_bytes());
     assert_eq!(harness.script.requests()[0].body, TOOL_REQUEST.as_bytes());
 
-    // A tool the caller runs is sent, with its overhead in the cost bound.
-    let bash = r#"{"model":"mock-small","max_tokens":8,"messages":[],"tools":[{"type":"bash_20250124","name":"bash"}]}"#;
-    let bound = Request::read(bash.as_bytes()).unwrap().max_input_tokens;
-    assert_eq!(bound, Some(bash.len() as u64 + 1_000 + 804 + 325));
-    assert_eq!(harness.post(&[], bash).await.status, 200);
-    assert_eq!(harness.script.sends(), 2);
-
     // Only text outside signed history may be changed.
     let trace = TraceId::generate().unwrap();
-    let body = NativeEnvelope::parse(Protocol::AnthropicMessages, TOOL_REQUEST.as_bytes()).unwrap();
+    let body = NativeEnvelope::parse(Protocol::OpenaiResponses, TOOL_REQUEST.as_bytes()).unwrap();
     let index = blocks::index(&body, &trace).unwrap();
     for block in index.blocks.iter().filter(|b| b.protected) {
         let error = index.check_transform(&block.span, &trace).unwrap_err();
@@ -736,7 +734,7 @@ async fn test_b06_3() {
     let told = serde_json::to_string(&*reports).unwrap();
     for private in [
         "PRIVATE",
-        "private plan",
+        "c3ludGhldGlj",
         "apply_patch",
         "bash",
         "touch",
@@ -780,38 +778,38 @@ async fn caller_handles_group_turns_and_stay_local() {
 #[tokio::test]
 async fn test_e08_2() {
     let log = "WARN retrying source map lookup\n".repeat(200);
-    let asked = json!({"model": "mock-small", "max_tokens": 64, "stream": true,
-        "temperature": 0.5, "messages": [{"role": "user", "content": [
-            {"type": "document",
-                "source": {"type": "text", "media_type": "text/plain", "data": &log}},
-            {"type": "text", "text": "Why did CI fail?"}]}]})
+    let asked = json!({"model": "mock-small", "max_output_tokens": 64, "stream": true,
+        "store": false, "temperature": 0.5, "input": [
+            {"type": "function_call", "call_id": "call_log", "name": "read_log",
+                "arguments": "{}"},
+            {"type": "function_call_output", "call_id": "call_log", "output": &log},
+            {"role": "user", "content": "Why did CI fail?"}]})
     .to_string();
     // The second answer reads like a request for more of the input.
     let wanting = concat!(
-        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,",
-        "\"delta\":{\"type\":\"text_delta\",\"text\":",
-        "\"I need more context: please send lines 2-200 of s1.\"}}\n\n",
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",",
+        "\"output_index\":0,\"content_index\":0,\"item_id\":\"msg_1\",",
+        "\"delta\":\"I need more context: please send lines 2-200 of s1.\"}\n\n",
     );
-    let cut = STREAM.find("event: message_stop").unwrap();
+    let cut = STREAM.find("event: response.completed").unwrap();
     let (head, last) = STREAM.split_at(cut);
     let headers = [
         ("x-api-key", KEY),
         ("content-type", "application/json"),
-        ("anthropic-version", "2023-06-01"),
         // Nothing a client says turns the strategy on.
         ("x-zipthink-input", "local"),
         ("x-zipthink-mode", "compare"),
     ];
     let mut received = Vec::new();
-    let open: fn(MessagesParts) -> Arc<Messages> = Messages::with_local_input;
-    for (route, reduced) in [(open, true), (Messages::new, false)] {
+    let open: fn(RouteParts) -> Arc<NativeRoute> = NativeRoute::with_local_input;
+    for (route, reduced) in [(open, true), (NativeRoute::new, false)] {
         let clock = FakeClock::new();
         let scenario = streams(&[&[(0, head), (1_000, last)], &[(0, wanting)]]);
         let harness = harness_on(scenario, Arc::new(clock.clone()), route).await;
         let send = LoopbackClient::send_with(
             &harness.addr,
             "POST",
-            MESSAGES_PATH,
+            RESPONSES_PATH,
             &headers,
             asked.as_bytes(),
         );
@@ -838,7 +836,6 @@ async fn test_e08_2() {
         assert_eq!(harness.script.sends(), 2);
 
         let sent = &harness.script.requests()[0];
-        assert!(sent.headers.iter().any(|(n, _)| n == "anthropic-version"));
         assert!(
             sent.headers
                 .iter()
@@ -852,7 +849,7 @@ async fn test_e08_2() {
         let mut out: Value = serde_json::from_slice(&sent.body).unwrap();
         let mut full: Value = serde_json::from_str(&asked).unwrap();
         // Only the log differs.
-        let data = "/messages/0/content/0/source/data";
+        let data = "/input/1/output";
         for body in [&mut out, &mut full] {
             *body.pointer_mut(data).unwrap() = Value::Null;
         }

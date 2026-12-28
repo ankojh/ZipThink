@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "name": "openai-responses",
+  "steps": [
+    {
+      "id": "text",
+      "method": "POST",
+      "path": "/v1/responses",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-request-id": "req_text",
+          "x-ratelimit-remaining-requests": "9",
+          "set-cookie": "upstream=1"
+        },
+        "chunks": [
+          {
+            "text": "{ \"id\":\"resp_synthetic\",  \"object\":\"response\", \"model\":\"mock-small\", \"status\":\"completed\",\n  \"output\":[{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"Done.\",\"annotations\":[]}]}],\n  \"usage\":{\"input_tokens\":40,\"input_tokens_details\":{\"cached_tokens\":8},\"output_tokens\":12,\"total_tokens\":52} }\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rejected",
+      "method": "POST",
+      "path": "/v1/responses",
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json",
+          "x-request-id": "req_rejected"
+        },
+        "chunks": [
+          {
+            "text": "{ \"error\":{\"message\":\"synthetic rejection text\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":null}}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "refusal",
+      "method": "POST",
+      "path": "/v1/responses",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-request-id": "req_refusal"
+        },
+        "chunks": [
+          {
+            "text": "{ \"id\":\"resp_synthetic\",  \"object\":\"response\", \"model\":\"mock-small\", \"status\":\"completed\",\n  \"output\":[{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"refusal\",\"refusal\":\"I cannot help with that.\"}]}],\n  \"usage\":{\"input_tokens\":40,\"input_tokens_details\":{\"cached_tokens\":8},\"output_tokens\":12,\"total_tokens\":52} }\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "limit",
+      "method": "POST",
+      "path": "/v1/responses",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-request-id": "req_limit"
+        },
+        "chunks": [
+          {
+            "text": "{ \"id\":\"resp_synthetic\",  \"object\":\"response\", \"model\":\"mock-small\", \"status\":\"incomplete\", \"incomplete_details\":{\"reason\":\"max_output_tokens\"},\n  \"output\":[{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"incomplete\",\"content\":[{\"type\":\"output_text\",\"text\":\"Cut\",\"annotations\":[]}]}],\n  \"usage\":{\"input_tokens\":40,\"input_tokens_details\":{\"cached_tokens\":8},\"output_tokens\":12,\"total_tokens\":52} }\n"
+          }
+        ]
+      }
+    }
+  ]
+}

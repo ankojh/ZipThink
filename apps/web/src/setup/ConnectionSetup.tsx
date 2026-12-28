@@ -17,9 +17,8 @@ const STATUS = {
   disabled: "Disabled",
 };
 const PROTOCOLS: Record<string, string> = {
-  anthropic_messages: "Anthropic Messages",
-  openai_chat_completions: "OpenAI Chat Completions",
   openai_responses: "OpenAI Responses",
+  openai_chat_completions: "OpenAI Chat Completions",
 };
 
 export function ConnectionSetup() {
@@ -43,7 +42,7 @@ export function ConnectionSetup() {
   const routes = capabilities.data.protocols;
   const origin = window.location.origin;
   const keyName = remote ? "ZIPTHINK_SERVICE_TOKEN" :
-    routes.find((route) => route.protocol === "anthropic_messages")?.env_name ??
+    routes.find((route) => route.protocol === "openai_responses")?.env_name ??
     "ZIPTHINK_API_KEY";
   const selected = items.find((item) => item.alias === chosen && item.status === "ready");
 
@@ -108,10 +107,9 @@ export function ConnectionSetup() {
           </div>
         ))}
         <p className="hint">
-          This choice only shows setup help. The gateway sends Messages requests to the connection
-          named by <code>selected</code> in its configuration, and Chat Completions and Responses
-          requests to the one named by <code>openai</code>. A local connection named there serves
-          Chat Completions only.
+          This choice only shows setup help. The gateway sends requests to the connection named by{" "}
+          <code>selected</code> in its configuration. Chat Completions requests go to the one named by{" "}
+          <code>openai</code> instead, if that is set. A local connection serves Chat Completions only.
         </p>
       </fieldset>
 
@@ -161,7 +159,7 @@ export function ConnectionSetup() {
           limits also apply to a paid connection, so review them before you select one.
         </p>
         <pre tabIndex={0}>
-          <code>{curlExample(origin, keyName, "mock-small")}</code>
+          <code>{curlExample(origin, keyName, "mock-small", false)}</code>
         </pre>
       </section>
     </>

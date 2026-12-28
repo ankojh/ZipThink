@@ -101,7 +101,7 @@ async fn session_store(content: &Arc<ContentStore>) -> SessionSources {
 
 fn mapping(text: &str) -> SourceMapping {
     SourceMapping {
-        source: "run_1/messages/0/content".into(),
+        source: "run_1/input/0/content".into(),
         revision: 0,
         ranges: vec![ByteRange::new(0, text.len() as u64)],
     }

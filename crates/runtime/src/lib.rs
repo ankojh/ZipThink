@@ -30,11 +30,11 @@ pub use meter::{
 };
 pub use output::{
     Accounting, Answered, HelperAttempt, NoResult, OutputResult, OutputStep, Recipient, Renderer,
-    Switches, deliver_output, half_time, renderer_body,
+    Switches, deliver_output, half_time, helper_request, helper_text, renderer_body,
 };
 pub use pipeline::{
     Admitted, Compressor, Event, FinalRoute, PipelineResult, PipelineStep, Reply, RunState, Watch,
-    run_pipeline, same_system, transition,
+    run_pipeline, same_instructions, transition,
 };
 pub use queue::{Buffered, Class, Limits, PermitSet, Refused, Scheduler, Snapshot};
 pub use recovery::{Outcome, Queue, Recovery, RecoveryError, RecoveryLimits, SecondCall, Step};

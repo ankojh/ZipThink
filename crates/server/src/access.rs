@@ -63,7 +63,6 @@ impl Grant {
                 | "/preview"
                 | "/compare"
                 | "/compare/{id}/cancel"
-                | "/v1/messages"
                 | "/v1/chat/completions"
                 | "/v1/responses",
             ) => run,

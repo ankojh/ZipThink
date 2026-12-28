@@ -17,7 +17,7 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{Transport, openai::responses};
 use zipthink_runtime::Coordinator;
 use zipthink_server::{
-    Authenticator, Gateway, Messages, MessagesParts, RESPONSES_PATH, Shutdown, SystemClock, bind,
+    Authenticator, Gateway, NativeRoute, RESPONSES_PATH, RouteParts, Shutdown, SystemClock, bind,
     responses_routes,
 };
 use zipthink_store::{MemoryStore, Persistence, ResponseOwner, SqliteStore, resolve};
@@ -64,7 +64,7 @@ async fn cap(ledger: &Ledger, project: &str, nanos: u64) {
 
 struct Server {
     addr: String,
-    route: Arc<Messages>,
+    route: Arc<NativeRoute>,
     shutdown: Shutdown,
     serving: JoinHandle<()>,
 }
@@ -158,7 +158,7 @@ impl World {
             true => process.store.clone(),
             false => Arc::new(MemoryStore::new(clock.clone())),
         };
-        let parts = MessagesParts {
+        let parts = RouteParts {
             coordinator: Coordinator::new(clock.clone(), Some(process.ledger.clone())),
             store: runs,
             capture: None,
@@ -172,13 +172,13 @@ impl World {
             clock,
         };
         let kept = stored.then(|| process.store.clone());
-        let route = Messages::responses(parts, None, connection, kept);
+        let route = NativeRoute::responses(parts, None, connection, kept);
         let project = ProjectId::new(project).unwrap();
         let auth = Authenticator::new(project, Arc::new(FakeClock::new()));
         let auth = Arc::new(auth.with_project_key(KEY).unwrap());
         let listener = bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
         let addr = listener.addr().to_string();
-        let gateway = Gateway::new(auth).native_routes(responses_routes(Some(route.clone())));
+        let gateway = Gateway::new(auth).native_routes(responses_routes(route.clone()));
         let shutdown = Shutdown::new();
         let stop = shutdown.clone();
         let serving = tokio::spawn(async move {
@@ -377,7 +377,7 @@ async fn test_i02_2() {
     let report = log.report(RunId::new("run_t").unwrap(), TraceId::new("trc_t").unwrap());
     assert_eq!((report.unmatched_results, report.actions.len()), (2, 0));
 
-    // The one published capability row: unstored text, unedited.
+    // The capability row of unstored text.
     let text = NativeEnvelope::opaque(Protocol::OpenaiResponses, STATELESS.as_bytes());
     let target = Target {
         provider: "mock",
@@ -386,8 +386,7 @@ async fn test_i02_2() {
     };
     let registry = builtin_registry().unwrap();
     let row = resolve_capabilities(&registry, &target, &NativeFeatures::of(&text));
-    assert_eq!(row.fixture_id.as_deref(), Some("mock-responses-text"));
-    assert!(row.allowed_ops.is_empty());
+    assert_eq!(row.fixture_id.as_deref(), Some("mock-text"));
 
     // The mock holds its body open: the next turn needs only the terminal event.
     let held: &[(u64, &str)] = &[(0, EVENTS), (20_000, "data: [DONE]\n\n")];

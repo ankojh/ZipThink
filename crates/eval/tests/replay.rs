@@ -75,20 +75,17 @@ impl Outbound {
 }
 
 fn message() -> NativeEnvelope {
-    let body = br#"{"model":"mock-small","messages":[{"role":"user","content":"go"}]}"#;
-    NativeEnvelope::parse(Protocol::AnthropicMessages, body.to_vec()).unwrap()
+    let body = br#"{"model":"mock-small","input":[{"role":"user","content":"go"}]}"#;
+    NativeEnvelope::parse(Protocol::OpenaiResponses, body.to_vec()).unwrap()
 }
 
 /// The tool call of the next scripted response.
 async fn next_call(trial: &mut ReplayContext) -> (NativeActionId, String, String) {
     let response = trial.send(message()).await.unwrap();
     let body: Value = serde_json::from_slice(response.bytes()).unwrap();
-    let block = &body["content"][0];
-    (
-        NativeActionId::new(block["id"].as_str().unwrap()).unwrap(),
-        block["name"].as_str().unwrap().to_owned(),
-        block["input"].to_string(),
-    )
+    let call = &body["output"][0];
+    let field = |name: &str| call[name].as_str().unwrap().to_owned();
+    (id(&field("call_id")), field("name"), field("arguments"))
 }
 
 fn id(text: &str) -> NativeActionId {
@@ -100,7 +97,7 @@ async fn test_d02_1() {
     let outbound = Outbound::new();
     let mock = ReplayMode::Offline(scenario());
     let paid = ReplayMode::PaidReadOnly {
-        connection: zipthink_core::policy::Alias::new("anthropic").unwrap(),
+        connection: zipthink_core::policy::Alias::new("openai").unwrap(),
     };
     // Admission sees the case values only, so nothing can have been loaded.
     let spec = suite().cases()[0].spec().clone();
@@ -124,7 +121,7 @@ async fn test_d02_1() {
         admit(&case, &mock).map_err(|denied| denied.reason)
     };
     assert_eq!(
-        with_text(json!({"type": "web_search_20250305", "name": "web_search"})),
+        with_text(json!({"type": "web_search_preview"})),
         Err(DenyReason::HostedTool)
     );
     assert_eq!(
@@ -132,7 +129,7 @@ async fn test_d02_1() {
         Err(DenyReason::Callback)
     );
     assert_eq!(
-        with_text(json!([{"source": {"type": "url", "url": outbound.url()}}])),
+        with_text(json!([{"type": "input_file", "file_url": outbound.url()}])),
         Err(DenyReason::RemoteResource)
     );
     // A URL in prose or in plain data is inert.
@@ -149,15 +146,15 @@ async fn test_d02_1() {
     let suite = suite();
     let mut trial = offline(&suite, Arc::default());
     next_call(&mut trial).await;
-    let hosted = br#"{"model":"mock-small","messages":[],"mcp_servers":[{}]}"#;
-    let hosted = NativeEnvelope::parse(Protocol::AnthropicMessages, hosted.to_vec()).unwrap();
+    let hosted = br#"{"model":"mock-small","input":[],"tools":[{"type":"mcp"}]}"#;
+    let hosted = NativeEnvelope::parse(Protocol::OpenaiResponses, hosted.to_vec()).unwrap();
     assert!(matches!(
         trial.send(hosted).await,
         Err(SendError::Denied(_))
     ));
     assert_eq!(trial.script().unwrap().sends(), 1);
     let sent = serde_json::to_string(trial.input()).unwrap();
-    assert!(!sent.contains("PRIVATE") && !sent.contains("toolu_"));
+    assert!(!sent.contains("PRIVATE") && !sent.contains("call_"));
     assert_eq!(outbound.calls(), 0);
 }
 

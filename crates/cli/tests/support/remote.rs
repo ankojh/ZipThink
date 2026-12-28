@@ -195,9 +195,8 @@ pub async fn send_body(addr: &str, pin: &str, token: &str, body: &str) -> (u16, 
         ("x-zipthink-terminator", pin),
         ("authorization", bearer.as_str()),
         ("content-type", "application/json"),
-        ("anthropic-version", "2023-06-01"),
     ];
-    let mut client = Session::call(addr, "POST", "/v1/messages", &headers, body).await;
+    let mut client = Session::call(addr, "POST", "/v1/responses", &headers, body).await;
     within(read(&mut client)).await;
     let trace = client.header("x-zipthink-trace-id").unwrap_or_default();
     (client.status(), trace.to_owned())

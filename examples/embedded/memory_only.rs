@@ -27,7 +27,7 @@ const PRICES: &str = r#"{"version":"free-1","synthetic":true,"rows":[{"connectio
 "per_mtok":{"input":"0","cache_read":"0","cache_write":"0","output":"0"}}]}"#;
 
 const SCENARIO: &str = r#"{"version":1,"name":"example","steps":[{"id":"one","method":"POST",
-"path":"/v1/messages","response":{"status":200,"chunks":[{"text":"{\"content\":[]}"}]}}]}"#;
+"path":"/v1/responses","response":{"status":200,"chunks":[{"text":"{\"object\":\"response\",\"status\":\"completed\",\"output\":[]}"}]}}]}"#;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -51,10 +51,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         project: ProjectId::new("prj_example")?,
         operations: [Operation::Run, Operation::ReadTraces].into(),
     };
-    let body = r#"{"model":"mock-small","max_tokens":64,
-        "messages":[{"role":"user","content":"Why did the build fail?"}]}"#;
+    let body = r#"{"model":"mock-small","max_output_tokens":64,"store":false,
+        "input":[{"role":"user","content":"Why did the build fail?"}]}"#;
     let mut answer = client
-        .run(&caller, Input::messages(body), RunOptions::default())
+        .run(&caller, Input::responses(body), RunOptions::default())
         .await?;
     let bytes = answer.read_to_end(1 << 20).await?;
     println!("status {}, {} bytes", answer.status(), bytes.len());

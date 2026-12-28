@@ -12,16 +12,15 @@ fn fixture(name: &str) -> String {
 }
 
 fn body(document: &str, question: &str) -> Vec<u8> {
-    json!({"model": "m", "max_tokens": 16, "messages": [{"role": "user", "content": [
-        {"type": "document", "source":
-            {"type": "text", "media_type": "text/plain", "data": document}},
-        {"type": "text", "text": question}]}]})
+    json!({"model": "m", "max_output_tokens": 16, "input": [
+        {"type": "function_call_output", "call_id": "t1", "output": document},
+        {"role": "user", "content": question}]})
     .to_string()
     .into_bytes()
 }
 
 fn index(body: &[u8]) -> Context {
-    let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body).unwrap();
+    let native = NativeEnvelope::parse(Protocol::OpenaiResponses, body).unwrap();
     let grant = Grant {
         destinations: BTreeSet::from([Alias::new("main").unwrap()]),
         ..Grant::default()
@@ -43,8 +42,7 @@ fn chosen(body: &[u8], limit: u64) -> Selection {
 
 fn sent(selection: &Selection) -> String {
     let body: Value = serde_json::from_slice(selection.body()).unwrap();
-    let data = &body["messages"][0]["content"][0]["source"]["data"];
-    data.as_str().unwrap().to_owned()
+    body["input"][0]["output"].as_str().unwrap().to_owned()
 }
 
 #[test]

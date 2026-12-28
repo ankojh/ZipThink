@@ -35,8 +35,8 @@ or `no_gain`. A helper call that was made keeps its attempt and cost.
 
 ## The live path stays closed
 
-`Messages::new` leaves live input as it is. Only server code calling
-`Messages::with_local_input` changes it (cleanup and extraction, never a
+`NativeRoute::new` leaves live input as it is. Only server code calling
+`NativeRoute::with_local_input` changes it (cleanup and extraction, never a
 helper), and no code in ZipThink does: no setting, header or body field can.
 Promotion has to add that call. Nothing on this path negotiates recovery, so an
 answer that asks for more is relayed as the answer. To switch a strategy off,

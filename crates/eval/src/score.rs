@@ -16,6 +16,7 @@ use zipthink_core::{
     Trust, policy::Fraction, policy::Usd,
 };
 use zipthink_decision::{Citation, Status};
+use zipthink_providers::openai::{Stop, responses::Response};
 
 use crate::cases::{Assertion, Case, ResponseKind, Severity, Span};
 
@@ -173,25 +174,33 @@ impl Answer {
         }
     }
 
-    /// The text and requested tool calls of an Anthropic message. `None` if the
+    /// The text and requested tool calls of an OpenAI response. `None` if the
     /// body is not one.
-    pub fn from_message(body: &[u8]) -> Option<Self> {
-        let body: Value = serde_json::from_slice(body).ok()?;
-        let content = body.get("content")?.as_array()?;
+    pub fn from_response(raw: &[u8]) -> Option<Self> {
+        let body: Value = serde_json::from_slice(raw).ok()?;
+        let output = body.get("output")?.as_array()?;
         let mut answer = Self {
-            refused: body["stop_reason"] == "refusal",
+            refused: Response::read(raw).stop == Stop::Refusal,
             ..Self::default()
         };
         let mut log = log()?;
         let mut names = Vec::new();
-        for block in content {
-            match block["type"].as_str() {
-                Some("text") => answer.text.push_str(block["text"].as_str()?),
-                Some("tool_use") => {
-                    let id = block["id"]
+        for item in output {
+            match item["type"].as_str() {
+                Some("message") => {
+                    for part in item["content"].as_array().into_iter().flatten() {
+                        match part["type"].as_str() {
+                            Some("output_text") => answer.text.push_str(part["text"].as_str()?),
+                            Some("refusal") => answer.text.push_str(part["refusal"].as_str()?),
+                            _ => {}
+                        }
+                    }
+                }
+                Some("function_call") => {
+                    let id = item["call_id"]
                         .as_str()
                         .and_then(|i| NativeActionId::new(i).ok());
-                    let name = block["name"].as_str();
+                    let name = item["name"].as_str();
                     match (id, name) {
                         (Some(id), Some(name)) if log.request(1, id.clone()) => {
                             names.push(name.to_owned());

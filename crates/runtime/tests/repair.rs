@@ -28,7 +28,7 @@ use zipthink_test_support::{FakeClock, within};
 
 const VALID: &str = include_str!("../../../fixtures/decisions/build.json");
 const MALFORMED: &str = include_str!("../../../fixtures/decisions/invalid/missing-array.json");
-const REQUEST: &str = r#"{"model":"mock-small","max_tokens":500,"messages":[{"role":"user","content":"Why did the test fail?"}]}"#;
+const REQUEST: &str = r#"{"model":"mock-small","max_output_tokens":500,"store":false,"input":[{"role":"user","content":"Why did the test fail?"}]}"#;
 
 fn project() -> ProjectId {
     ProjectId::new("p").unwrap()
@@ -58,9 +58,15 @@ fn settle(attempt: &AttemptId, _: u16, _: &[u8]) -> Option<Evidence> {
     receipt(attempt.as_str())
 }
 
-fn message(text: &str, stop: &str) -> String {
-    json!({"type": "message", "role": "assistant", "stop_reason": stop,
-        "content": [{"type": "text", "text": text}],
+/// `ended` is `completed`, or why the reply is incomplete.
+fn message(text: &str, ended: &str) -> String {
+    let status = match ended {
+        "completed" => ended,
+        _ => "incomplete",
+    };
+    json!({"object": "response", "status": status, "incomplete_details": {"reason": ended},
+        "output": [{"type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": text}]}],
         "usage": {"input_tokens": 10, "output_tokens": 10}})
     .to_string()
 }
@@ -87,7 +93,7 @@ async fn harness(replies: &[(&str, &str)]) -> (Harness, ValidationFailure) {
         .iter()
         .enumerate()
         .map(|(i, (text, stop))| {
-            json!({"id": format!("s{i}"), "method": "POST", "path": "/v1/messages",
+            json!({"id": format!("s{i}"), "method": "POST", "path": "/v1/responses",
                 "response": {"chunks": [{"text": message(text, stop)}]}})
         })
         .collect();
@@ -147,7 +153,7 @@ policy:
             resumes_task: false,
             run_id: run.clone(),
             trace_id: trace.clone(),
-            endpoint: EndpointId::new("v1.messages").unwrap(),
+            endpoint: EndpointId::new("v1.responses").unwrap(),
             key: None,
             fingerprint: Fingerprint::of(&[]),
         })
@@ -193,7 +199,7 @@ policy:
 }
 
 fn request() -> NativeEnvelope {
-    NativeEnvelope::parse(Protocol::AnthropicMessages, REQUEST.as_bytes().to_vec()).unwrap()
+    NativeEnvelope::parse(Protocol::OpenaiResponses, REQUEST.as_bytes().to_vec()).unwrap()
 }
 
 impl Harness {
@@ -276,27 +282,28 @@ fn code(outcome: &RepairOutcome) -> &'static str {
 
 #[tokio::test]
 async fn test_f03_3() {
-    let malformed = (MALFORMED, "end_turn");
+    let malformed = (MALFORMED, "completed");
 
     // Malformed, then valid: two sends, both charged once.
-    let (h, failure) = harness(&[malformed, (VALID, "end_turn")]).await;
+    let (h, failure) = harness(&[malformed, (VALID, "completed")]).await;
     assert_eq!(failure.class, FailureClass::Repairable);
     let outcome = h.repair(failure).await;
     assert_eq!(code(&outcome), "repaired", "{outcome:?}");
     assert_eq!(h.script.sends(), 2);
     assert_eq!(h.totals().await, (20, 0, 0));
-    // The same request, with the rejected reply as a document.
+    // The same request, with the rejected reply after the question.
     let second: Value = serde_json::from_slice(&h.script.requests()[1].body).unwrap();
     assert_eq!(second["model"], "mock-small");
-    let content = &second["messages"][0]["content"];
+    let content = &second["input"][0]["content"];
     assert_eq!(content[0]["text"], "Why did the test fail?");
-    assert_eq!(content[1]["type"], "document");
-    assert_eq!(content[1]["source"]["data"], MALFORMED);
-    let system = second["system"].to_string();
-    assert!(system.contains("actions_taken: missing") && !system.contains("API_BASE_URL"));
+    assert_eq!(content[1]["type"], "input_text");
+    let rejected = content[1]["text"].as_str().unwrap();
+    assert_eq!(rejected.strip_prefix("rejected_reply:\n"), Some(MALFORMED));
+    let added = second["instructions"].as_str().unwrap();
+    assert!(added.contains("actions_taken: missing") && !added.contains("API_BASE_URL"));
 
     // Malformed twice: no third send, and both are still charged.
-    let (h, failure) = harness(&[malformed, malformed, (VALID, "end_turn")]).await;
+    let (h, failure) = harness(&[malformed, malformed, (VALID, "completed")]).await;
     let outcome = h.repair(failure).await;
     assert_eq!(code(&outcome), "repair_exhausted");
     assert!(outcome.fallback_permitted);
@@ -306,8 +313,11 @@ async fn test_f03_3() {
 
     // A refusal and a claimed action are not formats to correct.
     let acted = include_str!("../../../fixtures/decisions/invalid/fake-action.json");
-    for (reply, fallback) in [(("No.", "refusal"), false), ((acted, "end_turn"), true)] {
-        let (h, failure) = harness(&[reply, (VALID, "end_turn")]).await;
+    for (reply, fallback) in [
+        (("No.", "content_filter"), false),
+        ((acted, "completed"), true),
+    ] {
+        let (h, failure) = harness(&[reply, (VALID, "completed")]).await;
         let outcome = h.repair(failure).await;
         assert_eq!(code(&outcome), "repair_not_applicable");
         assert_eq!(outcome.fallback_permitted, fallback);
@@ -316,13 +326,13 @@ async fn test_f03_3() {
 
     // Cancelled, already committed, or a tool call that may still run.
     for stop in ["cancelled", "committed", "action"] {
-        let (mut h, failure) = harness(&[malformed, (VALID, "end_turn")]).await;
+        let (mut h, failure) = harness(&[malformed, (VALID, "completed")]).await;
         match stop {
             "cancelled" => h.budget.cancel(),
             "committed" => h.budget.commit(),
             _ => {
                 let mut log = ActionLog::new(project(), None);
-                log.request(1, NativeActionId::new("toolu_01").unwrap());
+                log.request(1, NativeActionId::new("call_01").unwrap());
                 h.actions = log.report(h.actions.run_id.clone(), h.actions.trace_id.clone());
             }
         }

@@ -7,7 +7,7 @@ ZIPTHINK_API_KEY=$(openssl rand -hex 32) zipthink serve
 
 Open the printed `.../setup` address and enter the sign-in code. `serve` reads the build in `apps/web/dist` of the checkout it was compiled from, or the directory given with `--web DIR`. It reads it once, so restart after a rebuild. Without a build the API still works and the pages answer 503.
 
-**Setup.** The page shows each connection as ready, missing credential or disabled, with the reason. `ready` means the local settings are complete; no provider is contacted. A missing key shows the variable to export before you restart. The page never asks for a key. Your choice only changes the help shown: requests go to `selected` in the configuration. The OpenAI protocols have no route yet.
+**Setup.** The page shows each connection as ready, missing credential or disabled, with the reason. `ready` means the local settings are complete; no provider is contacted. A missing key shows the variable to export before you restart. The page never asks for a key. Your choice only changes the help shown: requests go to `selected` in the configuration. Chat Completions requests go to `openai` instead, if that is set.
 
 **Offline mock.** A `mock` connection without `base_url` is answered by a mock that `serve` runs on loopback. It returns one fixed, non-streaming message. To try it, set `spending.project_limit_usd` and `policy.limits.max_spend_usd` to `"1.00"` (mock prices are synthetic) and run the `curl` command on the page. Lower them again before you select a paid connection.
 
@@ -18,7 +18,7 @@ Open the printed `.../setup` address and enter the sign-in code. `serve` reads t
 ## Example
 
 ```json
-{"alias":"claude","auth_kind":"api_key","env_name":"ANTHROPIC_API_KEY","status":"missing_credential","reason":"variable_unset"}
+{"alias":"codex","auth_kind":"bearer","env_name":"OPENAI_API_KEY","status":"missing_credential","reason":"variable_unset"}
 ```
 
 ## Failure response

@@ -12,8 +12,8 @@ use zipthink_test_support::{
 
 const SUCCESS: &str = include_str!("../../../fixtures/provider/v1/mock-success.json");
 const SPLIT: &str = include_str!("../../../fixtures/provider/v1/split-utf8-stream.json");
-const REQUEST: &[u8] = br#"{"model":"mock-small","max_tokens":64,"messages":[{"role":"user","content":"Explain the synthetic failure."}]}"#;
-const PATH: &str = "/v1/messages";
+const REQUEST: &[u8] = br#"{"model":"mock-small","max_output_tokens":64,"store":false,"input":[{"role":"user","content":"Explain the synthetic failure."}]}"#;
+const PATH: &str = "/v1/responses";
 
 fn script(json: &str) -> Arc<Script> {
     Script::new(Scenario::from_json(json.as_bytes()).unwrap()).unwrap()
@@ -23,14 +23,14 @@ fn script(json: &str) -> Arc<Script> {
 fn test_a05_1() {
     let script = script(
         r#"{"version":1,"name":"timed","steps":[
-            {"id":"a","method":"POST","path":"/v1/messages","delay_ms":5,"response":{}},
-            {"id":"b","method":"POST","path":"/v1/messages","delay_ms":20,"response":{}}]}"#,
+            {"id":"a","method":"POST","path":"/v1/responses","delay_ms":5,"response":{}},
+            {"id":"b","method":"POST","path":"/v1/responses","delay_ms":20,"response":{}}]}"#,
     );
     let clock = FakeClock::new();
     let provider = MockProvider::new(script.clone(), Arc::new(clock.clone()));
     let mut ids = SeededIds::new(7);
-    let mut first = provider.send(ids.request(Protocol::AnthropicMessages, REQUEST));
-    let mut second = provider.send(ids.request(Protocol::AnthropicMessages, REQUEST));
+    let mut first = provider.send(ids.request(Protocol::OpenaiResponses, REQUEST));
+    let mut second = provider.send(ids.request(Protocol::OpenaiResponses, REQUEST));
     let mut done = [false; 2];
     let mut observe = |ms| {
         clock.advance_to(ms);
@@ -48,8 +48,8 @@ fn test_a05_1() {
     assert_eq!(clock.pending(), 0);
     assert_finished(&script);
 
-    let again = SeededIds::new(7).request(Protocol::AnthropicMessages, REQUEST);
-    let same = SeededIds::new(7).request(Protocol::AnthropicMessages, REQUEST);
+    let again = SeededIds::new(7).request(Protocol::OpenaiResponses, REQUEST);
+    let same = SeededIds::new(7).request(Protocol::OpenaiResponses, REQUEST);
     assert_eq!(again.trace_id(), same.trace_id());
 
     for (step, reason) in [
@@ -75,7 +75,7 @@ async fn test_a05_2() {
     let clock = FakeClock::new();
     let provider = MockProvider::new(direct.clone(), Arc::new(clock.clone()));
     let mut ids = SeededIds::new(1);
-    let request = ids.request(Protocol::AnthropicMessages, REQUEST);
+    let request = ids.request(Protocol::OpenaiResponses, REQUEST);
     let response = drive(&clock, provider.send(request)).unwrap();
     assert_eq!(direct.requests()[0].body, REQUEST);
 
@@ -111,7 +111,7 @@ async fn test_a05_2() {
     // A second call is refused by both, naming only the case and step.
     let error = drive(
         &FakeClock::new(),
-        provider.send(ids.request(Protocol::AnthropicMessages, REQUEST)),
+        provider.send(ids.request(Protocol::OpenaiResponses, REQUEST)),
     )
     .unwrap_err();
     assert_eq!(error.safe().code, ErrorCode::Conflict);
@@ -190,11 +190,11 @@ async fn test_a05_3() {
     // The script cuts a stream, loses a request and stalls another.
     let faults = script(
         r#"{"version":1,"name":"faults","steps":[
-            {"id":"cut","method":"POST","path":"/v1/messages",
+            {"id":"cut","method":"POST","path":"/v1/responses",
              "response":{"chunks":[{"text":"a"},{"text":"b"}],"disconnect_at":1}},
-            {"id":"lost","method":"POST","path":"/v1/messages","fault":"connection_loss"},
-            {"id":"slow","method":"POST","path":"/v1/messages","fault":"stall"},
-            {"id":"never","method":"POST","path":"/v1/messages","response":{}}]}"#,
+            {"id":"lost","method":"POST","path":"/v1/responses","fault":"connection_loss"},
+            {"id":"slow","method":"POST","path":"/v1/responses","fault":"stall"},
+            {"id":"never","method":"POST","path":"/v1/responses","response":{}}]}"#,
     );
     let clock = FakeClock::new();
     let server = MockServer::bind(
@@ -214,7 +214,7 @@ async fn test_a05_3() {
     assert_eq!(lost.err(), Some(ClientError::Connection));
 
     let provider = MockProvider::new(faults.clone(), Arc::new(clock.clone()));
-    let request = SeededIds::new(3).request(Protocol::AnthropicMessages, REQUEST);
+    let request = SeededIds::new(3).request(Protocol::OpenaiResponses, REQUEST);
     {
         let mut stalled = pin!(provider.send(request));
         assert!(poll_once(stalled.as_mut()).is_pending());

@@ -5,8 +5,8 @@ use zipthink_core::{InstallationConfig, Limit, LimitScope, builtin_registry};
 use zipthink_providers::{SecretLookup, Transport};
 use zipthink_runtime::{Class, Coordinator, Limits, Scheduler};
 use zipthink_server::{
-    Authenticator, CHAT_PATH, Gateway, MESSAGES_PATH, Messages, MessagesParts, RESPONSES_PATH,
-    Shutdown, SystemClock, bind, chat_routes, messages_routes, responses_routes,
+    Authenticator, CHAT_PATH, Gateway, NativeRoute, RESPONSES_PATH, RouteParts, Shutdown,
+    SystemClock, bind, chat_routes, responses_routes,
 };
 use zipthink_store::{Persistence, resolve};
 
@@ -15,7 +15,7 @@ pub struct Route {
     pub bearer: String,
     shutdown: Shutdown,
     task: tokio::task::JoinHandle<()>,
-    messages: Arc<Messages>,
+    route: Arc<NativeRoute>,
 }
 
 impl Route {
@@ -45,7 +45,7 @@ impl Route {
             .await
             .unwrap();
         let connection = config.connection("target").unwrap();
-        let parts = MessagesParts {
+        let parts = RouteParts {
             coordinator: Coordinator::new(clock.clone(), Some(ledger)).with_scheduler(
                 Scheduler::new(
                     clock.clone(),
@@ -67,18 +67,14 @@ impl Route {
             sink: None,
             clock: clock.clone(),
         };
-        let (messages, router) = match path {
-            MESSAGES_PATH => {
-                let m = Messages::new(parts);
-                (m.clone(), messages_routes(m))
-            }
+        let (route, router) = match path {
             CHAT_PATH => {
-                let m = Messages::chat_completions(parts, None);
-                (m.clone(), chat_routes(Some(m)))
+                let m = NativeRoute::chat_completions(parts, None);
+                (m.clone(), chat_routes(m))
             }
             RESPONSES_PATH => {
-                let m = Messages::responses(parts, None, connection, Some(store));
-                (m.clone(), responses_routes(Some(m)))
+                let m = NativeRoute::responses(parts, None, connection, Some(store));
+                (m.clone(), responses_routes(m))
             }
             _ => unreachable!(),
         };
@@ -98,13 +94,13 @@ impl Route {
             bearer: format!("Bearer {key}"),
             shutdown,
             task,
-            messages,
+            route,
         }
     }
 
     pub async fn close(self) {
         self.shutdown.trigger();
         self.task.await.unwrap();
-        self.messages.drain().await;
+        self.route.drain().await;
     }
 }

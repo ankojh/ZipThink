@@ -28,7 +28,7 @@ const PRICES: &str = r#"{"version":"free-1","synthetic":true,"rows":[{"connectio
 "per_mtok":{"input":"0","cache_read":"0","cache_write":"0","output":"0"}}]}"#;
 
 const SCENARIO: &str = r#"{"version":1,"name":"example","steps":[{"id":"one","method":"POST",
-"path":"/v1/messages","response":{"status":200,"headers":{"content-type":"text/event-stream"},"chunks":[{"text":"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"}]}}]}"#;
+"path":"/v1/responses","response":{"status":200,"headers":{"content-type":"text/event-stream"},"chunks":[{"text":"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"}]}}]}"#;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -50,8 +50,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         project: ProjectId::new("prj_example")?,
         operations: [Operation::Run].into(),
     };
-    let body = r#"{"model":"mock-small","max_tokens":64,
-        "messages":[{"role":"user","content":"Why did the build fail?"}]}"#;
+    let body = r#"{"model":"mock-small","max_output_tokens":64,"store":false,
+        "input":[{"role":"user","content":"Why did the build fail?"}]}"#;
 
     let log = "step 1 ok\nstep 2 failed: missing file\n";
     let options = RunOptions {
@@ -66,8 +66,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..RunOptions::default()
     };
     // Streaming, so that the run is still open after the first chunk.
-    let body = body.replace("\"max_tokens\"", "\"stream\":true,\"max_tokens\"");
-    let mut answer = client.run(&caller, Input::messages(body), options).await?;
+    let body = body.replace("\"store\"", "\"stream\":true,\"store\"");
+    let mut answer = client.run(&caller, Input::responses(body), options).await?;
     let sources = answer.sources().ok_or("no originals")?;
     let handle = sources.handles()[0].clone();
     let line = sources

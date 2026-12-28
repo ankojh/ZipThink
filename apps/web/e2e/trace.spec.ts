@@ -4,10 +4,9 @@ import type { AddressInfo } from "node:net";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { Trace } from "../src/traces/types";
-import { PROJECT_KEY, startGateway, type Gateway } from "./gateway";
+import { answered, asks, respond, startGateway, type Gateway } from "./gateway";
 
 const PRIVATE = "private-log-marker";
-const usage = { input_tokens: 10, output_tokens: 2 };
 
 /** A provider that answers every request the same way. */
 function provider(): Server {
@@ -15,17 +14,7 @@ function provider(): Server {
     request.resume();
     request.on("end", () => {
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(
-        JSON.stringify({
-          id: "msg",
-          type: "message",
-          role: "assistant",
-          model: "mock-small",
-          content: [{ type: "text", text: "The address was unset." }],
-          stop_reason: "end_turn",
-          usage,
-        }),
-      );
+      response.end(JSON.stringify(answered("The address was unset.")));
     });
   });
 }
@@ -91,7 +80,7 @@ const REJECTED: Trace = {
   session_id: null,
   caller_outcome: null,
   evaluator_result: null,
-  endpoint: "v1.messages",
+  endpoint: "v1.responses",
   created_at_unix_ms: 0,
   route: null,
   transport: { delivery: "completed", reason_code: "completed_transport" },
@@ -127,19 +116,7 @@ const REJECTED: Trace = {
 test("test_h04_3: access ends while content is on its way, and a rejected rendering", async ({
   page,
 }) => {
-  const answer = await fetch(`${gateway.origin}/v1/messages`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": PROJECT_KEY,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: "mock-small",
-      max_tokens: 16,
-      messages: [{ role: "user", content: `Why did CI fail? ${PRIVATE}` }],
-    }),
-  });
+  const answer = await respond(gateway.origin, asks(`Why did CI fail? ${PRIVATE}`));
   const trace = answer.headers.get("x-zipthink-trace-id")!;
 
   // The first read is answered by the gateway now and reaches the page later.

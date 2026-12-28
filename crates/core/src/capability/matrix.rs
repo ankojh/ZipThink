@@ -24,7 +24,6 @@ Regenerate from the repository root with `cargo run --locked -p zipthink-core --
 
 fn protocol(protocol: Protocol) -> &'static str {
     match protocol {
-        Protocol::AnthropicMessages => "anthropic_messages",
         Protocol::OpenaiChatCompletions => "openai_chat_completions",
         Protocol::OpenaiResponses => "openai_responses",
     }

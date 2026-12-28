@@ -70,10 +70,10 @@ for (const [name, viewport] of [
     await expect(mock).toBeChecked();
 
     // No live key: the choice is off with its reason, the mock still works.
-    await expect(page.getByRole("radio", { name: "claude" })).toBeDisabled();
-    await expect(page.getByText(/export ANTHROPIC_API_KEY/)).toBeVisible();
+    await expect(page.getByRole("radio", { name: "codex" })).toBeDisabled();
+    await expect(page.getByText(/export OPENAI_API_KEY/)).toBeVisible();
     await expect(page.getByRole("radio", { name: "planted" })).toBeDisabled();
-    await expect(page.getByText(`curl ${origin}/v1/messages`)).toBeVisible();
+    await expect(page.getByText(`curl ${origin}/v1/responses`)).toBeVisible();
     await expectNoSidewaysScroll(page);
 
     await page.reload();
@@ -113,12 +113,12 @@ for (const [name, viewport] of [
       expect(url).not.toContain(code);
     }
     const read = await Promise.all(bodies);
-    expect(read.join("\n")).toContain("ANTHROPIC_API_KEY");
+    expect(read.join("\n")).toContain("OPENAI_API_KEY");
     const seen = [html, logged, ...read, gateway.output()].join("\n");
     expect(seen).not.toContain(PLANTED_KEY);
     expect(seen).not.toContain(PROJECT_KEY);
-    expect(seen).not.toContain("sk-ant");
-    expect(gateway.output()).not.toContain("/v1/messages");
+    expect(seen).not.toContain("sk-proj");
+    expect(gateway.output()).not.toContain("/v1/responses");
     // A refused read before sign-in is the only thing the console may report.
     expect(logged.split("\n").filter((line) => line && !line.includes("401"))).toEqual([]);
   });

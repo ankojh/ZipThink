@@ -39,8 +39,8 @@ struct Connection {
     auth_kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     env_name: Option<String>,
-    /// Set if the connection is the kind `openai` names: it serves Chat
-    /// Completions, and unless local also Responses, not Messages.
+    /// Set if the connection serves Chat Completions only: a local runtime, or
+    /// the one `openai` names when another is selected.
     #[serde(skip_serializing_if = "Option::is_none")]
     protocol: Option<Protocol>,
     /// A runtime on this machine. Its readiness is checked before each send,
@@ -158,18 +158,10 @@ fn connection(config: &InstallationConfig, found: ConnectionReadiness) -> Connec
     let mock = provider == MOCK_PROVIDER;
     let storage = config.effective_policy().policy().storage;
     let local = provider == LOCAL_PROVIDER;
-    // A local runtime is reached as the OpenAI connection, for chat only.
-    let openai = provider == OPENAI_PROVIDER || local;
-    let chat_one = config.openai.as_ref().map(|alias| alias.as_str());
-    let named = chat_one == Some(found.alias.as_str());
-    // `openai` names the connection of its own protocols, apart from `selected`.
-    let unused = if openai {
-        (!named).then_some("not_the_openai_connection")
-    } else {
-        let selected = found.alias == config.selected.as_str();
-        (!selected && !(mock && named)).then_some("not_selected")
-    };
-    let supported = ["anthropic", OPENAI_PROVIDER, LOCAL_PROVIDER];
+    let selected = found.alias == config.selected.as_str();
+    let chat = found.alias == config.chat_alias().as_str();
+    let unused = (!selected && !chat).then_some("not_selected");
+    let supported = [OPENAI_PROVIDER, LOCAL_PROVIDER];
     let (status, reason) = if !mock && !supported.contains(&provider) {
         (Status::Disabled, Some("provider_not_supported"))
     } else if found.status == CredentialStatus::Unsupported {
@@ -199,7 +191,7 @@ fn connection(config: &InstallationConfig, found: ConnectionReadiness) -> Connec
         alias: found.alias,
         auth_kind: found.auth_kind.as_str(),
         env_name: found.env_name,
-        protocol: openai.then_some(Protocol::OpenaiChatCompletions),
+        protocol: (local || (chat && !selected)).then_some(Protocol::OpenaiChatCompletions),
         local,
         status,
         reason,
@@ -218,23 +210,12 @@ fn protocols(config: &InstallationConfig, native_open: bool) -> Vec<Route> {
         env_name: config.api_key_env.clone(),
         reason: (!native_open).then_some("project_key_unset"),
     };
-    // Both OpenAI protocols go to the connection `openai` names.
-    let openai = |protocol, path| match config.openai {
-        Some(_) => served(protocol, path),
-        None => Route {
-            protocol,
-            path,
-            status: Status::Disabled,
-            env_name: None,
-            reason: Some("no_openai_connection"),
-        },
-    };
-    let named = config.openai.as_ref();
-    let local = named
-        .and_then(|alias| config.connection(alias.as_str()))
+    // Responses go to the selected connection, and a local one has none.
+    let local = config
+        .connection(config.selected.as_str())
         .is_some_and(|c| c.provider.as_str() == LOCAL_PROVIDER);
     let responses = match local {
-        false => openai("openai_responses", "/v1/responses"),
+        false => served("openai_responses", "/v1/responses"),
         true => Route {
             protocol: "openai_responses",
             path: "/v1/responses",
@@ -244,8 +225,7 @@ fn protocols(config: &InstallationConfig, native_open: bool) -> Vec<Route> {
         },
     };
     vec![
-        served("anthropic_messages", "/v1/messages"),
-        openai("openai_chat_completions", "/v1/chat/completions"),
         responses,
+        served("openai_chat_completions", "/v1/chat/completions"),
     ]
 }

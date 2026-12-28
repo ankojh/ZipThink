@@ -35,7 +35,7 @@ pub fn adapter_revision() -> String {
     // Asked for on every request of a promoted workload.
     static REVISION: LazyLock<String> = LazyLock::new(|| {
         let mut sources: Vec<&[u8]> = vec![
-            include_bytes!("messages.rs"),
+            include_bytes!("route.rs"),
             include_bytes!("dialect.rs"),
             include_bytes!("../../runtime/src/input.rs"),
         ];

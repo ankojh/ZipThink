@@ -17,13 +17,12 @@ fn fixture(name: &str) -> String {
     fs::read_to_string(shared.join(name)).unwrap()
 }
 
-fn document(text: &str) -> Value {
-    json!({"type": "document",
-        "source": {"type": "text", "media_type": "text/plain", "data": text}})
+fn output(call: &str, text: &str) -> Value {
+    json!({"type": "function_call_output", "call_id": call, "output": text})
 }
 
-fn body(messages: Value) -> Vec<u8> {
-    json!({"model": "m", "max_tokens": 16, "messages": messages})
+fn body(input: Value) -> Vec<u8> {
+    json!({"model": "m", "max_output_tokens": 16, "input": input})
         .to_string()
         .into_bytes()
 }
@@ -33,7 +32,7 @@ fn main() -> Alias {
 }
 
 fn index(body: &[u8]) -> Context {
-    let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body).unwrap();
+    let native = NativeEnvelope::parse(Protocol::OpenaiResponses, body).unwrap();
     let grant = Grant {
         destinations: BTreeSet::from([main()]),
         ..Grant::default()
@@ -61,15 +60,15 @@ fn sent(cleaned: &Cleaned) -> Value {
 fn test_e03_1() {
     for (file, count, first) in [("ci-01.txt", 10000, 80), ("ci-02.txt", 9999, 79)] {
         let log = fixture(file);
-        let original = body(json!([{"role": "user", "content":
-            [document(&log), {"type": "text", "text": "Why did CI fail?"}]}]));
+        let original = body(json!([
+            output("t1", &log), {"role": "user", "content": "Why did CI fail?"}]));
         let cleaned = cleanup(&original);
         assert_eq!(cleaned.changes().len(), 1, "{file}");
         assert_eq!(cleaned.changes()[0].count, count);
         assert_eq!(lines(&cleaned), [(2, first), (84, 10004)]);
 
         let after = sent(&cleaned);
-        let after = after["messages"][0]["content"][0]["source"]["data"].as_str();
+        let after = after["input"][0]["output"].as_str();
         let after: Vec<&str> = after.unwrap().lines().collect();
         let log: Vec<&str> = log.lines().collect();
         // The command, one sample, then everything between the runs in place.
@@ -94,30 +93,26 @@ fn test_e03_2() {
     );
     let original = body(json!([
         {"role": "user", "content": "Run the build."},
-        {"role": "assistant", "content": [{"type": "text", "text": log},
-            {"type": "tool_use", "id": "t1", "name": "build", "input": {}}]},
-        {"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": "t1", "content": log},
-            document(&log),
-            {"type": "text", "text": "Why did it fail?"}]}]));
+        {"role": "assistant", "content": [{"type": "output_text", "text": log}]},
+        {"type": "function_call", "call_id": "t1", "name": "build", "arguments": "{}"},
+        output("t1", &log),
+        {"role": "user", "content": "Why did it fail?"}]));
     let mut cleaned = cleanup(&original);
     assert!(cleaned.changed());
     assert_eq!(cleaned.expand().unwrap(), original);
-    // The assistant's copy is not touched, and the other two group apart.
-    assert_eq!(sent(&cleaned)["messages"][1], {
+    // The assistant's copy is not touched, and does not group with the output.
+    assert_eq!(sent(&cleaned)["input"][1], {
         let original: Value = serde_json::from_slice(&original).unwrap();
-        original["messages"][1].clone()
+        original["input"][1].clone()
     });
     let warned: Vec<_> = cleaned.changes().iter().filter(|c| c.count == 8).collect();
-    assert_eq!(warned.len(), 2);
+    assert_eq!(warned.len(), 1);
     for change in &warned {
         let block = &change.sample.block;
         assert!(change.references.iter().all(|r| &r.block == block));
     }
     let after = sent(&cleaned);
-    let after = after["messages"][2]["content"][0]["content"]
-        .as_str()
-        .unwrap();
+    let after = after["input"][3]["output"].as_str().unwrap();
     for kept in [&code, "open src/a/config\r\n", "open src/b/config\r\n"] {
         assert!(after.contains(kept), "{kept:?}");
     }

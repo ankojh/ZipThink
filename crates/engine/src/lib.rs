@@ -10,21 +10,17 @@ mod changes;
 mod chat;
 mod controls;
 mod dialect;
-mod messages;
 mod policies;
 mod preview;
 mod promotion;
 mod relay;
 mod responses;
+mod route;
 
 use zipthink_core::{PrincipalId, ProjectId};
 
 pub use changes::block_path;
 pub use controls::{Bypass, Controls, ControlsParts, Name, Overrides, POLICY};
-pub use messages::{
-    Accepted, BROWSER_PRINCIPAL, Keyed, MESSAGES_PATH, Messages, MessagesParts, SESSION_HEADER,
-    TASK_HEADER, Unsent,
-};
 pub use policies::{
     Change as PolicyChange, Policies, Refused as PolicyRefused, invalid, policy_id, reason_code,
 };
@@ -37,6 +33,10 @@ pub use promotion::{
     Promotions, Sample, adapter_revision,
 };
 pub use relay::{Body, Cut, Reply};
+pub use route::{
+    Accepted, BROWSER_PRINCIPAL, Keyed, NativeRoute, RESPONSES_PATH, RouteParts, SESSION_HEADER,
+    TASK_HEADER, Unsent,
+};
 pub use zipthink_providers::CancellationToken;
 
 /// The authenticated principal and project that a call is made for.

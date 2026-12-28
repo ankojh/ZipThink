@@ -212,7 +212,7 @@ impl RunRequest {
     }
 
     /// The same run with what one call of it sends: its body and the protocol
-    /// headers that go with it, such as `anthropic-version`. No credential.
+    /// headers that go with it, such as `openai-beta`. No credential.
     pub fn for_call(mut self, native: NativeEnvelope, headers: Vec<(String, String)>) -> Self {
         self.native = native;
         self.headers = ProtocolHeaders(headers);

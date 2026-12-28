@@ -6,12 +6,12 @@
 //! the compact request before it is sent, and answers directly when no checked
 //! answer can be made. [`transition`] says which step may follow which. Every
 //! exit, a dropped future included, releases the run's money hold and revokes
-//! its sources. It is a library path that logs nothing; live `/v1/messages`
+//! its sources. It is a library path that logs nothing; live `/v1/responses`
 //! traffic does not use it.
 
 use std::collections::BTreeMap;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use zipthink_accounting::{Reservation, Unbounded};
 use zipthink_context::{
     ByteCount, Changes, Context, EditKind, Grant, LineRange, Omission, OmissionReason,
@@ -37,7 +37,7 @@ use crate::{
     input::{HelperAsk, Input, InputOptions, draft},
     output::{
         Accounting, Answered, HelperAttempt, NoResult, OutputStep, Recovered, Renderer, Stages,
-        Switches, deliver_staged, half_time, stopped, usage_of,
+        Switches, deliver_staged, half_time, helper_request, helper_text, stopped, usage_of,
     },
     recovery::{Outcome, Queue, Recovery, RecoveryError, RecoveryLimits, Step, may_replace},
     repair::Settle,
@@ -323,12 +323,12 @@ impl Stages for Optimizer<'_> {
                 envelope.body().to_vec()
             }
         };
-        // The system prompt holds the reply contract.
-        if !same_system(compact.bytes(), &body) {
+        // `instructions` hold the reply contract.
+        if !same_instructions(compact.bytes(), &body) {
             self.input_reason = Some("instruction_changed");
             return compact;
         }
-        match NativeEnvelope::parse(Protocol::AnthropicMessages, body) {
+        match NativeEnvelope::parse(Protocol::OpenaiResponses, body) {
             Ok(shortened) => {
                 self.shortened = Some((context, changes));
                 shortened
@@ -427,15 +427,14 @@ impl Optimizer<'_> {
         spent: &mut Accounting,
     ) -> Result<String, &'static str> {
         let helper = self.compressor.ok_or("no_helper")?;
-        let body = json!({
-            "model": helper.model,
-            "max_tokens": MAX_HELPER_TOKENS,
-            "stream": false,
-            "system": ask.system,
-            "messages": [{"role": "user", "content": ask.user}],
-        });
+        let body = helper_request(
+            helper.model,
+            MAX_HELPER_TOKENS.into(),
+            ask.system,
+            &ask.user,
+        );
         let native =
-            NativeEnvelope::parse(Protocol::AnthropicMessages, body.to_string().into_bytes())
+            NativeEnvelope::parse(Protocol::OpenaiResponses, body.to_string().into_bytes())
                 .map_err(|_| "unsupported_request")?;
         // The answer's money is put aside before a helper may spend any.
         let main = (self.price)(compact);
@@ -724,7 +723,7 @@ pub async fn run_pipeline(step: PipelineStep<'_>) -> PipelineResult {
     }
 }
 
-/// Puts the text of every message block into the run's sources, and names each
+/// Puts the text of every `input` block into the run's sources, and names each
 /// for the model. A block that cannot be held is not offered.
 async fn retain(
     optimizer: &mut Optimizer<'_>,
@@ -737,9 +736,7 @@ async fn retain(
     };
     for block in context.blocks() {
         let path = block.native_path;
-        let (Field::Messages, Some(item), None, Some(text)) =
-            (path.field, path.item, path.nested, &block.text)
-        else {
+        let (Field::Input, None, Some(text)) = (path.field, path.nested, &block.text) else {
             continue;
         };
         let text = text.content();
@@ -756,8 +753,9 @@ async fn retain(
         let Ok(handle) = optimizer.store.put(optimizer.caller, source).await else {
             continue;
         };
-        let (Ok(message), Ok(part)) = (
-            u32::try_from(item + 1),
+        let (Ok(item), Ok(part)) = (
+            // A string stands for one message.
+            u32::try_from(path.item.unwrap_or(0) + 1),
             u32::try_from(path.part.unwrap_or(0) + 1),
         ) else {
             continue;
@@ -770,7 +768,7 @@ async fn retain(
             alias: alias.clone(),
             revision: 1,
             place: Place {
-                message: Some(message),
+                item: Some(item),
                 block: part,
             },
         });
@@ -784,25 +782,10 @@ async fn retain(
     (labels, retained)
 }
 
-/// Whether two request bodies have the same `system` value.
-pub fn same_system(a: &[u8], b: &[u8]) -> bool {
-    let system = |body| serde_json::from_slice::<Value>(body).map(|v| v["system"].clone());
-    matches!((system(a), system(b)), (Ok(a), Ok(b)) if a == b)
-}
-
-/// The text of a helper's finished message.
-fn helper_text(body: &[u8]) -> Option<String> {
-    let reply: Value = serde_json::from_slice(body).ok()?;
-    if reply["stop_reason"] != "end_turn" {
-        return None;
-    }
-    let parts = reply["content"].as_array()?.iter();
-    Some(
-        parts
-            .filter(|part| part["type"] == "text")
-            .filter_map(|part| part["text"].as_str())
-            .collect(),
-    )
+/// Whether two request bodies have the same `instructions`.
+pub fn same_instructions(a: &[u8], b: &[u8]) -> bool {
+    let given = |body| serde_json::from_slice::<Value>(body).map(|v| v["instructions"].clone());
+    matches!((given(a), given(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 fn native_code(cause: NativeCause) -> &'static str {

@@ -7,7 +7,8 @@ use http::header::{AUTHORIZATION, HeaderName, HeaderValue};
 use zipthink_core::{
     ErrorCode, Protocol, RetryClass, RunError, Stage, TraceId,
     config::{
-        AuthKind, Connection, Endpoint, LOCAL_PROVIDER, LocalProfile, MOCK_PROVIDER, stays_local,
+        AuthKind, Connection, Endpoint, LOCAL_PROVIDER, LocalProfile, MOCK_PROVIDER,
+        OPENAI_PROVIDER, stays_local,
     },
     policy::{Alias, PolicyV1},
 };
@@ -152,7 +153,6 @@ pub struct Destination {
     models: BTreeSet<Alias>,
     data_classes: BTreeSet<Alias>,
     renderer_fields: Option<BTreeSet<Alias>>,
-    api_version: Option<String>,
     local: Option<Arc<LocalProfile>>,
 }
 
@@ -170,7 +170,7 @@ impl Destination {
     pub fn injected(connection: &Connection) -> Result<Self, Refusal> {
         if !matches!(
             connection.provider.as_str(),
-            MOCK_PROVIDER | "anthropic" | "openai" | LOCAL_PROVIDER
+            MOCK_PROVIDER | OPENAI_PROVIDER | LOCAL_PROVIDER
         ) {
             return Err(Refusal::UnsupportedProvider);
         }
@@ -189,7 +189,6 @@ impl Destination {
             models: connection.models.clone(),
             data_classes: connection.data_classes.clone(),
             renderer_fields: connection.renderer_fields.clone(),
-            api_version: connection.api_version.clone(),
             local: connection.local.clone().map(Arc::new),
         })
     }
@@ -211,10 +210,6 @@ impl Destination {
         self.local.as_ref()
     }
 
-    pub(crate) fn api_version(&self) -> Option<&str> {
-        self.api_version.as_deref()
-    }
-
     /// The fields of a decision a renderer here may be sent; `None` for all.
     pub fn renderer_fields(&self) -> Option<&BTreeSet<Alias>> {
         self.renderer_fields.as_ref()
@@ -223,16 +218,15 @@ impl Destination {
     /// Checks everything that needs no secret and returns the request path.
     /// The path comes from the protocol, never from the caller.
     pub fn permit(&self, ask: Ask<'_>, policy: &PolicyV1) -> Result<&'static str, Refusal> {
-        // Each provider takes only its own protocols; the mock takes all.
-        let takes = |provider| [MOCK_PROVIDER, provider].contains(&self.provider.as_str());
+        // A local runtime takes Chat Completions only.
+        let hosted = [MOCK_PROVIDER, OPENAI_PROVIDER].contains(&self.provider.as_str());
         let path = match ask.protocol {
-            Protocol::AnthropicMessages if takes("anthropic") => "/v1/messages",
             Protocol::OpenaiChatCompletions
-                if takes("openai") || self.provider.as_str() == LOCAL_PROVIDER =>
+                if hosted || self.provider.as_str() == LOCAL_PROVIDER =>
             {
                 "/v1/chat/completions"
             }
-            Protocol::OpenaiResponses if takes("openai") => "/v1/responses",
+            Protocol::OpenaiResponses if hosted => "/v1/responses",
             _ => return Err(Refusal::UnsupportedProtocol),
         };
         if ask

@@ -9,7 +9,7 @@ Two destinations:
 - **Built-in example.** Always there, costs nothing, needs no key. No model is
   called: it always gives the same diagnosis of the sample log.
 - **Selected connection.** The connection from your configuration, on the same
-  route as `/v1/messages`. It needs a spend limit per run. If it cannot send,
+  route as `/v1/responses`. It needs a spend limit per run. If it cannot send,
   the page says why.
 
 No tools are sent. The audience setting changes nothing about the answer today.
@@ -30,7 +30,8 @@ the provider call; the cost may stay unresolved, with its bound held.
 
 Browser session and CSRF token only, under `/zipthink/v1`:
 
-- `GET /playground`: destinations, models and the answer limit (1024 tokens).
+- `GET /playground`: destinations, models and the answer limit (4096 tokens, which
+  a reasoning model also spends on reasoning).
 - `POST /playground/preview`: `{target, messages, attachments, model, policy,
   audience, stream, cap, session}`.
 - `POST /playground/runs`: the same plus `preview_revision`, with one

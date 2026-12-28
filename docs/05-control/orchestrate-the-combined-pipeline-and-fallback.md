@@ -10,7 +10,7 @@ plan -> prepare -> main -> recover? -> repair? -> render? -> verify -> deliver -
 `deliver` happens once and a committed answer is never replaced. `Admitted::of`
 reads the plan once, with its policy, rate and registry revisions.
 
-It is a **library path**. Live `/v1/messages` does not use it, and active mode
+It is a **library path**. Live `/v1/responses` does not use it, and active mode
 stays gated by workload approval.
 
 Every send goes through the coordinator, which rechecks money, calls and the

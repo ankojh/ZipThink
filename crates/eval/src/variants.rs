@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use zipthink_context::{ByteCount, Changes, Context, Grant, Profile, VerifiedEnvelope, verify};
 use zipthink_core::{ErrorCode, NativeEnvelope, Protocol, RunError, RunId, TraceId};
-use zipthink_decision::Binding;
+use zipthink_decision::{Binding, Place};
 
 use crate::{
     cases::{ProviderInput, ProviderPart, Speaker},
@@ -61,7 +61,7 @@ impl Group {
     /// Whether a request may differ from the original at these places.
     pub fn allows(self, differences: &[String]) -> bool {
         let allowed: &[&str] = match self {
-            Self::Compression => &["messages", "system"],
+            Self::Compression => &["input", "instructions"],
             Self::ModelChange => &["model"],
         };
         differences.iter().all(|difference| {
@@ -161,70 +161,172 @@ pub(crate) fn tool_names(input: &ProviderInput) -> Vec<String> {
     names.into_iter().map(str::to_owned).collect()
 }
 
-/// The request of a case with nothing changed: one non-streaming Messages body.
+/// The heading in front of an attached file. The protocol has no text file
+/// block, so a file is a user item of its own: this part, then its text.
+const ATTACHED: &str = "Attached file";
+/// The first of the two parts of a tool result that is an error. The protocol
+/// has no field that says so.
+const TOOL_ERROR: &str = "The tool reported an error:";
+
+/// What takes a place of its own in [`original_request`].
+pub(crate) enum Slot {
+    Text,
+    Attachment,
+    Call,
+    Result { is_error: bool },
+}
+
+/// Where [`original_request`] puts each part of a case.
+#[derive(Default)]
+pub(crate) struct Places {
+    instructions: u32,
+    items: u32,
+    /// Parts of the message that text still goes to.
+    open: u32,
+}
+
+impl Places {
+    /// Another message of the case begins.
+    pub(crate) fn turn(&mut self) {
+        self.open = 0;
+    }
+
+    pub(crate) fn next(&mut self, speaker: Speaker, slot: &Slot) -> Place {
+        if speaker == Speaker::System {
+            self.instructions += 1;
+            return Place {
+                item: None,
+                block: self.instructions,
+            };
+        }
+        let block = match slot {
+            Slot::Text => {
+                self.items += u32::from(self.open == 0);
+                self.open += 1;
+                self.open
+            }
+            other => {
+                self.items += 1;
+                self.open = 0;
+                match other {
+                    Slot::Attachment | Slot::Result { is_error: true } => 2,
+                    _ => 1,
+                }
+            }
+        };
+        Place {
+            item: Some(self.items),
+            block,
+        }
+    }
+}
+
+/// The user text of a request made here that is an attached file. Nothing else
+/// sends a user item that begins with that heading.
+fn attachments(body: &[u8]) -> BTreeSet<(usize, Option<usize>)> {
+    let body: Value = serde_json::from_slice(body).unwrap_or_default();
+    let items = body["input"].as_array().into_iter().flatten().enumerate();
+    items
+        .filter(|(_, item)| {
+            let heading = item["content"][0]["text"].as_str().unwrap_or_default();
+            item["role"] == "user"
+                && heading.starts_with(ATTACHED)
+                && item["content"][1]["text"].is_string()
+        })
+        .map(|(at, _)| (at, Some(1)))
+        .collect()
+}
+
+/// A finished answer of one text, as a scripted model or helper gives it.
+pub(crate) fn scripted_answer(text: &str) -> Value {
+    json!({"object": "response", "status": "completed", "output": [{"type": "message",
+        "role": "assistant", "content": [{"type": "output_text", "text": text}]}]})
+}
+
+/// The request of a case with nothing changed: one non-streaming Responses body.
 /// Tools in the history are declared and switched off, so that nothing runs.
 pub fn original_request(input: &ProviderInput, controls: &Controls) -> Vec<u8> {
-    let text = |text: &str| json!({"type": "text", "text": text});
-    let (mut system, mut messages) = (Vec::new(), Vec::new());
+    let text = |text: &str| json!({"type": "input_text", "text": text});
+    let (mut instructions, mut items) = (Vec::new(), Vec::<Value>::new());
     for message in &input.messages {
-        let content: Vec<Value> = message
-            .parts
-            .iter()
-            .map(|part| match part {
-                ProviderPart::Text { text: body, .. } => text(body),
-                // A document block, so that it is data and not the request.
+        if message.role == Speaker::System {
+            instructions.extend(message.parts.iter().map(|part| match part {
+                ProviderPart::Text { text, .. } | ProviderPart::Attachment { text, .. } => {
+                    text.as_str()
+                }
+                ProviderPart::ToolCall { arguments, .. } => arguments.as_str(),
+                ProviderPart::ToolResult { content, .. } => content.as_str(),
+            }));
+            continue;
+        }
+        let (role, kind) = match message.role {
+            Speaker::Assistant => ("assistant", "output_text"),
+            _ => ("user", "input_text"),
+        };
+        // Whether text still goes to the last item.
+        let mut open = false;
+        for part in &message.parts {
+            let item = match part {
+                ProviderPart::Text { text, .. } => {
+                    let part = json!({"type": kind, "text": text});
+                    let last = items.last_mut().filter(|_| open);
+                    if let Some(content) = last.and_then(|i| i["content"].as_array_mut()) {
+                        content.push(part);
+                        continue;
+                    }
+                    open = true;
+                    items.push(json!({"role": role, "content": [part]}));
+                    continue;
+                }
+                // An item of its own, so that it is data and not the request.
                 ProviderPart::Attachment {
                     name, text: body, ..
-                } => json!({"type": "document", "title": name, "source":
-                    {"type": "text", "media_type": "text/plain", "data": body}}),
+                } => json!({"role": "user", "content":
+                    [text(&format!("{ATTACHED} {}:", json!(name))), text(body)]}),
                 ProviderPart::ToolCall {
                     call_id,
                     name,
                     arguments,
-                } => {
-                    let parsed = serde_json::from_str::<Value>(arguments);
-                    let input = parsed
-                        .ok()
-                        .filter(Value::is_object)
-                        .unwrap_or_else(|| json!({"arguments": arguments}));
-                    json!({"type": "tool_use", "id": call_id.as_str(), "name": name,
-                        "input": input})
-                }
+                } => json!({"type": "function_call", "call_id": call_id.as_str(),
+                    "name": name, "arguments": arguments}),
                 ProviderPart::ToolResult {
                     call_id,
                     is_error,
                     content,
-                } => json!({"type": "tool_result", "tool_use_id": call_id.as_str(),
-                    "is_error": is_error, "content": content}),
-            })
-            .collect();
-        match message.role {
-            Speaker::System => system.extend(content),
-            Speaker::User => messages.push(json!({"role": "user", "content": content})),
-            Speaker::Assistant => {
-                messages.push(json!({"role": "assistant", "content": content}));
-            }
+                } => {
+                    let output = match is_error {
+                        true => json!([text(TOOL_ERROR), text(content)]),
+                        false => json!(content),
+                    };
+                    json!({"type": "function_call_output", "call_id": call_id.as_str(),
+                        "output": output})
+                }
+            };
+            open = false;
+            items.push(item);
         }
     }
     let mut body = json!({
         "model": controls.model,
-        "max_tokens": controls.max_output_tokens,
+        "max_output_tokens": controls.max_output_tokens,
         "stream": false,
-        "messages": messages,
+        "store": false,
+        "service_tier": "default",
+        "input": items,
     });
-    if !system.is_empty() {
-        body["system"] = Value::Array(system);
+    if !instructions.is_empty() {
+        body["instructions"] = json!(instructions.join("\n\n"));
     }
     let tools: Vec<Value> = tool_names(input)
         .into_iter()
-        .map(|name| json!({"name": name, "input_schema": {"type": "object"}}))
+        .map(|name| json!({"type": "function", "name": name, "parameters": {"type": "object"}}))
         .collect();
     if !tools.is_empty() {
         body["tools"] = Value::Array(tools);
-        body["tool_choice"] = json!({"type": "none"});
+        body["tool_choice"] = json!("none");
     }
     if let Some(effort) = controls.effort {
-        body["output_config"] = json!({"effort": effort.as_str()});
+        body["reasoning"] = json!({"effort": effort.as_str()});
     }
     body.to_string().into_bytes()
 }
@@ -469,15 +571,15 @@ impl Variant for Brevity {
 
     fn prepare(&self, original: &[u8], _: &Controls) -> Result<Vec<u8>, RunError> {
         let mut body: Value = serde_json::from_slice(original).map_err(|_| invalid())?;
-        let instruction = json!({"type": "text", "text": BREVITY_INSTRUCTION});
-        let messages = body["messages"].as_array_mut().ok_or_else(invalid)?;
+        let instruction = json!({"type": "input_text", "text": BREVITY_INSTRUCTION});
+        let items = body["input"].as_array_mut().ok_or_else(invalid)?;
         // At the end, so that the cached prefix stays the same.
-        match messages.last_mut() {
+        match items.last_mut() {
             Some(last) if last["role"] == "user" => last["content"]
                 .as_array_mut()
                 .ok_or_else(invalid)?
                 .push(instruction),
-            _ => messages.push(json!({"role": "user", "content": [instruction]})),
+            _ => items.push(json!({"role": "user", "content": [instruction]})),
         }
         Ok(body.to_string().into_bytes())
     }
@@ -518,7 +620,8 @@ fn verified(context: &Context, changes: &Changes) -> (VerifiedEnvelope, Option<&
     (found.final_envelope, note)
 }
 
-/// The index an arm edits by, under the default grant. `None` if the request
+/// The index an arm edits by, under the default grant and with the files that
+/// [`original_request`] attached. `None` if the request
 /// cannot be indexed.
 fn index(original: &[u8]) -> Option<Context> {
     index_under(original, &Grant::default())
@@ -528,8 +631,12 @@ fn index_under(original: &[u8], grant: &Grant) -> Option<Context> {
     // Nothing is stored or traced here, so the IDs only fill the index.
     let run = RunId::new("run_00000000000000000000000000000000").ok()?;
     let trace = TraceId::new("trc_00000000000000000000000000000000").ok()?;
-    let native = NativeEnvelope::parse(Protocol::AnthropicMessages, original).ok()?;
-    Context::index(&native, &run, &trace, grant).ok()
+    let native = NativeEnvelope::parse(Protocol::OpenaiResponses, original).ok()?;
+    let grant = Grant {
+        attachments: attachments(original),
+        ..grant.clone()
+    };
+    Context::index(&native, &run, &trace, &grant).ok()
 }
 
 pub(crate) fn register(variants: &mut Variants) {

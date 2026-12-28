@@ -5,11 +5,11 @@
     {
       "id": "check",
       "method": "POST",
-      "path": "/v1/messages",
+      "path": "/v1/responses",
       "response": {
         "chunks": [
           {
-            "text": "{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_a\",\"name\":\"run_check\",\"input\":{\"name\":\"lint\"}}]}"
+            "text": "{\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"type\":\"function_call\",\"call_id\":\"call_a\",\"name\":\"run_check\",\"arguments\":\"{\\\"name\\\":\\\"lint\\\"}\"}]}"
           }
         ]
       }
@@ -17,11 +17,11 @@
     {
       "id": "note",
       "method": "POST",
-      "path": "/v1/messages",
+      "path": "/v1/responses",
       "response": {
         "chunks": [
           {
-            "text": "{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_b\",\"name\":\"write_file\",\"input\":{\"path\":\"note.txt\",\"content\":\"lint fixed\"}}]}"
+            "text": "{\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"type\":\"function_call\",\"call_id\":\"call_b\",\"name\":\"write_file\",\"arguments\":\"{\\\"path\\\":\\\"note.txt\\\",\\\"content\\\":\\\"lint fixed\\\"}\"}]}"
           }
         ]
       }
@@ -29,11 +29,11 @@
     {
       "id": "answer",
       "method": "POST",
-      "path": "/v1/messages",
+      "path": "/v1/responses",
       "response": {
         "chunks": [
           {
-            "text": "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Lint failed once.\"}]}"
+            "text": "{\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Lint failed once.\"}]}]}"
           }
         ]
       }

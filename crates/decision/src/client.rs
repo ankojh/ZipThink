@@ -76,7 +76,7 @@ pub enum NativeReason {
     UnknownContract,
     /// No profile version both sides know.
     UnsupportedVersion,
-    /// Adding to `system` would change a prefix the request asks to cache.
+    /// Adding to `instructions` would change a prefix the request asks to cache.
     CachedPrefix,
     /// The request cannot take an instruction safely.
     UnsupportedRequest,

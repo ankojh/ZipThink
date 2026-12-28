@@ -90,7 +90,7 @@ fn test_i05_1() {
             .is_err()
     );
 }
-const ANSWER: &str = r#"{"id":"msg_1","type":"message","role":"assistant","model":"mock-small","content":[{"type":"text","text":"A missing file."}],"stop_reason":"end_turn","usage":{"input_tokens":40,"output_tokens":12}}"#;
+const ANSWER: &str = r#"{"id":"resp_1","object":"response","model":"mock-small","status":"completed","output":[{"id":"msg_1","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"A missing file.","annotations":[]}]}],"usage":{"input_tokens":40,"output_tokens":12}}"#;
 const FREE: &str = r#"{"version":"free-1","synthetic":true,"rows":[{"connection":"mock",
 "model":"mock-small","currency":"USD","tier":"standard","location":"global",
 "effective_from":"2020-01-01",
@@ -102,7 +102,7 @@ async fn test_i05_2() {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::default());
     let scenario: Scenario = serde_json::from_value(json!({
         "version":1,"name":"pip","steps":[{
-            "id":"answer","method":"POST","path":"/v1/messages",
+            "id":"answer","method":"POST","path":"/v1/responses",
             "response":{"status":200,"headers":{"content-type":"application/json"},
                         "chunks":[{"text":ANSWER}]}
         }]
@@ -135,9 +135,9 @@ async fn test_i05_2() {
             .into_iter()
             .collect(),
     };
-    let input = Input::messages(
+    let input = Input::responses(
         json!({
-            "model":"mock-small","max_tokens":64,"messages":[{"role":"user","content":"hello"}]
+            "model":"mock-small","max_output_tokens":64,"store":false,"input":[{"role":"user","content":"hello"}]
         })
         .to_string(),
     );

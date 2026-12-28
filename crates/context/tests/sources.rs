@@ -54,7 +54,7 @@ fn open(clock: &FakeClock, project: &str, prefix: &'static str) -> RunSourcesGua
 
 async fn put(store: &RunSources, project: &str, text: &str) -> SourceHandle {
     let allowed = SourceMapping {
-        source: "run_a/messages/0/content".into(),
+        source: "run_a/input.0".into(),
         revision: 2,
         ranges: vec![ByteRange::new(0, text.len() as u64)],
     };

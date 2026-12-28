@@ -116,16 +116,16 @@ test("test_i04_1: generation is stable, a changed required field fails, unknown 
   expect(compile).toThrow();
 
   // Fields that this version does not know are handed on, and native bytes are untouched.
-  const native = '{"type":"message",  "added_later":{"a":1}}';
+  const native = '{"object":"response",  "added_later":{"a":1}}';
   const gateway = await mock((seen, response) => {
-    if (seen.url === "/v1/messages") {
+    if (seen.url === "/v1/responses") {
       response.writeHead(200, { "content-type": "application/json", "x-zipthink-trace-id": "trc_1" });
       response.end(native);
     } else json(response, 200, { items: [], added_later: true });
   });
   const server = createServerClient({ baseUrl: gateway.origin, projectKey: KEY });
   const sent = '{"model":"m",  "unknown_to_us":1}';
-  const answer = await server.run({ path: "/v1/messages", body: sent });
+  const answer = await server.run({ path: "/v1/responses", body: sent });
   expect([answer.traceId, await answer.response.text()]).toEqual(["trc_1", native]);
   expect(gateway.requests[0]!.body).toBe(sent);
   sameOrigin(gateway.origin);
@@ -137,8 +137,8 @@ test("test_i04_1: generation is stable, a changed required field fails, unknown 
 }, 60_000);
 
 test("test_i04_2: typed failures, split text, truncation, cancellation, one send, no key outside", async () => {
-  const answerStart = 'event: content_block_delta\r\ndata: {"type":"content_block_delta",\r\ndata: "delta":{"text":"héllo 🙂"}}\r\n\r\n';
-  const stop = 'data: {"type":"message_stop"}\n\n';
+  const answerStart = 'event: response.output_text.delta\r\ndata: {"type":"response.output_text.delta",\r\ndata: "delta":"héllo 🙂"}\r\n\r\n';
+  const stop = 'data: {"type":"response.completed"}\n\n';
   let cut = false;
   const gateway = await mock((seen, response) => {
     const trace = { "x-zipthink-trace-id": "trc_9" };
@@ -159,7 +159,7 @@ test("test_i04_2: typed failures, split text, truncation, cancellation, one send
     next();
   });
   const server = createServerClient({ baseUrl: gateway.origin, projectKey: KEY });
-  const run = (body: string, signal?: AbortSignal) => server.run({ path: "/v1/messages", body }, { signal });
+  const run = (body: string, signal?: AbortSignal) => server.run({ path: "/v1/responses", body }, { signal });
   const failure = (promise: Promise<unknown>) => promise.then(() => undefined, (error: unknown) => error as ZipThinkError);
 
   for (const [status, kind, more] of [
@@ -184,8 +184,8 @@ test("test_i04_2: typed failures, split text, truncation, cancellation, one send
     return events;
   };
   const whole = await read((await run("stream")).response.body!);
-  expect(JSON.parse(whole[0]!.data).delta.text).toBe("héllo 🙂");
-  expect(whole.map((event) => event.event)).toEqual(["content_block_delta", "message"]);
+  expect(JSON.parse(whole[0]!.data).delta).toBe("héllo 🙂");
+  expect(whole.map((event) => event.event)).toEqual(["response.output_text.delta", "message"]);
   cut = true;
   await expect(read((await run("stream")).response.body!)).rejects.toMatchObject({ kind: "truncated" });
 

@@ -95,7 +95,8 @@ impl Fixture {
                 axum::routing::get(|| async { "private" }),
             ))
             .native_routes(
-                axum::Router::new().route("/v1/messages", axum::routing::post(|| async { "sent" })),
+                axum::Router::new()
+                    .route("/v1/responses", axum::routing::post(|| async { "sent" })),
             );
         let listener = bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
         self.origin = format!("http://{}", listener.addr());
@@ -261,7 +262,7 @@ async fn test_j01_2() {
     let result: Value = serde_json::from_slice(&issued.bytes().await.unwrap()).unwrap();
     let send = || {
         f.client
-            .post(format!("{}/v1/messages", f.origin))
+            .post(format!("{}/v1/responses", f.origin))
             .header("host", "workspace.invalid")
             .header(
                 "x-zipthink-terminator",

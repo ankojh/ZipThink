@@ -5,7 +5,7 @@ gets checked text. An agent that opted in gets the decision as a `HandoffV1`
 record ([schema](../../contracts/v1/handoff.schema.json)), with no renderer call.
 
 This is a library path (`zipthink_runtime::deliver_output`) and three comparison
-arms. Live `/v1/messages` traffic does not use it: its bytes pass unchanged.
+arms. Live `/v1/responses` traffic does not use it: its bytes pass unchanged.
 
 ## Behavior
 

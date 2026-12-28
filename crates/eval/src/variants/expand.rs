@@ -18,7 +18,7 @@ use zipthink_decision::{
 };
 use zipthink_fixtures::Scenario;
 
-use super::{Controls, compact, compact::Compact};
+use super::{Controls, compact, compact::Compact, scripted_answer};
 use crate::{
     cases::Case,
     checks::render::RenderCheck,
@@ -138,8 +138,7 @@ pub(crate) fn scripted(request: &ExpansionRequest) -> Result<ProvisionalExpansio
         sentences.push(json!({"text": text, "field_ids": [field["id"]]}));
     }
     let text = json!({ "sentences": sentences }).to_string();
-    let body = json!({"stop_reason": "end_turn", "content": [{"type": "text", "text": text}]});
-    request.parse(body.to_string().as_bytes())
+    request.parse(scripted_answer(&text).to_string().as_bytes())
 }
 
 pub(super) struct Render {

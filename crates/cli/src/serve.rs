@@ -18,9 +18,9 @@ use zipthink_core::{
     config::{Endpoint, LOCAL_PROVIDER, stays_local},
 };
 use zipthink_server::{
-    Access, Authenticator, CHAT_PATH, Gateway, MESSAGES_BODY_LIMIT, MESSAGES_PATH, Operations,
-    RESPONSES_PATH, Shutdown, SystemClock, asset_routes, connection_routes, embedded_asset_routes,
-    metrics_routes, operations_routes,
+    Access, Authenticator, CHAT_PATH, Gateway, NATIVE_BODY_LIMIT, Operations, RESPONSES_PATH,
+    Shutdown, SystemClock, asset_routes, connection_routes, embedded_asset_routes, metrics_routes,
+    operations_routes,
 };
 
 use crate::{
@@ -246,10 +246,9 @@ async fn serve(
         .native_routes(native.native_routes())
         .local_routes(native.local_routes().merge(metrics))
         .web_app(web.map_or_else(|| embedded_asset_routes(web::FILES), asset_routes))
-        .route_body_limit(MESSAGES_PATH, MESSAGES_BODY_LIMIT)
         // Images arrive inline here too.
-        .route_body_limit(CHAT_PATH, MESSAGES_BODY_LIMIT)
-        .route_body_limit(RESPONSES_PATH, MESSAGES_BODY_LIMIT)
+        .route_body_limit(CHAT_PATH, NATIVE_BODY_LIMIT)
+        .route_body_limit(RESPONSES_PATH, NATIVE_BODY_LIMIT)
         .serve(listener, shutdown)
         .await;
     // It holds the store, which `close` must be the last to hold.

@@ -52,7 +52,7 @@ test("test_h03_1: the grid size, one job for a double click, a cap for paid, a n
       });
     }
     if (url.pathname === "/zipthink/v1/capabilities") {
-      return reply(200, { protocols: [{ protocol: "anthropic_messages", status: "ready" }] });
+      return reply(200, { protocols: [{ protocol: "openai_responses", status: "ready" }] });
     }
     const headers = init.headers as Record<string, string>;
     posts.push({ key: headers["idempotency-key"]!, body: JSON.parse(init.body as string) });

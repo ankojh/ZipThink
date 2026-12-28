@@ -1,6 +1,6 @@
 # Segment native context and protect exact constraints
 
-`zipthink_context::Context::index` walks a `/v1/messages` body without changing
+`zipthink_context::Context::index` walks a `/v1/responses` body without changing
 it and says what a later step may edit. It makes no I/O or model call.
 
 ## Behavior
@@ -9,8 +9,8 @@ it and says what a later step may edit. It makes no I/O or model call.
   raw byte range, decoded lines, protected spans with reasons and cache anchors.
 - `RawSpan` counts bytes of the JSON; `TextSpan` counts bytes of the decoded
   text. `Text::raw_span` maps the second to the first.
-- By default only tool output and plain-text attachments can have eligible
-  spans. User text needs `EditPolicy.user`, assistant text `EditPolicy.assistant`,
+- By default only tool output can have eligible spans, and user text that the
+  caller's `Grant` says came from a file. User text needs `EditPolicy.user`, assistant text `EditPolicy.assistant`,
   both set by the caller's server-side policy.
 - System and developer text, tool calls, signed history, media and unknown
   shapes are never eligible.

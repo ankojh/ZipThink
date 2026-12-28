@@ -18,7 +18,7 @@ fn client() -> ClientContract {
 }
 
 fn ask(body: &str, client: &ClientContract) -> Prepared {
-    let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body.as_bytes().to_vec());
+    let native = NativeEnvelope::parse(Protocol::OpenaiResponses, body.as_bytes().to_vec());
     prepare(&RequestContext {
         native: &native.unwrap(),
         client,
@@ -27,7 +27,7 @@ fn ask(body: &str, client: &ClientContract) -> Prepared {
             alias: "log".into(),
             revision: 1,
             place: Place {
-                message: Some(1),
+                item: Some(1),
                 block: 2,
             },
         }],
@@ -37,11 +37,11 @@ fn ask(body: &str, client: &ClientContract) -> Prepared {
 
 #[test]
 fn test_f02_1() {
-    let body = r#"{"model":"m","max_tokens":900, "thinking":{"type":"adaptive"},
-        "output_config":{"effort":"high"},
-        "system":[{"type":"text","text":"Be careful.","cache_control":{"type":"ephemeral"}}],
-        "messages":[{"role":"user","content":[{"type":"text","text":"Why?"},
-        {"type":"text","text":"PRIVATE line 1\nPRIVATE line 2"}]}]}"#;
+    let body = r#"{"model":"m","max_output_tokens":900, "store":false,
+        "reasoning":{"effort":"high"},
+        "instructions":"Be careful.\u0021",
+        "input":[{"role":"user","content":[{"type":"input_text","text":"Why?"},
+        {"type":"input_text","text":"PRIVATE line 1\nPRIVATE line 2"}]}]}"#;
     let Prepared::Compact {
         body: sent,
         binding,
@@ -53,13 +53,14 @@ fn test_f02_1() {
     assert_eq!(binding.format, TextFormat::TextContract);
     assert_eq!(binding.prompt_version, PROMPT_VERSION);
 
-    // One block is added after the cached one; every other byte is the same.
+    // The instruction is added after the client's; every other byte is the same.
     let sent = String::from_utf8(sent).unwrap();
-    let kept = body.find("}}],").unwrap() + 2;
+    let kept = body.find(r#"\u0021""#).unwrap() + 6;
     assert!(sent.starts_with(&body[..kept]) && sent.ends_with(&body[kept..]));
     let value: Value = serde_json::from_str(&sent).unwrap();
-    let added = value["system"][1]["text"].as_str().unwrap();
-    assert!(added.contains("- log (revision 1): message 1, content block 2"));
+    let added = value["instructions"].as_str().unwrap();
+    let added = added.strip_prefix("Be careful.!\n\n").unwrap();
+    assert!(added.contains("- log (revision 1): input item 1, content block 2"));
     assert!(!added.contains("PRIVATE"), "{added}");
     let schema: Value =
         serde_json::from_str(include_str!("../../../contracts/v1/decision.schema.json")).unwrap();
@@ -75,20 +76,34 @@ fn test_f02_1() {
         ask(body, &exact),
         Prepared::Native(NativeReason::JsonOnly)
     ));
-    let tools = body.replacen(r#""model""#, r#""tools":[{"name":"run"}],"model""#, 1);
+    let tools = body.replacen(
+        r#""model""#,
+        r#""tools":[{"type":"function","name":"run"}],"model""#,
+        1,
+    );
     assert!(matches!(
         ask(&tools, &client()),
         Prepared::Native(NativeReason::Tools)
     ));
-    let automatic = body.replacen(
-        r#""model""#,
-        r#""cache_control":{"type":"ephemeral"},"model""#,
-        1,
-    );
+    let cached = body.replacen(r#""model""#, r#""prompt_cache_key":"logs","model""#, 1);
     assert!(matches!(
-        ask(&automatic, &client()),
+        ask(&cached, &client()),
         Prepared::Native(NativeReason::CachedPrefix)
     ));
+
+    // A string is a user's one message; a turn of the model's is not.
+    for (input, compact) in [
+        (r#""input":"Why?""#, true),
+        (r#""input":[{"role":"assistant","content":"So"}]"#, false),
+    ] {
+        let body = format!(r#"{{"model":"m","store":false,{input}}}"#);
+        let prepared = ask(&body, &client());
+        assert_eq!(
+            matches!(prepared, Prepared::Compact { .. }),
+            compact,
+            "{input}"
+        );
+    }
 }
 
 #[test]
@@ -103,9 +118,13 @@ fn test_f02_2() {
         lines: 2,
     };
     let sources = BTreeMap::from([("log".to_owned(), log)]);
-    let read = |stop: &str, content: Value, complete: bool| {
-        let body = json!({"type": "message", "stop_reason": stop, "content": content,
-            "usage": {"output_tokens": 7}});
+    let read = |status: &str, output: Value, complete: bool| {
+        let (status, reason) = match status {
+            "completed" => (status, Value::Null),
+            reason => ("incomplete", json!({ "reason": reason })),
+        };
+        let body = json!({"object": "response", "status": status, "output": output,
+            "incomplete_details": reason, "usage": {"output_tokens": 7}});
         let profile = profile(Task::ExplainCiFailure, 1).unwrap();
         let generated = generate(profile, body.to_string().as_bytes(), complete, &sources);
         assert!(generated.usage.is_some());
@@ -116,39 +135,43 @@ fn test_f02_2() {
         );
         generated.outcome
     };
-    let text = |text: &str| json!([{"type": "text", "text": text}]);
-    let thought = json!({"type": "thinking", "thinking": "THOUGHT", "signature": "s"});
+    let message = |part: Value| json!({"type": "message", "role": "assistant", "content": [part]});
+    let text = |text: &str| json!([message(json!({"type": "output_text", "text": text}))]);
+    let thought = json!({"type": "reasoning", "summary": [{"type": "summary_text",
+        "text": "THOUGHT"}]});
 
-    let whole = json!([thought, {"type": "text", "text": record}]);
+    let whole = json!([thought, text(&record)[0]]);
     assert!(matches!(
-        read("end_turn", whole.clone(), true),
+        read("completed", whole.clone(), true),
         Outcome::Candidate(_)
     ));
     assert!(matches!(
-        read("refusal", whole.clone(), true),
+        read("content_filter", whole.clone(), true),
         Outcome::Refusal
     ));
+    let refused = json!([message(json!({"type": "refusal", "refusal": "SECRET"}))]);
+    assert!(matches!(read("completed", refused, true), Outcome::Refusal));
     assert!(matches!(
-        read("max_tokens", whole.clone(), true),
+        read("max_output_tokens", whole.clone(), true),
         Outcome::Limit
     ));
     assert!(matches!(
-        read("end_turn", whole, false),
+        read("completed", whole, false),
         Outcome::Incomplete
     ));
     let cut = text(&record[..record.len() / 2]);
     assert!(matches!(
-        read("max_tokens", cut.clone(), true),
+        read("max_output_tokens", cut.clone(), true),
         Outcome::Limit
     ));
-    assert!(matches!(read("end_turn", cut, true), Outcome::Malformed(_)));
-    let call = json!([{"type": "tool_use", "id": "t", "name": "run", "input": {}}]);
     assert!(matches!(
-        read("tool_use", call.clone(), true),
-        Outcome::NativeAction
+        read("completed", cut, true),
+        Outcome::Malformed(_)
     ));
+    let call = json!([text(&record)[0],
+        {"type": "function_call", "call_id": "t", "name": "run", "arguments": "{}"}]);
     assert!(matches!(
-        read("end_turn", call, true),
+        read("completed", call, true),
         Outcome::NativeAction
     ));
 
@@ -157,7 +180,7 @@ fn test_f02_2() {
         r#""needs_context":[]"#,
         r#""needs_context":[{"ref":"log","revision":1},{"ref":"other","revision":1}]"#,
     );
-    let Outcome::MissingContext(missing) = read("end_turn", text(&wants), true) else {
+    let Outcome::MissingContext(missing) = read("completed", text(&wants), true) else {
         panic!("missing context");
     };
     assert_eq!(missing.unknown, 1);

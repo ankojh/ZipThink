@@ -1,27 +1,24 @@
-//! The OpenAI Responses dialect of the send path in [`crate::messages`]. The one
+//! The OpenAI Responses dialect of the send path in [`crate::route`]. The one
 //! thing added is continuation: a stored response can be continued only by the
 //! principal, project and connection that made it, and only while the
 //! connection is approved for it.
 
 use std::sync::Arc;
 
-use http::HeaderMap;
 use zipthink_accounting::Measurement;
 use zipthink_core::{
-    ActionLog, ErrorCode, Fingerprint, NativeEnvelope, Protocol, Scope, StoreError, TraceId, Trust,
+    ActionLog, ErrorCode, Fingerprint, NativeEnvelope, Protocol, Scope, StoreError, Trust,
     config::{Connection, LOCAL_PROVIDER, OPENAI_PROVIDER},
     policy::Storage,
 };
-use zipthink_providers::{
-    anthropic::{messages::Stop, stream::StreamCall},
-    openai::{
-        chat::Refusal,
-        responses::{self, Kept, Observer, Request, Status},
-    },
+use zipthink_providers::openai::{
+    Stop, StreamCall,
+    chat::Refusal,
+    responses::{self, Kept, Observer, Request, Status},
 };
 use zipthink_store::{ResponseOwner, SqliteStore};
 
-use crate::dialect::{Dialect, Facts, Observe, Refused, Served, Whole};
+use crate::dialect::{Dialect, Facts, Observe, Refused, Whole};
 
 /// What the route needs to keep and continue responses.
 pub(crate) struct Continuation {
@@ -112,9 +109,7 @@ pub(crate) struct Responses;
 
 /// The usage of one answer. Only the standard tier has configured rates.
 fn measure(usage: &[u8], tier: Option<&str>) -> Measurement {
-    let mut measured = Measurement::openai_responses(usage);
-    measured.service_tier = tier.filter(|&tier| tier != "default").map(str::to_owned);
-    measured
+    Measurement::openai_responses(usage).at_tier(tier)
 }
 
 impl Dialect for Responses {
@@ -126,18 +121,21 @@ impl Dialect for Responses {
         "v1.responses"
     }
 
-    fn request(
-        &self,
-        native: &NativeEnvelope,
-        _: &HeaderMap,
-        connection: Served<'_>,
-    ) -> Result<Facts, Refused> {
-        // `openai` may name a local runtime, which is sent Chat Completions only.
-        if connection.provider == LOCAL_PROVIDER {
+    fn plans(&self) -> bool {
+        true
+    }
+
+    fn request(&self, native: &NativeEnvelope, provider: &str) -> Result<Facts, Refused> {
+        // A local runtime is sent Chat Completions only.
+        if provider == LOCAL_PROVIDER {
             let code = ErrorCode::Unsupported;
-            return Err((code, "openai", "local_connection_does_not_serve_responses"));
+            return Err((
+                code,
+                "selected",
+                "local_connection_does_not_serve_responses",
+            ));
         }
-        let priced = connection.provider == OPENAI_PROVIDER;
+        let priced = provider == OPENAI_PROVIDER;
         let request = Request::read(native.bytes(), priced).map_err(|refusal| match refusal {
             Refusal::Unbounded(field, reason) => (ErrorCode::MalformedRequest, field, reason),
             Refusal::Hosted(field) => {
@@ -146,11 +144,8 @@ impl Dialect for Responses {
             }
         })?;
         Ok(Facts {
-            max_input_tokens: Some(request.max_input_tokens),
+            max_input_tokens: request.max_input_tokens,
             max_output_tokens: request.max_output_tokens,
-            fast: false,
-            bound_at: &["global"],
-            priced_at: "global".into(),
             stores: request.stores,
             previous: request.previous,
         })
@@ -163,18 +158,10 @@ impl Dialect for Responses {
         Whole {
             usage: answer.usage.as_deref().map(|usage| measure(usage, tier)),
             stop: answer.stop,
-            is_error: answer.is_error,
-            is_answer: answer.is_response
-                && matches!(status, Status::Completed | Status::Incomplete),
+            is_answer: answer.is_answer(),
             failed: answer.is_response && status == Status::Failed,
             kept: answer.kept,
         }
-    }
-
-    /// OpenAI does not document which failed requests are free, so every error
-    /// keeps the hold.
-    fn unbilled(&self, _: u16) -> bool {
-        false
     }
 
     fn observer(&self, assemble: Option<usize>) -> Box<dyn Observe> {
@@ -184,20 +171,11 @@ impl Dialect for Responses {
         })
     }
 
-    fn transcript(
-        &self,
-        request: &NativeEnvelope,
-        _: &TraceId,
-        log: &mut ActionLog,
-    ) -> Option<u32> {
-        Some(responses::transcript(
-            request.bytes(),
-            log,
-            Trust::Untrusted,
-        ))
+    fn transcript(&self, request: &NativeEnvelope, log: &mut ActionLog) -> u32 {
+        responses::transcript(request.bytes(), log, Trust::Untrusted)
     }
 
-    fn answer_calls(&self, body: &[u8], _: &TraceId, log: &mut ActionLog, turn: u32) {
+    fn answer_calls(&self, body: &[u8], log: &mut ActionLog, turn: u32) {
         for (_, call) in responses::Response::read(body).calls {
             match call {
                 Some(id) => {

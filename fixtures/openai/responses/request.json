@@ -1,0 +1,12 @@
+{
+  "model" : "mock-small",
+  "max_output_tokens":   64,
+  "store": false,
+  "instructions": "Answer briefly.  Answer briefly.",
+  "input": [
+    {"role": "user",      "content": [ {"type":"input_text","text":"same same same"}, {"type":"input_text","text":"same same same"} ]},
+    {"type": "reasoning", "id": "rs_synthetic", "summary": [], "encrypted_content": "b3BhcXVlLWJsb2Nr"},
+    {"role": "user",      "content": "caf\u00e9 \/ 1.50e+1"}
+  ],
+  "temperature": 1.0
+}

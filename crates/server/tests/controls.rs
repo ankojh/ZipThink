@@ -25,18 +25,16 @@ use zipthink_fixtures::{MockServer, Scenario, Script};
 use zipthink_providers::{CancellationToken, Transport, header::HeaderMap};
 use zipthink_runtime::{Call, Coordinator, Kind, Permit, RunSpec};
 use zipthink_server::{
-    Authenticator, Controls, ControlsParts, Gateway, MESSAGES_PATH, Messages, MessagesParts, Plan,
-    Planner, Shutdown, SystemClock, bind, control_api, messages_routes,
+    Authenticator, Controls, ControlsParts, Gateway, NativeRoute, Plan, Planner, RESPONSES_PATH,
+    RouteParts, Shutdown, SystemClock, bind, control_api, responses_routes,
 };
 use zipthink_store::{Persistence, SqliteStore, resolve};
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
 
 const KEY: &str = "zt-test-project-key-0123456789";
-/// A call without a named location needs a price at each.
-const PRICES: &str = r#"{"version":"synthetic-both","synthetic":true,"rows":[
-    {"connection":"mock","model":"mock-small","currency":"USD","tier":"standard","location":"global","effective_from":"2026-01-01","per_mtok":{"input":"2","cache_read":"1","cache_write":"3","output":"5"}},
-    {"connection":"mock","model":"mock-small","currency":"USD","tier":"standard","location":"us","effective_from":"2026-01-01","per_mtok":{"input":"2","cache_read":"1","cache_write":"3","output":"5"}}]}"#;
-const STREAM: &str = include_str!("../../../fixtures/anthropic/sse/message.sse");
+const PRICES: &str = r#"{"version":"synthetic","synthetic":true,"rows":[
+    {"connection":"mock","model":"mock-small","currency":"USD","tier":"standard","location":"global","effective_from":"2026-01-01","per_mtok":{"input":"2","cache_read":"1","cache_write":"3","output":"5"}}]}"#;
+const STREAM: &str = include_str!("../../../fixtures/openai/responses/message.sse");
 const SECRET: &str = "the launch code is heron-7";
 const PREVIEW: &str = "/zipthink/v1/preview";
 const BYPASS: &str = "/zipthink/v1/bypass";
@@ -47,8 +45,8 @@ fn project() -> ProjectId {
 
 fn request() -> String {
     let text = format!("{SECRET}. Why did the build fail?");
-    json!({"model": "mock-small", "max_tokens": 64,
-        "messages": [{"role": "user", "content": text}]})
+    json!({"model": "mock-small", "max_output_tokens": 64, "store": false,
+        "input": [{"role": "user", "content": text}]})
     .to_string()
 }
 
@@ -116,7 +114,7 @@ async fn harness(replies: &[&[(u64, &str)]]) -> Harness {
             } else {
                 "application/json"
             };
-            json!({"id": format!("s{number}"), "method": "POST", "path": "/v1/messages",
+            json!({"id": format!("s{number}"), "method": "POST", "path": RESPONSES_PATH,
                 "response": {"headers": {"content-type": kind}, "chunks": chunks}})
         })
         .collect();
@@ -181,7 +179,7 @@ policy:
         });
     let controls = Arc::new(controls);
     let transport = Transport::new(config.connection("mock").unwrap(), Arc::new(|_| None));
-    let parts = MessagesParts {
+    let parts = RouteParts {
         coordinator: Coordinator::new(clock.clone(), Some(ledger.clone())),
         store: store.clone(),
         capture: None,
@@ -194,11 +192,11 @@ policy:
         sink: None,
         clock,
     };
-    let messages = Messages::controlled(parts, controls.clone());
+    let route = NativeRoute::controlled(parts, controls.clone());
     let routes = control_api(controls.clone());
     let addr = serve(|gateway| {
         gateway
-            .native_routes(messages_routes(messages))
+            .native_routes(responses_routes(route))
             .local_routes(routes)
     })
     .await;
@@ -220,7 +218,7 @@ policy:
 
 const ANSWER: &[(u64, &str)] = &[(
     0,
-    r#"{"type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":7,"output_tokens":7}}"#,
+    r#"{"object":"response","model":"mock-small","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":7,"output_tokens":7}}"#,
 )];
 
 async fn call(
@@ -260,7 +258,7 @@ async fn switch(addr: &str) -> Value {
 
 impl Harness {
     async fn post(&self, headers: &[(&str, &str)]) -> (u16, String) {
-        call(&self.addr, "POST", MESSAGES_PATH, headers, &request()).await
+        call(&self.addr, "POST", RESPONSES_PATH, headers, &request()).await
     }
 
     async fn runs(&self) -> usize {
@@ -284,7 +282,7 @@ async fn test_g04_1() {
     // Nothing was sent, admitted or kept.
     assert_eq!((harness.script.sends(), harness.runs().await), (0, 0));
 
-    let (status, _) = harness.post(&[("anthropic-version", "2023-06-01")]).await;
+    let (status, _) = harness.post(&[]).await;
     assert_eq!(status, 200);
     let observed = within(harness.plans.recv()).await.unwrap();
     let observed = serde_json::to_value(observed).unwrap();
@@ -411,7 +409,7 @@ where
 
 #[tokio::test]
 async fn test_g04_3() {
-    let (head, tail) = STREAM.split_at(STREAM.find("event: some_future_event").unwrap());
+    let (head, tail) = STREAM.split_at(STREAM.find("event: response.zipfuture.delta").unwrap());
     let held: &[(u64, &str)] = &[(0, head), (1_000, tail)];
     let harness = harness(&[held]).await;
 
@@ -437,7 +435,7 @@ async fn test_g04_3() {
             resumes_task: false,
             run_id: spec.run.clone(),
             trace_id: spec.trace.clone(),
-            endpoint: EndpointId::new("v1.messages").unwrap(),
+            endpoint: EndpointId::new("v1.responses").unwrap(),
             key: None,
             fingerprint: Fingerprint::of(&[]),
         })
@@ -452,8 +450,7 @@ async fn test_g04_3() {
         Arc::new(|_| None),
     )
     .unwrap();
-    let native =
-        NativeEnvelope::parse(Protocol::AnthropicMessages, request().into_bytes()).unwrap();
+    let native = NativeEnvelope::parse(Protocol::OpenaiResponses, request().into_bytes()).unwrap();
     let headers = HeaderMap::new();
     let bound = free(&native);
     let (queued, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
@@ -496,11 +493,11 @@ async fn test_g04_3() {
 
     // An answer that has begun ends once, as itself, when the switch is set.
     let headers = [("x-api-key", KEY), ("content-type", "application/json")];
-    let body = request().replace("\"max_tokens\"", "\"stream\":true,\"max_tokens\"");
+    let body = request().replace("\"store\"", "\"stream\":true,\"store\"");
     let send = LoopbackClient::send_with(
         &harness.addr,
         "POST",
-        MESSAGES_PATH,
+        RESPONSES_PATH,
         &headers,
         body.as_bytes(),
     );

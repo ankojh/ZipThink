@@ -1,16 +1,15 @@
-//! The OpenAI Chat Completions dialect of the send path in [`crate::messages`].
+//! The OpenAI Chat Completions dialect of the send path in [`crate::route`].
 
-use http::HeaderMap;
 use zipthink_accounting::Measurement;
 use zipthink_core::{
-    ActionLog, ErrorCode, NativeEnvelope, Protocol, TraceId, Trust, config::OPENAI_PROVIDER,
+    ActionLog, ErrorCode, NativeEnvelope, Protocol, Trust, config::OPENAI_PROVIDER,
 };
-use zipthink_providers::{
-    anthropic::{messages::Stop, stream::StreamCall},
-    openai::chat::{self, Observer, Refusal, Request},
+use zipthink_providers::openai::{
+    Stop, StreamCall,
+    chat::{self, Observer, Refusal, Request},
 };
 
-use crate::dialect::{Dialect, Facts, Observe, Refused, Served, Whole};
+use crate::dialect::{Dialect, Facts, Observe, Refused, Whole};
 
 /// The OpenAI Chat Completions protocol.
 pub(crate) struct ChatCompletions;
@@ -18,9 +17,7 @@ pub(crate) struct ChatCompletions;
 /// The usage of one answer. Only the standard tier has configured rates, so
 /// any other one that the provider names leaves the cost unknown.
 fn measure(usage: &[u8], tier: Option<&str>) -> Measurement {
-    let mut measured = Measurement::openai_chat(usage);
-    measured.service_tier = tier.filter(|&tier| tier != "default").map(str::to_owned);
-    measured
+    Measurement::openai_chat(usage).at_tier(tier)
 }
 
 impl Dialect for ChatCompletions {
@@ -32,13 +29,8 @@ impl Dialect for ChatCompletions {
         "v1.chat.completions"
     }
 
-    fn request(
-        &self,
-        native: &NativeEnvelope,
-        _: &HeaderMap,
-        connection: Served<'_>,
-    ) -> Result<Facts, Refused> {
-        let priced = connection.provider == OPENAI_PROVIDER;
+    fn request(&self, native: &NativeEnvelope, provider: &str) -> Result<Facts, Refused> {
+        let priced = provider == OPENAI_PROVIDER;
         let request = Request::read(native.bytes(), priced).map_err(|refusal| match refusal {
             Refusal::Unbounded(field, reason) => (ErrorCode::MalformedRequest, field, reason),
             Refusal::Hosted(field) => {
@@ -47,11 +39,8 @@ impl Dialect for ChatCompletions {
             }
         })?;
         Ok(Facts {
-            max_input_tokens: Some(request.max_input_tokens),
+            max_input_tokens: request.max_input_tokens,
             max_output_tokens: request.max_output_tokens,
-            fast: false,
-            bound_at: &["global"],
-            priced_at: "global".into(),
             stores: false,
             previous: None,
         })
@@ -63,17 +52,10 @@ impl Dialect for ChatCompletions {
         Whole {
             usage: answer.usage.as_deref().map(|usage| measure(usage, tier)),
             stop: answer.stop,
-            is_error: answer.is_error,
             is_answer: answer.is_completion,
             failed: false,
             kept: None,
         }
-    }
-
-    /// OpenAI does not document which failed requests are free, so every error
-    /// keeps the hold.
-    fn unbilled(&self, _: u16) -> bool {
-        false
     }
 
     fn observer(&self, assemble: Option<usize>) -> Box<dyn Observe> {
@@ -84,16 +66,11 @@ impl Dialect for ChatCompletions {
         })
     }
 
-    fn transcript(
-        &self,
-        request: &NativeEnvelope,
-        _: &TraceId,
-        log: &mut ActionLog,
-    ) -> Option<u32> {
-        Some(chat::transcript(request.bytes(), log, Trust::Untrusted))
+    fn transcript(&self, request: &NativeEnvelope, log: &mut ActionLog) -> u32 {
+        chat::transcript(request.bytes(), log, Trust::Untrusted)
     }
 
-    fn answer_calls(&self, body: &[u8], _: &TraceId, log: &mut ActionLog, turn: u32) {
+    fn answer_calls(&self, body: &[u8], log: &mut ActionLog, turn: u32) {
         for call in chat::Response::read(body).calls {
             match call {
                 Some(id) => {

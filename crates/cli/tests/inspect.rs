@@ -69,7 +69,7 @@ async fn test_c05_3() {
                 resumes_task,
                 run_id: RunId::new(format!("run_{n}")).unwrap(),
                 trace_id: TraceId::new(format!("trc_{n}")).unwrap(),
-                endpoint: EndpointId::new("v1.messages").unwrap(),
+                endpoint: EndpointId::new("v1.responses").unwrap(),
                 key: None,
                 fingerprint: Fingerprint::of(&[]),
             })

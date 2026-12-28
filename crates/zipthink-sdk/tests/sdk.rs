@@ -11,7 +11,8 @@ use zipthink_providers::Transport;
 use zipthink_runtime::Coordinator;
 use zipthink_sdk::*;
 use zipthink_server::{
-    Authenticator, Gateway, MESSAGES_PATH, Messages, MessagesParts, Shutdown, bind, messages_routes,
+    Authenticator, Gateway, NativeRoute, RESPONSES_PATH, RouteParts, Shutdown, bind,
+    responses_routes,
 };
 use zipthink_test_support::{FakeClock, LoopbackClient, within};
 
@@ -26,7 +27,7 @@ const CI: &str = include_str!("../../../fixtures/suites/core/shared/ci-01.txt");
 const ASK: &str = "Do not edit any files. Explain why CI failed. Tell me if the fix is confirmed.";
 const CONTRACT: &str = include_str!("../../../contracts/v1/sdk/sdk.json");
 const ERRORS: &str = include_str!("../../../contracts/v1/error.schema.json");
-const ANSWER: &str = r#"{"id":"msg_1","type":"message","role":"assistant","model":"mock-small","content":[{"type":"text","text":"A missing file."}],"stop_reason":"end_turn","usage":{"input_tokens":40,"output_tokens":12}}"#;
+const ANSWER: &str = r#"{"id":"resp_1","object":"response","model":"mock-small","status":"completed","output":[{"id":"msg_1","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"A missing file.","annotations":[]}]}],"usage":{"input_tokens":40,"output_tokens":12}}"#;
 
 fn root() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -65,13 +66,13 @@ fn scope(operations: &[Operation]) -> Principal {
 /// [`FakeClock`].
 fn scenario() -> Scenario {
     let step = |id: &str, kind: &str, chunks: Value| {
-        json!({"id": id, "method": "POST", "path": "/v1/messages", "response": {
+        json!({"id": id, "method": "POST", "path": RESPONSES_PATH, "response": {
             "status": 200, "headers": {"content-type": kind}, "chunks": chunks}})
     };
     serde_json::from_value(json!({"version": 1, "name": "ci-01", "steps": [
         step("answer", "application/json", json!([{"text": ANSWER}])),
         step("stream", "text/event-stream", json!([
-            {"text": "event: ping\ndata: {\"type\":\"ping\"}\n\n"},
+            {"text": "event: response.created\ndata: {\"type\":\"response.created\"}\n\n"},
             {"delay_ms": 60000, "text": "never"},
         ])),
     ]}))
@@ -80,8 +81,8 @@ fn scenario() -> Scenario {
 
 fn ci_body(stream: bool) -> String {
     let content = format!("{CI}\n{ASK}");
-    json!({"model": "mock-small", "max_tokens": 64, "stream": stream,
-        "messages": [{"role": "user", "content": content}]})
+    json!({"model": "mock-small", "max_output_tokens": 64, "store": false,
+        "stream": stream, "input": [{"role": "user", "content": content}]})
     .to_string()
 }
 
@@ -191,7 +192,7 @@ async fn test_i03_1() {
 
     let client = builder().provider(connection, provider).build().unwrap();
     let app = scope(&[Operation::Run, Operation::ReadTraces]);
-    let input = Input::messages(ci_body(false));
+    let input = Input::responses(ci_body(false));
     let mut answer = client
         .run(&app, input, RunOptions::default())
         .await
@@ -272,7 +273,7 @@ async fn test_i03_2() {
         ledger(&directory.path().join("gateway"), clock.clone()).await;
     let gateway_events = Arc::new(Recorder::default());
     let transport = Transport::new(remote.connection("mock").unwrap(), Arc::new(|_| None));
-    let messages = Messages::new(MessagesParts {
+    let route = NativeRoute::new(RouteParts {
         coordinator: Coordinator::new(clock.clone(), Some(gateway_money.clone())),
         store: gateway_store,
         capture: None,
@@ -290,21 +291,21 @@ async fn test_i03_2() {
     let auth = Arc::new(auth.with_project_key(KEY).unwrap());
     let listener = bind(any).await.unwrap();
     let gateway = listener.addr().to_string();
-    let routes = Gateway::new(auth).native_routes(messages_routes(messages.clone()));
+    let routes = Gateway::new(auth).native_routes(responses_routes(route.clone()));
     tokio::spawn(routes.serve(listener, Shutdown::new()));
     let call = |stream: bool| {
         let body = ci_body(stream);
         let gateway = gateway.clone();
         async move {
             let headers = [("x-api-key", KEY), ("content-type", "application/json")];
-            LoopbackClient::send_with(&gateway, "POST", MESSAGES_PATH, &headers, body.as_bytes())
+            LoopbackClient::send_with(&gateway, "POST", RESPONSES_PATH, &headers, body.as_bytes())
                 .await
                 .unwrap()
         }
     };
 
     let app = scope(&[Operation::Run]);
-    let input = |stream| Input::messages(ci_body(stream));
+    let input = |stream| Input::responses(ci_body(stream));
     let mut answer = client
         .run(&app, input(false), RunOptions::default())
         .await
@@ -322,7 +323,7 @@ async fn test_i03_2() {
     .await;
     assert_eq!(body, remote_body);
     client.shutdown().await;
-    messages.drain().await;
+    route.drain().await;
     let ours = normalized(&money, &events.events()).await;
     assert!(ours.0.len() >= 3 && ours.1.len() == 1, "{ours:#?}");
     assert_eq!(
@@ -357,7 +358,7 @@ async fn test_i03_2() {
     events.failed().await;
     gateway_events.failed().await;
     client.shutdown().await;
-    messages.drain().await;
+    route.drain().await;
     let ours = normalized(&money, &events.events()[seen.0..]).await;
     assert_eq!(ours.1.len(), 1, "one attempt, not retried");
     assert!(ours.0.last().unwrap().contains("client_disconnected"));

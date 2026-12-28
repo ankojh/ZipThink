@@ -15,8 +15,6 @@ use crate::id::UpstreamRequestId;
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Protocol {
-    /// `/v1/messages`
-    AnthropicMessages,
     /// `/v1/chat/completions`
     OpenaiChatCompletions,
     /// `/v1/responses`
@@ -27,21 +25,16 @@ pub enum Protocol {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Field {
-    System,
     Instructions,
     Messages,
     Input,
-    /// Content of an Anthropic response.
-    Content,
 }
 
 impl Field {
-    const ALL: [(Field, &'static str); 5] = [
-        (Field::System, "system"),
+    const ALL: [(Field, &'static str); 3] = [
         (Field::Instructions, "instructions"),
         (Field::Messages, "messages"),
         (Field::Input, "input"),
-        (Field::Content, "content"),
     ];
 }
 
@@ -288,11 +281,11 @@ impl Object<'_> {
     fn kind(&self) -> BlockKind {
         match self.string("type").as_deref() {
             Some("text" | "input_text" | "output_text") => BlockKind::Text,
-            Some("image" | "image_url" | "input_image") => BlockKind::Image,
-            Some("document" | "file" | "input_file") => BlockKind::Document,
-            Some("tool_use" | "function_call") => BlockKind::ToolUse,
-            Some("tool_result" | "function_call_output") => BlockKind::ToolResult,
-            Some("thinking" | "redacted_thinking" | "reasoning") => BlockKind::Thinking,
+            Some("image_url" | "input_image") => BlockKind::Image,
+            Some("file" | "input_file") => BlockKind::Document,
+            Some("function_call" | "custom_tool_call") => BlockKind::ToolUse,
+            Some("function_call_output" | "custom_tool_call_output") => BlockKind::ToolResult,
+            Some("reasoning") => BlockKind::Thinking,
             _ => BlockKind::Other,
         }
     }
@@ -322,8 +315,7 @@ impl Scan {
                 part: None,
             };
             let role = match field {
-                Field::System | Field::Instructions => Some(Role::System),
-                Field::Content => body.role(),
+                Field::Instructions => Some(Role::System),
                 Field::Messages | Field::Input => None,
             };
             self.content(value, path, role)?;

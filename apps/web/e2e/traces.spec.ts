@@ -3,13 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { PROJECT_KEY, startGateway, type Gateway } from "./gateway";
-
-const usage = { input_tokens: 10, output_tokens: 2 };
-const started = `event: message_start\ndata: ${JSON.stringify({
-  type: "message_start",
-  message: { id: "msg", type: "message", role: "assistant", model: "mock-small", content: [], usage },
-})}\n\n`;
+import { answered, asks, CREATED, respond, startGateway, type Gateway } from "./gateway";
 
 /** A provider whose answer the prompt names: ok, fail, cut or hang. */
 function provider(): Server {
@@ -17,11 +11,11 @@ function provider(): Server {
     let body = "";
     request.on("data", (chunk: Buffer) => (body += chunk.toString()));
     request.on("end", () => {
-      const { content } = (JSON.parse(body) as { messages: { content: string }[] }).messages[0]!;
+      const { content } = (JSON.parse(body) as { input: { content: string }[] }).input[0]!;
       if (content === "cut" || content === "hang") {
         response.writeHead(200, { "content-type": "text/event-stream" });
-        response.write(started, () => {
-          // Ends the body early, without message_stop.
+        response.write(CREATED, () => {
+          // Ends the body early, without response.completed.
           if (content === "cut") response.end();
         });
         return;
@@ -31,8 +25,8 @@ function provider(): Server {
       response.end(
         JSON.stringify(
           ok
-            ? { id: "msg", type: "message", role: "assistant", model: "mock-small", content: [], stop_reason: "end_turn", usage }
-            : { type: "error", error: { type: "api_error", message: "synthetic" } },
+            ? answered("Done.")
+            : { error: { type: "server_error", message: "synthetic", param: null, code: null } },
         ),
       );
     });
@@ -61,22 +55,9 @@ test.afterAll(async () => {
 /** Sends one request as a client of the gateway would, and returns its trace ID. */
 async function send(content: "ok" | "fail" | "cut" | "hang", task?: string): Promise<string> {
   const cancel = new AbortController();
-  const response = await fetch(`${gateway.origin}/v1/messages`, {
-    method: "POST",
-    signal: cancel.signal,
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": PROJECT_KEY,
-      "anthropic-version": "2023-06-01",
-      ...(task && { "x-zipthink-session": "morning", "x-zipthink-task": task }),
-    },
-    body: JSON.stringify({
-      model: "mock-small",
-      max_tokens: 16,
-      stream: content === "cut" || content === "hang",
-      messages: [{ role: "user", content }],
-    }),
-  });
+  const labels = task && { "x-zipthink-session": "morning", "x-zipthink-task": task };
+  const stream = content === "cut" || content === "hang";
+  const response = await respond(gateway.origin, asks(content, stream), { ...labels }, cancel.signal);
   const trace = response.headers.get("x-zipthink-trace-id")!;
   if (content === "hang") {
     await response.body!.getReader().read();
@@ -143,7 +124,7 @@ const C05 = (() => {
     run_id: "run_1",
     task_id: "task_1",
     session_id: "ses_1",
-    endpoint: "v1.messages",
+    endpoint: "v1.responses",
     created_at_unix_ms: 0,
     route: null,
     transport: { delivery: "completed", reason_code: null },

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value, json};
 use zipthink_core::{ActionLog, EvidenceRef, NativeActionId, Reported, Trust};
 
-use crate::anthropic::{messages::Stop, stream::StreamCall};
+use super::{Stop, StreamCall};
 use crate::sse::Frames;
 
 /// The largest input any priced model accepts. A longer prompt is rejected
@@ -192,7 +192,7 @@ fn worst(stops: impl Iterator<Item = Stop>) -> Stop {
     let rank = |stop: &Stop| match stop {
         Stop::Refusal => 3,
         Stop::Truncated => 2,
-        Stop::Unknown | Stop::Paused => 1,
+        Stop::Unknown => 1,
         Stop::Finished => 0,
     };
     stops.max_by_key(rank).unwrap_or(Stop::Unknown)

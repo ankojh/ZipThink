@@ -10,9 +10,8 @@ use http::header::{ACCEPT_ENCODING, CONTENT_TYPE, HeaderMap, HeaderValue};
 use reqwest::{Client, Response, Url, redirect};
 use tokio_util::sync::CancellationToken;
 use zipthink_core::{
-    DeliveryState, ErrorCode, NativeEnvelope, Protocol, Provider, ProviderChunks, ProviderReply,
-    RetryClass, RunError, RunRequest, Stage, TraceId, UpstreamRequestId, config::Connection,
-    policy::PolicyV1,
+    DeliveryState, ErrorCode, NativeEnvelope, Provider, ProviderChunks, ProviderReply, RetryClass,
+    RunError, RunRequest, Stage, TraceId, UpstreamRequestId, config::Connection, policy::PolicyV1,
 };
 
 #[cfg(feature = "http")]
@@ -22,31 +21,21 @@ use crate::{
     local::{self, ModelFile},
 };
 
-const ANTHROPIC_VERSION: &str = "anthropic-version";
-
-/// The only caller headers that are copied, and those named for Anthropic only
-/// with its protocol. Everything else is dropped,
+/// The only caller headers that are copied. Everything else is dropped,
 /// including credentials, cookies, ZipThink controls and hop-by-hop headers.
-const REQUEST_HEADERS: [&str; 4] = [
-    ANTHROPIC_VERSION,
-    "anthropic-beta",
-    "content-type",
-    "accept",
-];
+const REQUEST_HEADERS: [&str; 2] = ["content-type", "accept"];
 
-/// Response headers that are safe to show the caller, besides the rate limit
-/// families.
+/// Response headers that are safe to show the caller, besides the rate limits.
 #[cfg(feature = "http")]
-const RESPONSE_HEADERS: [&str; 6] = [
+const RESPONSE_HEADERS: [&str; 5] = [
     "content-type",
     "content-encoding",
-    "request-id",
     "x-request-id",
     "retry-after",
     "retry-after-ms",
 ];
 #[cfg(feature = "http")]
-const RESPONSE_PREFIXES: [&str; 2] = ["anthropic-ratelimit-", "x-ratelimit-"];
+const RATE_LIMIT_PREFIX: &str = "x-ratelimit-";
 
 /// One dispatch. `Debug` shows neither the body nor any header value.
 #[derive(Clone, Copy)]
@@ -285,7 +274,7 @@ impl Transport {
         let refuse = |refusal: Refusal| refusal.into_run_error(trace.clone());
         let mut url = network.base.clone();
         url.set_path(path);
-        let mut headers = self.headers(request.headers, request.native.protocol());
+        let mut headers = headers_for(request.headers);
         if let Some((name, value)) = self
             .destination
             .credential(&network.secrets)
@@ -319,15 +308,13 @@ impl Transport {
         let mut headers = HeaderMap::new();
         for (name, value) in response.headers() {
             let text = name.as_str();
-            if RESPONSE_HEADERS.contains(&text)
-                || RESPONSE_PREFIXES.iter().any(|p| text.starts_with(p))
-            {
+            if RESPONSE_HEADERS.contains(&text) || text.starts_with(RATE_LIMIT_PREFIX) {
                 headers.append(name, value.clone());
             }
         }
-        let request_id = ["request-id", "x-request-id"]
-            .iter()
-            .find_map(|name| headers.get(*name)?.to_str().ok())
+        let request_id = headers
+            .get("x-request-id")
+            .and_then(|id| id.to_str().ok())
             .and_then(|id| UpstreamRequestId::new(id).ok());
         Ok(UpstreamResponse {
             status: status.as_u16(),
@@ -352,7 +339,7 @@ impl Transport {
                 .with_stage(Stage::Dispatch)
                 .with_delivery(DeliveryState::NotSent));
         };
-        let headers = self.headers(request.headers, request.native.protocol());
+        let headers = headers_for(request.headers);
         let headers = headers.iter().filter_map(|(name, value)| {
             let value = value.to_str().ok()?;
             Some((name.as_str().to_owned(), value.to_owned()))
@@ -385,33 +372,22 @@ impl Transport {
             trace_id: trace.clone(),
         })
     }
+}
 
-    /// A fresh header set. It holds no credential.
-    fn headers(&self, incoming: &HeaderMap, protocol: Protocol) -> HeaderMap {
-        let anthropic = protocol == Protocol::AnthropicMessages;
-        let mut headers = HeaderMap::new();
-        for name in REQUEST_HEADERS {
-            if !anthropic && name.starts_with("anthropic-") {
-                continue;
-            }
-            for value in incoming.get_all(name) {
-                headers.append(name, value.clone());
-            }
+/// A fresh header set. It holds no credential.
+fn headers_for(incoming: &HeaderMap) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    for name in REQUEST_HEADERS {
+        for value in incoming.get_all(name) {
+            headers.append(name, value.clone());
         }
-        if !headers.contains_key(CONTENT_TYPE) {
-            headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-        }
-        if anthropic
-            && !headers.contains_key(ANTHROPIC_VERSION)
-            && let Some(version) = self.destination.api_version()
-            && let Ok(version) = HeaderValue::from_str(version)
-        {
-            headers.insert(ANTHROPIC_VERSION, version);
-        }
-        // Response bytes are relayed as they arrive, so ask for them plain.
-        headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
-        headers
     }
+    if !headers.contains_key(CONTENT_TYPE) {
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    }
+    // Response bytes are relayed as they arrive, so ask for them plain.
+    headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
+    headers
 }
 
 /// Not the upstream status: the caller must not be redirected.

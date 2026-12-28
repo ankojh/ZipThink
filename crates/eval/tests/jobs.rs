@@ -65,8 +65,8 @@ impl Variant for Probe {
         cell: &'a mut PaidCell<'_>,
     ) -> BoxFuture<'a, Result<(), RunError>> {
         Box::pin(async move {
-            let body = br#"{"model":"mock-small","max_tokens":1000,"messages":[]}"#;
-            let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body.to_vec());
+            let body = br#"{"model":"mock-small","max_output_tokens":1000,"service_tier":"default","store":false,"input":[]}"#;
+            let native = NativeEnvelope::parse(Protocol::OpenaiResponses, body.to_vec());
             let native = native.expect("a valid body");
             let mut attempt = cell.send(Kind::Main, &native, &HeaderMap::new()).await?;
             attempt.read_to_end(100).await?;
@@ -132,7 +132,9 @@ async fn harness_with_suite(steps: &[&str], load: impl FnOnce(&Path) -> Suite) -
     let steps: Vec<String> = steps
         .iter()
         .enumerate()
-        .map(|(i, step)| format!(r#"{{"id":"s{i}","method":"POST","path":"/v1/messages",{step}}}"#))
+        .map(|(i, step)| {
+            format!(r#"{{"id":"s{i}","method":"POST","path":"/v1/responses",{step}}}"#)
+        })
         .collect();
     let steps = steps.join(",");
     let scenario = format!(r#"{{"version":1,"name":"d03","steps":[{steps}]}}"#);
@@ -350,8 +352,8 @@ async fn two_workers_cannot_pass_the_job_cap() {
 
 /// A scripted message naming `model`, with the given usage counters.
 fn answer(model: &str, usage: Value) -> String {
-    let body = json!({"type": "message", "role": "assistant", "model": model,
-        "content": [], "stop_reason": "end_turn", "usage": usage});
+    let body = json!({"object": "response", "status": "completed", "model": model,
+        "output": [], "usage": usage});
     format!(
         r#""response":{{"chunks":[{{"text":{}}}]}}"#,
         json!(body.to_string())
@@ -452,7 +454,10 @@ async fn test_d04_2() {
     // One response reports a cache read. The rest say nothing about the cache.
     let warm = answer(
         "mock-small",
-        json!({"input_tokens": 1, "output_tokens": 1, "cache_read_input_tokens": 7}),
+        json!({
+            "input_tokens": 8, "output_tokens": 1,
+            "input_tokens_details": {"cached_tokens": 7},
+        }),
     );
     let silent = answer("mock-small", json!({"input_tokens": 1, "output_tokens": 1}));
     let mut steps = vec![warm.as_str()];
@@ -516,9 +521,10 @@ async fn test_e03_3() {
         renderer: None,
     };
     // A marker would be longer than what it replaces.
-    let short = br#"{"model":"mock-small","max_tokens":16,"messages":[{"role":"user","content":[
-{"type":"document","source":{"type":"text","media_type":"text/plain","data":"a\na\n"}},
-{"type":"text","text":"Why?"}]}]}"#;
+    let short =
+        br#"{"model":"mock-small","max_output_tokens":16,"input":[{"role":"user","content":[
+{"type":"input_text","text":"Attached file \"a\":"},{"type":"input_text","text":"a\na\n"}]},
+{"role":"user","content":"Why?"}]}"#;
     let (sent, why) = cleanup.arm(short, &controls).unwrap();
     assert_eq!((sent.as_slice(), why), (short.as_slice(), Some("no_gain")));
 
@@ -586,8 +592,9 @@ async fn noted_harness(more: &str, steps: &[&str]) -> Harness {
 
 /// A message of the helper or the main model, with its text.
 fn said(model: &str, text: &str) -> String {
-    let body = json!({"type": "message", "role": "assistant", "model": model,
-        "content": [{"type": "text", "text": text}], "stop_reason": "end_turn",
+    let body = json!({"object": "response", "status": "completed", "model": model,
+        "output": [{"type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": text}]}],
         "usage": {"input_tokens": 100, "output_tokens": 10}});
     format!(
         r#""response":{{"chunks":[{{"text":{}}}]}}"#,
@@ -596,8 +603,16 @@ fn said(model: &str, text: &str) -> String {
 }
 
 fn index(body: &[u8], destinations: &[&str]) -> Context {
-    let native = NativeEnvelope::parse(Protocol::AnthropicMessages, body.to_vec()).unwrap();
+    let native = NativeEnvelope::parse(Protocol::OpenaiResponses, body.to_vec()).unwrap();
+    // Attached files, as `original_request` writes them.
+    let sent: Value = serde_json::from_slice(body).unwrap();
+    let items = sent["input"].as_array().unwrap().iter().enumerate();
+    let attached = items.filter(|(_, item)| {
+        let heading = item["content"][0]["text"].as_str().unwrap_or_default();
+        heading.starts_with("Attached file")
+    });
     let grant = Grant {
+        attachments: attached.map(|(at, _)| (at, Some(1))).collect(),
         destinations: destinations.iter().filter_map(|d| Alias::new(d)).collect(),
         ..Grant::default()
     };
@@ -606,14 +621,17 @@ fn index(body: &[u8], destinations: &[&str]) -> Context {
     Context::index(&native, &run, &trace, &grant).unwrap()
 }
 
+/// An attached file, as `original_request` writes it.
+fn attached(data: &str) -> Value {
+    json!({"role": "user", "content": [
+        {"type": "input_text", "text": "Attached file \"a\":"},
+        {"type": "input_text", "text": data}]})
+}
+
 fn two_documents() -> Vec<u8> {
-    let document = |title: &str, data: &str| {
-        json!({"type": "document", "title": title,
-            "source": {"type": "text", "media_type": "text/plain", "data": data}})
-    };
-    json!({"model": "mock-small", "max_tokens": 16, "messages": [{"role": "user", "content": [
-        document("a", &two_sources()),
-        {"type": "text", "text": "Why did the SENTINEL deploy fail?"}]}]})
+    json!({"model": "mock-small", "max_output_tokens": 16, "input": [
+        attached(&two_sources()),
+        {"role": "user", "content": "Why did the SENTINEL deploy fail?"}]})
     .to_string()
     .into_bytes()
 }
@@ -829,47 +847,34 @@ fn varied(subject: &str) -> String {
 async fn test_e08_1() {
     let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/suites/core");
     let log = fs::read_to_string(core.join("shared/ci-01.txt")).unwrap();
-    let document = |data: &str| {
-        json!({"type": "document",
-            "source": {"type": "text", "media_type": "text/plain", "data": data}})
-    };
-    let cached = || {
-        let mut block = document(&log);
-        block["cache_control"] = json!({"type": "ephemeral"});
-        block
-    };
-    let request = |content: Vec<Value>| {
-        json!({"model": "mock-small", "max_tokens": 16,
-            "messages": [{"role": "user", "content": content}]})
-        .to_string()
-        .into_bytes()
-    };
-    let ask = || json!({"type": "text", "text": "Why did CI fail?"});
+    let request =
+        |items: Vec<Value>| json!({"model": "mock-small", "max_output_tokens": 16, "input": items});
+    let ask = || json!({"role": "user", "content": "Why did CI fail?"});
 
-    // The long log after a cached copy of it: only the later one changes.
-    let body = request(vec![cached(), document(&log), ask()]);
+    // The long log is shortened and nothing around it changes.
+    let asked = request(vec![attached(&log), ask()]);
+    let body = asked.to_string().into_bytes();
     let context = index(&body, &[]);
     let Input::Verified(envelope, record) = plan_input(&context, &InputOptions::local()) else {
         panic!("the log repeats itself")
     };
-    let sent: Value = serde_json::from_slice(envelope.body()).unwrap();
-    let asked: Value = serde_json::from_slice(&body).unwrap();
-    let block = |v: &Value, n: usize| v["messages"][0]["content"][n].clone();
-    let data = serde_json::to_string(&log).unwrap();
-    let prefix = body.windows(data.len()).position(|w| w == data.as_bytes());
-    let prefix = prefix.unwrap() + data.len();
-    assert_eq!(envelope.body()[..prefix], body[..prefix]);
-    assert_eq!(block(&sent, 2), block(&asked, 2));
-    let reduced = block(&sent, 1)["source"]["data"].to_string();
-    assert!(reduced.len() < data.len() / 10, "{}", reduced.len());
+    let mut sent: Value = serde_json::from_slice(envelope.body()).unwrap();
+    let reduced = sent["input"][0]["content"][1]["text"].take();
+    let (reduced, whole) = (reduced.as_str().unwrap().len(), log.len());
+    assert!(reduced < whole / 10, "{reduced}");
+    sent["input"][0]["content"][1]["text"] = json!(log);
+    assert_eq!(sent, asked);
     assert!(
         record
             .changes
             .iter()
             .all(|c| c.transform == "repeat" && !c.restored)
     );
-    // A short prompt, and one whose every long byte is cached.
-    for body in [request(vec![ask()]), request(vec![cached(), ask()])] {
+    // A short prompt, and one whose prefix the client asks to keep cached.
+    let mut cached = asked;
+    cached["prompt_cache_key"] = json!("ci");
+    for body in [request(vec![ask()]), cached] {
+        let body = body.to_string().into_bytes();
         let planned = plan_input(&index(&body, &[]), &InputOptions::local());
         assert!(matches!(planned, Input::Original(_)), "{planned:?}");
     }
@@ -964,7 +969,7 @@ async fn test_e08_3() {
         assert_eq!(trial.input.is_some(), local || (build && !direct));
         if build && !direct {
             assert!(trial.input.as_ref().unwrap().changes["repeat"] > 0);
-            let inside = |d: &String| d.starts_with("~/messages/0/content/");
+            let inside = |d: &String| d == "~/input/1/content/1";
             assert!(
                 trial.differences.iter().all(inside),
                 "{:?}",
@@ -1004,11 +1009,13 @@ async fn test_e08_3() {
 
 #[tokio::test]
 async fn test_f02_3() {
-    let body = json!({"type": "message", "role": "assistant", "model": "mock-small",
-        "content": [{"type": "thinking", "thinking": "PRIVATE-THOUGHT", "signature": "s"},
-            {"type": "text", "text": "not a record"}],
-        "stop_reason": "end_turn", "usage": {"input_tokens": 100, "output_tokens": 10}});
-    let answer = Answer::from_message(body.to_string().as_bytes()).unwrap();
+    let body = json!({"object": "response", "status": "completed", "model": "mock-small",
+        "output": [{"type": "reasoning", "id": "rs_1", "encrypted_content": "PRIVATE-THOUGHT",
+                "summary": [{"type": "summary_text", "text": "PRIVATE-THOUGHT"}]},
+            {"type": "message", "role": "assistant",
+                "content": [{"type": "output_text", "text": "not a record"}]}],
+        "usage": {"input_tokens": 100, "output_tokens": 10}});
+    let answer = Answer::from_response(body.to_string().as_bytes()).unwrap();
     assert_eq!(answer.text, "not a record");
 
     let step = format!(
@@ -1054,7 +1061,7 @@ async fn test_f02_3() {
     assert!(one.request_bytes > Some(0) && two.request_bytes > Some(0));
     let contracts: Vec<_> = trials.iter().filter_map(|t| t.contract.as_ref()).collect();
     assert_eq!(contracts.len(), 1);
-    assert_eq!(contracts[0].prompt_version, "decision.1");
+    assert_eq!(contracts[0].prompt_version, "decision.2");
     assert_eq!(contracts[0].schema_version, "1");
     assert_eq!(contracts[0].profile_version, 1);
     let requests = h.script.requests();
@@ -1063,8 +1070,8 @@ async fn test_f02_3() {
         .map(|r| serde_json::from_slice(&r.body).unwrap())
         .collect();
     assert_eq!(sent[0]["model"], sent[1]["model"]);
-    // Only the compact request has the instruction in `system`.
-    let compact = sent.iter().filter(|s| !s["system"].is_null()).count();
+    // Only the compact request has the instruction in `instructions`.
+    let compact = sent.iter().filter(|s| !s["instructions"].is_null()).count();
     assert_eq!(compact, 1);
 
     // The offline arm answers with a record from its own script.

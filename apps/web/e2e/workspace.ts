@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { startGateway } from "./gateway";
+import { asks, startGateway } from "./gateway";
 
 /** A remote workspace behind a mock issuer. `edit` changes the configuration further. */
 export async function workspace(
@@ -54,17 +54,12 @@ export async function workspace(
       return page;
     },
     async status(secret: string) {
-      const response = await native.post(origin + "/v1/messages", {
+      const response = await native.post(origin + "/v1/responses", {
         headers: {
-          "x-api-key": secret,
-          "anthropic-version": "2023-06-01",
+          authorization: `Bearer ${secret}`,
           "content-type": "application/json",
         },
-        data: JSON.stringify({
-          model: "mock-small",
-          max_tokens: 10,
-          messages: [{ role: "user", content: "hello" }],
-        }),
+        data: JSON.stringify(asks("hello")),
       });
       return response.status();
     },
