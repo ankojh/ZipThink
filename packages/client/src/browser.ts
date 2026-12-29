@@ -16,7 +16,33 @@ export interface RunOptions extends CallOptions {
   onResponse?: (headers: Headers) => void;
 }
 
+export type ThinkStreamEvent =
+  | { event: "step_started"; data: Schemas["ThinkStepStartedEvent"] }
+  | { event: "delta"; data: Schemas["ThinkDeltaEvent"] }
+  | { event: "step_done"; data: Schemas["ThinkStepDoneEvent"] }
+  | { event: "done"; data: Schemas["ThinkDoneEvent"] }
+  | { event: "failed"; data: Schemas["ThinkFailedEvent"] };
+
 export type BrowserClient = ReturnType<typeof createBrowserClient>;
+
+const endsThink = ({ event }: SseEvent) => event === "done" || event === "failed";
+
+function parseThinkEvent({ event, data }: SseEvent): ThinkStreamEvent | null {
+  switch (event) {
+    case "step_started":
+      return { event, data: JSON.parse(data) as Schemas["ThinkStepStartedEvent"] };
+    case "delta":
+      return { event, data: JSON.parse(data) as Schemas["ThinkDeltaEvent"] };
+    case "step_done":
+      return { event, data: JSON.parse(data) as Schemas["ThinkStepDoneEvent"] };
+    case "done":
+      return { event, data: (data ? JSON.parse(data) : {}) as Schemas["ThinkDoneEvent"] };
+    case "failed":
+      return { event, data: JSON.parse(data) as Schemas["ThinkFailedEvent"] };
+    default:
+      return null;
+  }
+}
 
 export function createBrowserClient() {
   let csrf: string | null = null;
@@ -130,6 +156,23 @@ export function createBrowserClient() {
       send<void>(`${PREFIX}/accounts/${segment(id)}/login`, { method: "DELETE", signal }),
     disconnectAccount: async (id: Schemas["AccountProviderId"], { signal }: CallOptions = {}) =>
       send<void>(`${PREFIX}/accounts/${segment(id)}`, { method: "DELETE", signal }),
+    /**
+     * Runs a prompt through shorten, think, and expand and yields typed events
+     * as they arrive. Throws `truncated` if the stream ends before `done` or
+     * `failed`.
+     */
+    async *think(
+      body: Schemas["ThinkRequest"],
+      { signal, onResponse }: CallOptions & { onResponse?: (headers: Headers) => void } = {},
+    ): AsyncGenerator<ThinkStreamEvent, void, undefined> {
+      const call = { method: "POST", body, signal, onResponse } as const;
+      for await (const batch of stream(`${PREFIX}/think`, call, { isTerminal: endsThink })) {
+        for (const raw of batch) {
+          const parsed = parseThinkEvent(raw);
+          if (parsed) yield parsed;
+        }
+      }
+    },
     getOperations: async (call?: CallOptions) => get<Schemas["OperationSnapshot"]>("/operations", call),
     listAccess: () => get<Schemas["AccessList"]>("/access"),
     changeAccess: (change: Schemas["AccessChange"]) => post<Schemas["AccessResult"]>("/access", change),

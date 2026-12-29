@@ -1,24 +1,39 @@
-//! Claude Code CLI adapter (`claude auth status/login/logout`).
+//! Claude Code CLI adapter (`claude auth status/login/logout` and `-p` streaming).
 //!
 //! Uses `--console` exclusively (never `--claudeai`). Accepts authorization
-//! addresses only on `https://platform.claude.com`.
+//! addresses only on `https://platform.claude.com`. For streaming turns, the
+//! prompt goes on stdin and system instructions live in a private 0600 file
+//! deleted immediately after the step ends.
 
 use std::{
-    collections::HashMap, ffi::OsString, io::ErrorKind, path::PathBuf, sync::Arc, time::Duration,
+    collections::HashMap,
+    ffi::OsString,
+    fs::{self, OpenOptions},
+    io::{ErrorKind, Write},
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+    },
+    time::Duration,
 };
 
 use serde::Deserialize;
+use serde_json::Value;
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, ChildStdout},
-    sync::{Mutex, oneshot, watch},
+    sync::{Mutex, mpsc, oneshot, watch},
     task::JoinHandle,
     time::Instant,
 };
 
 use crate::{
-    AccountError, AccountState, AccountStatus, LoginStart, ModelInfo, ProviderId, build_command,
-    kill_and_reap, random_login_id, resolve_binary, signal_kill_group, validate_login_url,
+    AccountError, AccountState, AccountStatus, LoginStart, ModelInfo, ProviderId, TurnCancel,
+    TurnError, TurnEvent, TurnFailureReason, TurnRequest, TurnStream, TurnUsage, build_command,
+    ensure_private_dir, kill_and_reap, random_login_id, resolve_binary,
+    sanitize::classify_provider_error, signal_kill_group, validate_login_url,
 };
 
 /// Only allowed host for Claude Console sign-in URLs.
@@ -26,6 +41,7 @@ pub const CLAUDE_HOST: &str = "platform.claude.com";
 
 const CONFIG_ENV_KEY: &str = "CLAUDE_CONFIG_DIR";
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
+const MAX_STDERR_BYTES: usize = 8 * 1024;
 const MAX_CODE_BYTES: usize = 4096;
 
 #[derive(Deserialize)]
@@ -71,13 +87,55 @@ struct ClaudeState {
     last_error: Option<AccountError>,
 }
 
+/// Removes the private system-prompt file whenever dropped.
+struct PromptFileGuard {
+    path: PathBuf,
+}
+
+impl PromptFileGuard {
+    fn create(dir: &Path, content: &str) -> Result<Self, TurnError> {
+        ensure_private_dir(dir)
+            .map_err(|_| TurnError::from_reason(TurnFailureReason::ProviderError))?;
+        let name = random_login_id()
+            .map_err(|_| TurnError::from_reason(TurnFailureReason::ProviderError))?;
+        let path = dir.join(format!("{name}.md"));
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|_| TurnError::from_reason(TurnFailureReason::ProviderError))?;
+        file.write_all(content.as_bytes()).map_err(|_| {
+            let _ = fs::remove_file(&path);
+            TurnError::from_reason(TurnFailureReason::ProviderError)
+        })?;
+        file.flush().map_err(|_| {
+            let _ = fs::remove_file(&path);
+            TurnError::from_reason(TurnFailureReason::ProviderError)
+        })?;
+        Ok(Self { path })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for PromptFileGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
 pub(crate) struct ClaudeManager {
     config_dir: PathBuf,
     cwd: PathBuf,
+    prompts_dir: PathBuf,
     override_bin: Option<PathBuf>,
     base_env: HashMap<String, OsString>,
     attempt_ttl: Duration,
     command_timeout: Duration,
+    step_timeout: Duration,
     state: Arc<Mutex<ClaudeState>>,
 }
 
@@ -99,21 +157,26 @@ fn claude_models() -> Vec<ModelInfo> {
 }
 
 impl ClaudeManager {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         config_dir: PathBuf,
         cwd: PathBuf,
+        prompts_dir: PathBuf,
         override_bin: Option<PathBuf>,
         base_env: HashMap<String, OsString>,
         attempt_ttl: Duration,
         command_timeout: Duration,
+        step_timeout: Duration,
     ) -> Self {
         Self {
             config_dir,
             cwd,
+            prompts_dir,
             override_bin,
             base_env,
             attempt_ttl,
             command_timeout,
+            step_timeout,
             state: Arc::new(Mutex::new(ClaudeState::default())),
         }
     }
@@ -470,9 +533,312 @@ impl ClaudeManager {
         }
     }
 
+    pub(crate) async fn start_turn(&self, req: TurnRequest) -> Result<TurnStream, TurnError> {
+        let Some(program) = self.binary() else {
+            return Err(TurnError::from_reason(TurnFailureReason::NotConnected));
+        };
+        let prompt_file = PromptFileGuard::create(&self.prompts_dir, &req.instructions)?;
+        let mut command = build_command(
+            &program,
+            &self.cwd,
+            &self.base_env,
+            CONFIG_ENV_KEY,
+            &self.config_dir,
+            &[],
+        )
+        .map_err(|_| TurnError::from_reason(TurnFailureReason::ProviderError))?;
+        // Prompt goes strictly on stdin; instructions go in a private 0600 file.
+        command.args([
+            "-p",
+            "--model",
+            &req.model,
+            "--tools",
+            "",
+            "--system-prompt-file",
+        ]);
+        command.arg(prompt_file.path());
+        command.args([
+            "--output-format",
+            "stream-json",
+            "--include-partial-messages",
+            "--verbose",
+            "--setting-sources",
+            "",
+            "--strict-mcp-config",
+            "--no-session-persistence",
+            "--disable-slash-commands",
+        ]);
+        let mut child = command.spawn().map_err(|error| match error.kind() {
+            ErrorKind::NotFound | ErrorKind::PermissionDenied => {
+                TurnError::from_reason(TurnFailureReason::NotConnected)
+            }
+            _ => TurnError::from_reason(TurnFailureReason::ProviderError),
+        })?;
+        let pid_atomic = Arc::new(AtomicU32::new(child.id().unwrap_or(0)));
+        let done_flag = Arc::new(AtomicBool::new(false));
+        let stdin = child.stdin.take();
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| TurnError::from_reason(TurnFailureReason::ProviderError))?;
+        let stderr = child.stderr.take();
+
+        let (tx, rx) = mpsc::channel(64);
+        let (cancel_tx, cancel_rx) = oneshot::channel();
+        let timeout = self.step_timeout;
+        let input = req.input;
+        let allow_empty = req.allow_empty;
+        let task_done = done_flag.clone();
+        let task = tokio::spawn(async move {
+            run_claude_turn(
+                child,
+                stdin,
+                stdout,
+                stderr,
+                prompt_file,
+                input,
+                allow_empty,
+                timeout,
+                tx,
+                cancel_rx,
+            )
+            .await;
+            task_done.store(true, Ordering::Release);
+        });
+
+        Ok(TurnStream::new(
+            rx,
+            TurnCancel::new(cancel_tx, Some(pid_atomic), done_flag, task),
+        ))
+    }
+
     pub(crate) async fn shutdown(&self) {
         self.cancel_login().await;
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_claude_turn(
+    mut child: Child,
+    stdin: Option<ChildStdin>,
+    stdout: ChildStdout,
+    stderr: Option<tokio::process::ChildStderr>,
+    _prompt_file: PromptFileGuard,
+    input: String,
+    allow_empty: bool,
+    timeout: Duration,
+    tx: mpsc::Sender<Result<TurnEvent, TurnError>>,
+    mut cancel_rx: oneshot::Receiver<()>,
+) {
+    let mut writer_task = stdin.map(|mut w| {
+        tokio::spawn(async move {
+            let _ = w.write_all(input.as_bytes()).await;
+            let _ = w.flush().await;
+            drop(w);
+        })
+    });
+    let stderr_task = tokio::spawn(read_capped_limit(stderr, MAX_STDERR_BYTES));
+    let mut lines = BufReader::new(stdout).lines();
+
+    let mut accumulated = String::new();
+    let mut saw_result = false;
+    let mut reported_model: Option<String> = None;
+    let mut reported_usage: Option<TurnUsage> = None;
+    let mut result_text: Option<String> = None;
+    let mut result_error: Option<TurnError> = None;
+
+    let deadline = Instant::now() + timeout;
+    let outcome: Result<(), TurnError> = loop {
+        tokio::select! {
+            _ = &mut cancel_rx => {
+                kill_and_reap(&mut child).await;
+                if let Some(t) = writer_task.take() { t.abort(); }
+                stderr_task.abort();
+                return;
+            }
+            _ = tokio::time::sleep_until(deadline) => {
+                kill_and_reap(&mut child).await;
+                if let Some(t) = writer_task.take() { t.abort(); }
+                stderr_task.abort();
+                break Err(TurnError::from_reason(TurnFailureReason::TimedOut));
+            }
+            next_line = lines.next_line() => {
+                match next_line {
+                    Ok(Some(line)) => {
+                        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+                            continue;
+                        };
+                        match value.get("type").and_then(Value::as_str) {
+                            Some("stream_event") => {
+                                if let Some(delta) = extract_claude_delta(&value) {
+                                    accumulated.push_str(delta);
+                                    if tx.send(Ok(TurnEvent::Delta(delta.to_owned()))).await.is_err() {
+                                        kill_and_reap(&mut child).await;
+                                        if let Some(t) = writer_task.take() { t.abort(); }
+                                        stderr_task.abort();
+                                        return;
+                                    }
+                                }
+                            }
+                            Some("result") => {
+                                saw_result = true;
+                                reported_usage = parse_claude_usage(value.get("usage"));
+                                reported_model = parse_claude_model(value.get("modelUsage"));
+                                let is_error = value
+                                    .get("is_error")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false);
+                                if is_error {
+                                    let msg = extract_claude_error_text(&value);
+                                    result_error = Some(classify_provider_error(&msg, None));
+                                } else if let Some(text) = value.get("result").and_then(Value::as_str) {
+                                    result_text = Some(text.to_owned());
+                                }
+                            }
+                            _ => {
+                                // Ignore unknown line types.
+                            }
+                        }
+                    }
+                    Ok(None) => break Ok(()),
+                    Err(_) => break Err(TurnError::from_reason(TurnFailureReason::ProviderError)),
+                }
+            }
+        }
+    };
+
+    if let Some(t) = writer_task {
+        let _ = tokio::time::timeout(Duration::from_secs(1), t).await;
+    }
+
+    if let Err(err) = outcome {
+        let _ = tx.send(Err(err)).await;
+        return;
+    }
+
+    let status = tokio::time::timeout(Duration::from_secs(3), child.wait()).await;
+    let stderr_bytes = tokio::time::timeout(Duration::from_secs(1), stderr_task)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .and_then(Result::ok)
+        .unwrap_or_default();
+
+    if let Some(err) = result_error {
+        let _ = tx.send(Err(err)).await;
+        return;
+    }
+
+    let exited_ok = matches!(status, Ok(Ok(exit)) if exit.success());
+    if !exited_ok && !saw_result {
+        let stderr_text = String::from_utf8_lossy(&stderr_bytes);
+        let err = if stderr_text.trim().is_empty() {
+            TurnError::from_reason(TurnFailureReason::ProviderError)
+        } else {
+            classify_provider_error(&stderr_text, None)
+        };
+        let _ = tx.send(Err(err)).await;
+        return;
+    }
+    if !exited_ok {
+        let stderr_text = String::from_utf8_lossy(&stderr_bytes);
+        let err = classify_provider_error(&stderr_text, None);
+        let _ = tx.send(Err(err)).await;
+        return;
+    }
+
+    let final_text = if accumulated.is_empty() {
+        result_text.unwrap_or_default()
+    } else {
+        accumulated
+    };
+    if final_text.trim().is_empty() && !allow_empty {
+        let _ = tx
+            .send(Err(TurnError::from_reason(TurnFailureReason::EmptyAnswer)))
+            .await;
+        return;
+    }
+    let _ = tx
+        .send(Ok(TurnEvent::Done {
+            text: final_text,
+            model: reported_model,
+            usage: reported_usage,
+        }))
+        .await;
+}
+
+fn extract_claude_delta(value: &Value) -> Option<&str> {
+    let event = value.get("event")?;
+    if event.get("type").and_then(Value::as_str) != Some("content_block_delta") {
+        return None;
+    }
+    let delta = event.get("delta")?;
+    if delta.get("type").and_then(Value::as_str) != Some("text_delta") {
+        return None;
+    }
+    delta.get("text").and_then(Value::as_str)
+}
+
+fn parse_claude_usage(usage: Option<&Value>) -> Option<TurnUsage> {
+    let obj = usage?.as_object()?;
+    let input = obj.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+    let cache_read = obj
+        .get("cache_read_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cache_create = obj
+        .get("cache_creation_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let output = obj
+        .get("output_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    Some(TurnUsage {
+        input_tokens: input
+            .saturating_add(cache_read)
+            .saturating_add(cache_create),
+        cached_input_tokens: cache_read,
+        output_tokens: output,
+    })
+}
+
+fn parse_claude_model(model_usage: Option<&Value>) -> Option<String> {
+    let map = model_usage?.as_object()?;
+    if map.is_empty() {
+        return None;
+    }
+    if map.len() == 1 {
+        return map.keys().next().cloned();
+    }
+    map.iter()
+        .max_by_key(|(_, v)| {
+            v.get("outputTokens")
+                .or_else(|| v.get("output_tokens"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+        })
+        .map(|(k, _)| k.clone())
+}
+
+fn extract_claude_error_text(value: &Value) -> String {
+    if let Some(text) = value.get("result").and_then(Value::as_str)
+        && !text.trim().is_empty()
+    {
+        return text.to_owned();
+    }
+    if let Some(text) = value.get("error").and_then(Value::as_str)
+        && !text.trim().is_empty()
+    {
+        return text.to_owned();
+    }
+    if let Some(arr) = value.get("errors").and_then(Value::as_array) {
+        let joined: Vec<&str> = arr.iter().filter_map(Value::as_str).collect();
+        if !joined.is_empty() {
+            return joined.join("; ");
+        }
+    }
+    String::new()
 }
 
 async fn wait_for_claude_login(
@@ -546,6 +912,13 @@ fn extract_url(buffer: &[u8], eof: bool) -> Option<String> {
 }
 
 async fn read_capped<R: AsyncReadExt + Unpin>(stream: Option<R>) -> std::io::Result<Vec<u8>> {
+    read_capped_limit(stream, MAX_OUTPUT_BYTES).await
+}
+
+async fn read_capped_limit<R: AsyncReadExt + Unpin>(
+    stream: Option<R>,
+    limit: usize,
+) -> std::io::Result<Vec<u8>> {
     let Some(mut reader) = stream else {
         return Ok(Vec::new());
     };
@@ -556,7 +929,7 @@ async fn read_capped<R: AsyncReadExt + Unpin>(stream: Option<R>) -> std::io::Res
         if n == 0 {
             break;
         }
-        let room = MAX_OUTPUT_BYTES.saturating_sub(out.len());
+        let room = limit.saturating_sub(out.len());
         if room == 0 {
             break;
         }

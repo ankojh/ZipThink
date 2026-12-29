@@ -32,6 +32,7 @@ mod reports;
 mod responses;
 mod reviews;
 mod router;
+mod think;
 mod traces;
 
 pub use accounts::accounts_routes;
@@ -57,6 +58,10 @@ pub use reports::reports_routes;
 pub use responses::responses_routes;
 pub use reviews::reviews_routes;
 pub use router::{Access, Gateway, MAX_REQUEST_BYTES, TRACE_HEADER};
+pub use think::{
+    EXPAND_INSTRUCTIONS, MAX_CONCURRENT_RUNS, MAX_PROMPT_BYTES, SHORTEN_INSTRUCTIONS,
+    THINK_INSTRUCTIONS, think_routes,
+};
 pub use traces::{MAX_PAGE_LIMIT, trace_routes};
 /// The service behind these routes, which `zipthink-engine` holds.
 pub use zipthink_engine::{

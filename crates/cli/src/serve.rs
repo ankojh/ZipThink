@@ -21,7 +21,7 @@ use zipthink_core::{
 use zipthink_server::{
     Access, Authenticator, CHAT_PATH, Gateway, LoginCode, NATIVE_BODY_LIMIT, Operations,
     RESPONSES_PATH, Shutdown, SystemClock, accounts_routes, asset_routes, connection_routes,
-    embedded_asset_routes, metrics_routes, operations_routes,
+    embedded_asset_routes, metrics_routes, operations_routes, think_routes,
 };
 
 use crate::{
@@ -168,7 +168,9 @@ pub fn run(
                     let data_dir = path.parent().unwrap_or(Path::new(".")).join(DATA_DIRECTORY);
                     let accounts =
                         Accounts::new(AccountsConfig::from_env(data_dir, local_only, env));
-                    gateway = gateway.local_browser_routes(accounts_routes(accounts.clone()));
+                    gateway = gateway
+                        .local_browser_routes(accounts_routes(accounts.clone()))
+                        .local_browser_routes(think_routes(accounts.clone()));
                     Some(accounts)
                 };
                 if remote {

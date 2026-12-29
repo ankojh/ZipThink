@@ -2755,6 +2755,54 @@
           }
         }
       }
+    },
+    "/zipthink/v1/think": {
+      "post": {
+        "operationId": "runThink",
+        "description": "Runs a prompt through three steps (shorten, think, expand) and streams events as text/event-stream. Browser session only; never mounted in remote mode; refused when privacy.local_only is true.",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThinkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Server-sent events: step_started, delta, step_done, and terminal done or failed.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThinkEvent"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7786,6 +7834,226 @@
           }
         },
         "additionalProperties": false
+      },
+      "ThinkStepName": {
+        "type": "string",
+        "enum": [
+          "shorten",
+          "think",
+          "expand"
+        ]
+      },
+      "ThinkFailureReason": {
+        "type": "string",
+        "enum": [
+          "not_connected",
+          "usage_limit",
+          "model_unavailable",
+          "timed_out",
+          "empty_answer",
+          "stopped",
+          "provider_error"
+        ]
+      },
+      "ThinkModelChoice": {
+        "type": "object",
+        "required": [
+          "account",
+          "model"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AccountProviderId"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "additionalProperties": false
+      },
+      "ThinkRequest": {
+        "type": "object",
+        "required": [
+          "prompt",
+          "cheap",
+          "smart"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cheap": {
+            "$ref": "#/components/schemas/ThinkModelChoice"
+          },
+          "smart": {
+            "$ref": "#/components/schemas/ThinkModelChoice"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ThinkUsage": {
+        "type": "object",
+        "required": [
+          "input_tokens",
+          "cached_input_tokens",
+          "output_tokens"
+        ],
+        "properties": {
+          "input_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cached_input_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "output_tokens": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "ThinkStepStartedEvent": {
+        "type": "object",
+        "required": [
+          "step",
+          "account",
+          "model",
+          "instructions",
+          "input"
+        ],
+        "properties": {
+          "step": {
+            "$ref": "#/components/schemas/ThinkStepName"
+          },
+          "account": {
+            "$ref": "#/components/schemas/AccountProviderId"
+          },
+          "model": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "input": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ThinkDeltaEvent": {
+        "type": "object",
+        "required": [
+          "step",
+          "text"
+        ],
+        "properties": {
+          "step": {
+            "$ref": "#/components/schemas/ThinkStepName"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ThinkStepDoneEvent": {
+        "type": "object",
+        "required": [
+          "step",
+          "text",
+          "model",
+          "usage",
+          "ms",
+          "note"
+        ],
+        "properties": {
+          "step": {
+            "$ref": "#/components/schemas/ThinkStepName"
+          },
+          "text": {
+            "type": "string"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThinkUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "kept_original",
+              null
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ThinkDoneEvent": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "ThinkFailedEvent": {
+        "type": "object",
+        "required": [
+          "step",
+          "reason",
+          "message"
+        ],
+        "properties": {
+          "step": {
+            "$ref": "#/components/schemas/ThinkStepName"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ThinkFailureReason"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ThinkEvent": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ThinkStepStartedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ThinkDeltaEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ThinkStepDoneEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ThinkDoneEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ThinkFailedEvent"
+          }
+        ]
       }
     }
   }

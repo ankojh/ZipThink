@@ -779,6 +779,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/zipthink/v1/think": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Runs a prompt through three steps (shorten, think, expand) and streams events as text/event-stream. Browser session only; never mounted in remote mode; refused when privacy.local_only is true. */
+        post: operations["runThink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1804,6 +1821,51 @@ export interface components {
             login_id: string;
             code: string;
         };
+        /** @enum {string} */
+        ThinkStepName: "shorten" | "think" | "expand";
+        /** @enum {string} */
+        ThinkFailureReason: "not_connected" | "usage_limit" | "model_unavailable" | "timed_out" | "empty_answer" | "stopped" | "provider_error";
+        ThinkModelChoice: {
+            account: components["schemas"]["AccountProviderId"];
+            model: string;
+        };
+        ThinkRequest: {
+            prompt: string;
+            cheap: components["schemas"]["ThinkModelChoice"];
+            smart: components["schemas"]["ThinkModelChoice"];
+        };
+        ThinkUsage: {
+            input_tokens: number;
+            cached_input_tokens: number;
+            output_tokens: number;
+        };
+        ThinkStepStartedEvent: {
+            step: components["schemas"]["ThinkStepName"];
+            account: components["schemas"]["AccountProviderId"];
+            model: string;
+            instructions: string;
+            input: string;
+        };
+        ThinkDeltaEvent: {
+            step: components["schemas"]["ThinkStepName"];
+            text: string;
+        };
+        ThinkStepDoneEvent: {
+            step: components["schemas"]["ThinkStepName"];
+            text: string;
+            model: string | null;
+            usage: components["schemas"]["ThinkUsage"] | null;
+            ms: number;
+            /** @enum {string|null} */
+            note: "kept_original" | null;
+        };
+        ThinkDoneEvent: Record<string, never>;
+        ThinkFailedEvent: {
+            step: components["schemas"]["ThinkStepName"];
+            reason: components["schemas"]["ThinkFailureReason"];
+            message: string;
+        };
+        ThinkEvent: components["schemas"]["ThinkStepStartedEvent"] | components["schemas"]["ThinkDeltaEvent"] | components["schemas"]["ThinkStepDoneEvent"] | components["schemas"]["ThinkDoneEvent"] | components["schemas"]["ThinkFailedEvent"];
         /** SafeError */
         "error.schema": {
             /** @enum {unknown} */
@@ -3914,6 +3976,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    runThink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Server-sent events: step_started, delta, step_done, and terminal done or failed. */
+            200: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["ThinkEvent"];
+                };
             };
             default: components["responses"]["Refused"];
         };

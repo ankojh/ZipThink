@@ -2,7 +2,8 @@
 //!
 //! Keeps one long-lived `codex app-server` child started on first use and
 //! restarts it automatically if it exits. Accepts login URLs only on
-//! `https://auth.openai.com`.
+//! `https://auth.openai.com`. Routes turn notifications strictly by `threadId`
+//! so concurrent runs share one app-server safely.
 
 use std::{
     collections::HashMap,
@@ -21,19 +22,95 @@ use serde_json::{Value, json};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::ChildStdin,
-    sync::{Mutex, oneshot},
+    sync::{Mutex, mpsc, oneshot},
     task::JoinHandle,
+    time::Instant,
 };
 
 use crate::{
     AccountError, AccountState, AccountStatus, LoginMethod, LoginStart, ModelInfo, OwnedChild,
-    ProviderId, build_command, resolve_binary, validate_login_url,
+    ProviderId, TurnCancel, TurnError, TurnEvent, TurnFailureReason, TurnRequest, TurnStream,
+    TurnUsage, build_command, resolve_binary, sanitize::classify_provider_error,
+    validate_login_url,
 };
 
 /// Only allowed host for Codex ChatGPT and device-code sign-in URLs.
 pub const CODEX_HOST: &str = "auth.openai.com";
 
 const CONFIG_ENV_KEY: &str = "CODEX_HOME";
+
+/// Flags verified against `codex-cli 0.180.0` with `--strict-config` while
+/// signed out to disable apps, plugins, skills discovery, web search, shell
+/// tools, and extra injected instruction sections.
+const CODEX_APP_SERVER_ARGS: &[&str] = &[
+    "app-server",
+    "--enable",
+    "skip_host_skill_discovery",
+    "--enable",
+    "omit_skill_descriptions",
+    "--disable",
+    "apps",
+    "--disable",
+    "plugins",
+    "--disable",
+    "remote_plugin",
+    "--disable",
+    "shell_tool",
+    "--disable",
+    "shell_snapshot",
+    "--disable",
+    "unified_exec",
+    "--disable",
+    "unified_exec_tty",
+    "--disable",
+    "incremental_exec_tools",
+    "--disable",
+    "incremental_tools",
+    "--disable",
+    "incremental_tools_legacy",
+    "--disable",
+    "multi_agent",
+    "--disable",
+    "browser_use",
+    "--disable",
+    "browser_use_external",
+    "--disable",
+    "computer_use",
+    "--disable",
+    "image_generation",
+    "--disable",
+    "view_image",
+    "--disable",
+    "tool_suggest",
+    "--disable",
+    "skill_mcp_dependency_install",
+    "--disable",
+    "hooks",
+    "--disable",
+    "goals",
+    "--disable",
+    "pets",
+    "--disable",
+    "sleep_tool",
+    "-c",
+    "web_search=\"disabled\"",
+    "-c",
+    "include_apps_instructions=false",
+    "-c",
+    "include_collaboration_mode_instructions=false",
+    "-c",
+    "include_environment_context=false",
+    "-c",
+    "include_environment_context_time=false",
+    "-c",
+    "include_permissions_instructions=false",
+    "-c",
+    "allow_login_shell=false",
+    "-c",
+    "project_doc_max_bytes=0",
+    "-c",
+    "analytics.enabled=false",
+];
 
 #[derive(Deserialize)]
 struct GetAccountResponse {
@@ -89,11 +166,48 @@ struct LoginState {
     last_error: Option<AccountError>,
 }
 
-type PendingMap = HashMap<u64, oneshot::Sender<Result<Value, AccountError>>>;
+struct RpcCallError {
+    kind: AccountError,
+    detail: Option<String>,
+}
+
+impl RpcCallError {
+    fn plain(kind: AccountError) -> Self {
+        Self { kind, detail: None }
+    }
+}
+
+type PendingMap = HashMap<u64, oneshot::Sender<Result<Value, RpcCallError>>>;
+
+enum ThreadNotification {
+    Delta {
+        turn_id: Option<String>,
+        text: String,
+    },
+    TokenUsage {
+        turn_id: Option<String>,
+        usage: TurnUsage,
+    },
+    Error {
+        turn_id: Option<String>,
+        will_retry: bool,
+        error: Value,
+    },
+    TurnCompleted {
+        turn_id: Option<String>,
+        status: String,
+        error: Option<Value>,
+        items: Option<Vec<Value>>,
+    },
+    ProcessDied,
+}
+
+type ThreadListenerMap = HashMap<String, mpsc::UnboundedSender<ThreadNotification>>;
 
 struct CodexProcess {
     stdin: Arc<Mutex<ChildStdin>>,
     pending: Arc<Mutex<PendingMap>>,
+    thread_listeners: Arc<Mutex<ThreadListenerMap>>,
     next_id: AtomicU64,
     alive: Arc<AtomicBool>,
     child: Arc<Mutex<OwnedChild>>,
@@ -102,14 +216,14 @@ struct CodexProcess {
 }
 
 impl CodexProcess {
-    async fn call(
+    async fn call_raw(
         &self,
         method: &str,
         params: Value,
         timeout: Duration,
-    ) -> Result<Value, AccountError> {
+    ) -> Result<Value, RpcCallError> {
         if !self.alive.load(Ordering::Acquire) {
-            return Err(AccountError::ProcessFailed);
+            return Err(RpcCallError::plain(AccountError::ProcessFailed));
         }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
@@ -123,7 +237,7 @@ impl CodexProcess {
             "method": method,
             "params": params,
         }))
-        .map_err(|_| AccountError::ProcessFailed)?;
+        .map_err(|_| RpcCallError::plain(AccountError::ProcessFailed))?;
         line.push(b'\n');
         let write_res = {
             let mut stdin = self.stdin.lock().await;
@@ -137,17 +251,28 @@ impl CodexProcess {
             let mut pending = self.pending.lock().await;
             pending.remove(&id);
             self.alive.store(false, Ordering::Release);
-            return Err(AccountError::ProcessFailed);
+            return Err(RpcCallError::plain(AccountError::ProcessFailed));
         }
         match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err(AccountError::ProcessFailed),
+            Ok(Err(_)) => Err(RpcCallError::plain(AccountError::ProcessFailed)),
             Err(_) => {
                 let mut pending = self.pending.lock().await;
                 pending.remove(&id);
-                Err(AccountError::TimedOut)
+                Err(RpcCallError::plain(AccountError::TimedOut))
             }
         }
+    }
+
+    async fn call(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, AccountError> {
+        self.call_raw(method, params, timeout)
+            .await
+            .map_err(|e| e.kind)
     }
 
     async fn notify(&self, method: &str) -> Result<(), AccountError> {
@@ -165,6 +290,19 @@ impl CodexProcess {
         stdin.flush().await.map_err(|_| AccountError::ProcessFailed)
     }
 
+    async fn interrupt_turn(&self, thread_id: &str, turn_id: &str) {
+        if !self.alive.load(Ordering::Acquire) {
+            return;
+        }
+        let _ = self
+            .call_raw(
+                "turn/interrupt",
+                json!({ "threadId": thread_id, "turnId": turn_id }),
+                Duration::from_secs(5),
+            )
+            .await;
+    }
+
     async fn stop(&self) {
         self.alive.store(false, Ordering::Release);
         self.reader.abort();
@@ -172,7 +310,13 @@ impl CodexProcess {
         {
             let mut pending = self.pending.lock().await;
             for (_, tx) in pending.drain() {
-                let _ = tx.send(Err(AccountError::ProcessFailed));
+                let _ = tx.send(Err(RpcCallError::plain(AccountError::ProcessFailed)));
+            }
+        }
+        {
+            let mut listeners = self.thread_listeners.lock().await;
+            for (_, tx) in listeners.drain() {
+                let _ = tx.send(ThreadNotification::ProcessDied);
             }
         }
         let mut child = self.child.lock().await;
@@ -195,11 +339,13 @@ pub(crate) struct CodexManager {
     base_env: HashMap<String, OsString>,
     attempt_ttl: Duration,
     command_timeout: Duration,
+    step_timeout: Duration,
     process: Arc<Mutex<Option<Arc<CodexProcess>>>>,
     login: Arc<Mutex<LoginState>>,
 }
 
 impl CodexManager {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         config_dir: PathBuf,
         cwd: PathBuf,
@@ -207,6 +353,7 @@ impl CodexManager {
         base_env: HashMap<String, OsString>,
         attempt_ttl: Duration,
         command_timeout: Duration,
+        step_timeout: Duration,
     ) -> Self {
         Self {
             config_dir,
@@ -215,6 +362,7 @@ impl CodexManager {
             base_env,
             attempt_ttl,
             command_timeout,
+            step_timeout,
             process: Arc::new(Mutex::new(None)),
             login: Arc::new(Mutex::new(LoginState::default())),
         }
@@ -248,7 +396,7 @@ impl CodexManager {
             &self.config_dir,
             &[],
         )?;
-        command.arg("app-server");
+        command.args(CODEX_APP_SERVER_ARGS);
         let mut child = command.spawn().map_err(map_spawn_error)?;
         let stdin = Arc::new(Mutex::new(
             child.stdin.take().ok_or(AccountError::ProcessFailed)?,
@@ -257,9 +405,11 @@ impl CodexManager {
         let stderr_stream = child.stderr.take();
 
         let pending: Arc<Mutex<PendingMap>> = Arc::new(Mutex::new(HashMap::new()));
+        let thread_listeners: Arc<Mutex<ThreadListenerMap>> = Arc::new(Mutex::new(HashMap::new()));
         let alive = Arc::new(AtomicBool::new(true));
         let login = self.login.clone();
         let reader_pending = pending.clone();
+        let reader_listeners = thread_listeners.clone();
         let reader_alive = alive.clone();
         let reader_stdin = stdin.clone();
         let reader = tokio::spawn(async move {
@@ -268,7 +418,8 @@ impl CodexManager {
                 if let Ok(value) = serde_json::from_str::<Value>(&line) {
                     if let Some(method) = value.get("method").and_then(Value::as_str) {
                         if let Some(id) = value.get("id").filter(|v| !v.is_null()).cloned() {
-                            // Server-initiated request: refuse without touching pending calls.
+                            // Server-initiated request: refuse approval/tool requests
+                            // without touching pending RPC calls (id can collide).
                             let reply = json!({
                                 "jsonrpc": "2.0",
                                 "id": id,
@@ -286,23 +437,8 @@ impl CodexManager {
                                     let _ = guard.flush().await;
                                 }
                             });
-                        } else if method == "account/login/completed"
-                            && let Some(params) = value.get("params")
-                            && let Ok(done) =
-                                serde_json::from_value::<LoginCompletedParams>(params.clone())
-                        {
-                            let mut state = login.lock().await;
-                            let matches = state.active.as_ref().is_some_and(|a| {
-                                done.login_id.as_deref().is_none_or(|id| id == a.login_id)
-                            });
-                            if matches {
-                                state.active.take();
-                                state.last_error = if done.success {
-                                    None
-                                } else {
-                                    Some(AccountError::ProcessFailed)
-                                };
-                            }
+                        } else {
+                            dispatch_notification(method, &value, &login, &reader_listeners).await;
                         }
                     } else if let Some(id) = value.get("id").and_then(Value::as_u64) {
                         let sender = {
@@ -310,8 +446,15 @@ impl CodexManager {
                             map.remove(&id)
                         };
                         if let Some(tx) = sender {
-                            if value.get("error").is_some() {
-                                let _ = tx.send(Err(AccountError::ProcessFailed));
+                            if let Some(err_val) = value.get("error") {
+                                let detail = err_val
+                                    .get("message")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_owned);
+                                let _ = tx.send(Err(RpcCallError {
+                                    kind: AccountError::ProcessFailed,
+                                    detail,
+                                }));
                             } else {
                                 let result = value.get("result").cloned().unwrap_or(Value::Null);
                                 let _ = tx.send(Ok(result));
@@ -321,9 +464,17 @@ impl CodexManager {
                 }
             }
             reader_alive.store(false, Ordering::Release);
-            let mut map = reader_pending.lock().await;
-            for (_, tx) in map.drain() {
-                let _ = tx.send(Err(AccountError::ProcessFailed));
+            {
+                let mut map = reader_pending.lock().await;
+                for (_, tx) in map.drain() {
+                    let _ = tx.send(Err(RpcCallError::plain(AccountError::ProcessFailed)));
+                }
+            }
+            {
+                let mut listeners = reader_listeners.lock().await;
+                for (_, tx) in listeners.drain() {
+                    let _ = tx.send(ThreadNotification::ProcessDied);
+                }
             }
             let mut state = login.lock().await;
             if state.active.take().is_some() {
@@ -334,6 +485,7 @@ impl CodexManager {
         let proc = Arc::new(CodexProcess {
             stdin,
             pending,
+            thread_listeners,
             next_id: AtomicU64::new(1),
             alive,
             child: Arc::new(Mutex::new(OwnedChild::new(child))),
@@ -683,6 +835,85 @@ impl CodexManager {
         Ok(())
     }
 
+    pub(crate) async fn start_turn(&self, req: TurnRequest) -> Result<TurnStream, TurnError> {
+        if self.binary().is_none() {
+            return Err(TurnError::from_reason(TurnFailureReason::NotConnected));
+        }
+        let proc = self.ensure_process().await.map_err(|err| match err {
+            AccountError::NotInstalled => TurnError::from_reason(TurnFailureReason::NotConnected),
+            AccountError::TimedOut => TurnError::from_reason(TurnFailureReason::TimedOut),
+            _ => TurnError::from_reason(TurnFailureReason::ProviderError),
+        })?;
+
+        let thread_resp = proc
+            .call_raw(
+                "thread/start",
+                json!({
+                    "ephemeral": true,
+                    "sandbox": "read-only",
+                    "approvalPolicy": "never",
+                    "cwd": self.cwd.to_string_lossy(),
+                    "model": req.model,
+                    "baseInstructions": req.instructions,
+                }),
+                self.command_timeout,
+            )
+            .await
+            .map_err(map_rpc_error)?;
+
+        let thread_id = thread_resp
+            .get("thread")
+            .and_then(|t| t.get("id"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| TurnError::from_reason(TurnFailureReason::ProviderError))?
+            .to_owned();
+        let reported_model = thread_resp
+            .get("model")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+
+        let (notif_tx, notif_rx) = mpsc::unbounded_channel();
+        {
+            let mut listeners = proc.thread_listeners.lock().await;
+            listeners.insert(thread_id.clone(), notif_tx);
+        }
+
+        let (tx, rx) = mpsc::channel(64);
+        let (cancel_tx, cancel_rx) = oneshot::channel();
+        let done_flag = Arc::new(AtomicBool::new(false));
+        let task_done = done_flag.clone();
+        let timeout = self.step_timeout;
+        let cmd_timeout = self.command_timeout;
+        let allow_empty = req.allow_empty;
+        let input = req.input;
+        let model = req.model;
+
+        let task = tokio::spawn(async move {
+            run_codex_turn(
+                proc,
+                thread_id,
+                model,
+                reported_model,
+                input,
+                allow_empty,
+                cmd_timeout,
+                timeout,
+                notif_rx,
+                tx,
+                cancel_rx,
+            )
+            .await;
+            task_done.store(true, Ordering::Release);
+        });
+
+        Ok(TurnStream::new(
+            rx,
+            TurnCancel::new(cancel_tx, None, done_flag, task),
+        ))
+    }
+
     pub(crate) async fn shutdown(&self) {
         self.cancel_login().await;
         let proc = {
@@ -691,6 +922,325 @@ impl CodexManager {
         };
         if let Some(proc) = proc {
             proc.stop().await;
+        }
+    }
+}
+
+async fn dispatch_notification(
+    method: &str,
+    value: &Value,
+    login: &Arc<Mutex<LoginState>>,
+    listeners: &Arc<Mutex<ThreadListenerMap>>,
+) {
+    let Some(params) = value.get("params") else {
+        return;
+    };
+    match method {
+        "account/login/completed" => {
+            if let Ok(done) = serde_json::from_value::<LoginCompletedParams>(params.clone()) {
+                let mut state = login.lock().await;
+                let matches = state
+                    .active
+                    .as_ref()
+                    .is_some_and(|a| done.login_id.as_deref().is_none_or(|id| id == a.login_id));
+                if matches {
+                    state.active.take();
+                    state.last_error = if done.success {
+                        None
+                    } else {
+                        Some(AccountError::ProcessFailed)
+                    };
+                }
+            }
+        }
+        "item/agentMessage/delta" => {
+            let Some(thread_id) = params.get("threadId").and_then(Value::as_str) else {
+                return;
+            };
+            let Some(delta) = params.get("delta").and_then(Value::as_str) else {
+                return;
+            };
+            let turn_id = params
+                .get("turnId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let sender = {
+                let map = listeners.lock().await;
+                map.get(thread_id).cloned()
+            };
+            if let Some(tx) = sender {
+                let _ = tx.send(ThreadNotification::Delta {
+                    turn_id,
+                    text: delta.to_owned(),
+                });
+            }
+        }
+        "thread/tokenUsage/updated" => {
+            let Some(thread_id) = params.get("threadId").and_then(Value::as_str) else {
+                return;
+            };
+            let Some(usage) = parse_codex_usage(params.get("tokenUsage")) else {
+                return;
+            };
+            let turn_id = params
+                .get("turnId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let sender = {
+                let map = listeners.lock().await;
+                map.get(thread_id).cloned()
+            };
+            if let Some(tx) = sender {
+                let _ = tx.send(ThreadNotification::TokenUsage { turn_id, usage });
+            }
+        }
+        "error" => {
+            let Some(thread_id) = params.get("threadId").and_then(Value::as_str) else {
+                return;
+            };
+            let turn_id = params
+                .get("turnId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let will_retry = params
+                .get("willRetry")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let error = params.get("error").cloned().unwrap_or(Value::Null);
+            let sender = {
+                let map = listeners.lock().await;
+                map.get(thread_id).cloned()
+            };
+            if let Some(tx) = sender {
+                let _ = tx.send(ThreadNotification::Error {
+                    turn_id,
+                    will_retry,
+                    error,
+                });
+            }
+        }
+        "turn/completed" => {
+            let Some(thread_id) = params.get("threadId").and_then(Value::as_str) else {
+                return;
+            };
+            let Some(turn) = params.get("turn") else {
+                return;
+            };
+            let turn_id = turn.get("id").and_then(Value::as_str).map(str::to_owned);
+            let status = turn
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("failed")
+                .to_owned();
+            let error = turn.get("error").filter(|v| !v.is_null()).cloned();
+            let items = turn.get("items").and_then(Value::as_array).cloned();
+            let sender = {
+                let map = listeners.lock().await;
+                map.get(thread_id).cloned()
+            };
+            if let Some(tx) = sender {
+                let _ = tx.send(ThreadNotification::TurnCompleted {
+                    turn_id,
+                    status,
+                    error,
+                    items,
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_codex_turn(
+    proc: Arc<CodexProcess>,
+    thread_id: String,
+    model: String,
+    reported_model: Option<String>,
+    input: String,
+    allow_empty: bool,
+    cmd_timeout: Duration,
+    step_timeout: Duration,
+    mut notif_rx: mpsc::UnboundedReceiver<ThreadNotification>,
+    tx: mpsc::Sender<Result<TurnEvent, TurnError>>,
+    mut cancel_rx: oneshot::Receiver<()>,
+) {
+    let start_call = proc.call_raw(
+        "turn/start",
+        json!({
+            "threadId": thread_id,
+            "model": model,
+            "input": [{ "type": "text", "text": input }],
+        }),
+        cmd_timeout,
+    );
+    tokio::pin!(start_call);
+
+    let turn_id = tokio::select! {
+        _ = &mut cancel_rx => {
+            proc.thread_listeners.lock().await.remove(&thread_id);
+            return;
+        }
+        res = &mut start_call => {
+            match res {
+                Ok(resp) => match resp
+                    .get("turn")
+                    .and_then(|t| t.get("id"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(id) => id.to_owned(),
+                    None => {
+                        proc.thread_listeners.lock().await.remove(&thread_id);
+                        let _ = tx.send(Err(TurnError::from_reason(TurnFailureReason::ProviderError))).await;
+                        return;
+                    }
+                },
+                Err(err) => {
+                    proc.thread_listeners.lock().await.remove(&thread_id);
+                    let _ = tx.send(Err(map_rpc_error(err))).await;
+                    return;
+                }
+            }
+        }
+    };
+
+    let mut accumulated = String::new();
+    let mut last_usage: Option<TurnUsage> = None;
+    let mut last_error: Option<Value> = None;
+    let deadline = Instant::now() + step_timeout;
+
+    let result: Option<Result<TurnEvent, TurnError>> = loop {
+        tokio::select! {
+            _ = &mut cancel_rx => {
+                proc.interrupt_turn(&thread_id, &turn_id).await;
+                break None;
+            }
+            _ = tokio::time::sleep_until(deadline) => {
+                proc.interrupt_turn(&thread_id, &turn_id).await;
+                break Some(Err(TurnError::from_reason(TurnFailureReason::TimedOut)));
+            }
+            notif = notif_rx.recv() => {
+                let Some(notif) = notif else {
+                    break Some(Err(TurnError::from_reason(TurnFailureReason::ProviderError)));
+                };
+                match notif {
+                    ThreadNotification::Delta { turn_id: tid, text } => {
+                        if tid.as_deref().is_some_and(|id| id != turn_id) {
+                            continue;
+                        }
+                        accumulated.push_str(&text);
+                        if tx.send(Ok(TurnEvent::Delta(text))).await.is_err() {
+                            proc.interrupt_turn(&thread_id, &turn_id).await;
+                            break None;
+                        }
+                    }
+                    ThreadNotification::TokenUsage { turn_id: tid, usage } => {
+                        if tid.as_deref().is_some_and(|id| id != turn_id) {
+                            continue;
+                        }
+                        last_usage = Some(usage);
+                    }
+                    ThreadNotification::Error { turn_id: tid, will_retry, error } => {
+                        if tid.as_deref().is_some_and(|id| id != turn_id) {
+                            continue;
+                        }
+                        if !will_retry {
+                            last_error = Some(error);
+                        }
+                    }
+                    ThreadNotification::TurnCompleted { turn_id: tid, status, error, items } => {
+                        if tid.as_deref().is_some_and(|id| id != turn_id) {
+                            continue;
+                        }
+                        match status.as_str() {
+                            "completed" => {
+                                let final_text = if accumulated.is_empty() {
+                                    extract_completed_items_text(items.as_deref())
+                                } else {
+                                    accumulated
+                                };
+                                if final_text.trim().is_empty() && !allow_empty {
+                                    break Some(Err(TurnError::from_reason(TurnFailureReason::EmptyAnswer)));
+                                }
+                                break Some(Ok(TurnEvent::Done {
+                                    text: final_text,
+                                    model: reported_model,
+                                    usage: last_usage,
+                                }));
+                            }
+                            "interrupted" => {
+                                break Some(Err(TurnError::from_reason(TurnFailureReason::Stopped)));
+                            }
+                            _ => {
+                                let err_val = error.as_ref().or(last_error.as_ref());
+                                break Some(Err(classify_codex_turn_error(err_val)));
+                            }
+                        }
+                    }
+                    ThreadNotification::ProcessDied => {
+                        break Some(Err(TurnError::from_reason(TurnFailureReason::ProviderError)));
+                    }
+                }
+            }
+        }
+    };
+
+    proc.thread_listeners.lock().await.remove(&thread_id);
+    if let Some(item) = result {
+        let _ = tx.send(item).await;
+    }
+}
+
+fn parse_codex_usage(token_usage: Option<&Value>) -> Option<TurnUsage> {
+    let last = token_usage?.get("last")?.as_object()?;
+    let input_tokens = last.get("inputTokens").and_then(Value::as_u64)?;
+    let cached_input_tokens = last
+        .get("cachedInputTokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let output_tokens = last.get("outputTokens").and_then(Value::as_u64)?;
+    Some(TurnUsage {
+        input_tokens,
+        cached_input_tokens,
+        output_tokens,
+    })
+}
+
+fn extract_completed_items_text(items: Option<&[Value]>) -> String {
+    let Some(items) = items else {
+        return String::new();
+    };
+    let mut out = String::new();
+    for item in items {
+        if item.get("type").and_then(Value::as_str) == Some("agentMessage")
+            && let Some(text) = item.get("text").and_then(Value::as_str)
+        {
+            out.push_str(text);
+        }
+    }
+    out
+}
+
+fn classify_codex_turn_error(error: Option<&Value>) -> TurnError {
+    let Some(error) = error else {
+        return TurnError::from_reason(TurnFailureReason::ProviderError);
+    };
+    let msg = error.get("message").and_then(Value::as_str).unwrap_or("");
+    let info = error.get("codexErrorInfo").filter(|v| !v.is_null());
+    classify_provider_error(msg, info)
+}
+
+fn map_rpc_error(err: RpcCallError) -> TurnError {
+    match err.kind {
+        AccountError::NotInstalled => TurnError::from_reason(TurnFailureReason::NotConnected),
+        AccountError::TimedOut => TurnError::from_reason(TurnFailureReason::TimedOut),
+        _ => {
+            if let Some(detail) = err.detail {
+                classify_provider_error(&detail, None)
+            } else {
+                TurnError::from_reason(TurnFailureReason::ProviderError)
+            }
         }
     }
 }

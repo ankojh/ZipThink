@@ -1,13 +1,15 @@
-//! Manages local sign-in for the official `claude` and `codex` CLIs.
+//! Manages local sign-in and streaming turns for the official `claude` and
+//! `codex` CLIs.
 //!
 //! Each CLI runs with a cleared environment containing only `PATH`, `HOME`,
 //! `LANG` and its own configuration directory under `<data>/accounts/`, so
 //! connecting or disconnecting here never touches `~/.claude` or `~/.codex`.
-//! No URL, authorization code, token, email address or raw CLI output is ever
-//! logged or included in an error message.
+//! No URL, authorization code, token, email address, prompt, answer or raw CLI
+//! output is ever logged or included in an error message.
 
 mod claude;
 mod codex;
+mod sanitize;
 
 use std::{
     collections::HashMap,
@@ -23,16 +25,23 @@ use std::{
 
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde::{Deserialize, Serialize};
-use tokio::process::{Child, Command};
+use tokio::{
+    process::{Child, Command},
+    sync::{mpsc, oneshot},
+    task::JoinHandle,
+};
 use url::Url;
 
 pub use claude::CLAUDE_HOST;
 pub use codex::CODEX_HOST;
+pub use sanitize::sanitize_provider_message;
 
 /// Default lifetime of an unfinished sign-in attempt.
 pub const DEFAULT_ATTEMPT_TTL: Duration = Duration::from_secs(600);
 /// Default timeout for short CLI RPC/status commands.
 pub const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
+/// Default timeout for one streaming model step (10 minutes).
+pub const DEFAULT_STEP_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// Environment override for the `claude` binary path (must be absolute).
 pub const CLAUDE_BIN_ENV: &str = "ZIPTHINK_CLAUDE_BIN";
@@ -88,6 +97,222 @@ pub enum LoginMethod {
 pub struct ModelInfo {
     pub id: String,
     pub name: String,
+}
+
+/// Token counts reported by the provider CLI (never estimated).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnUsage {
+    pub input_tokens: u64,
+    pub cached_input_tokens: u64,
+    pub output_tokens: u64,
+}
+
+/// One event emitted by a streaming CLI turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TurnEvent {
+    Delta(String),
+    Done {
+        text: String,
+        model: Option<String>,
+        usage: Option<TurnUsage>,
+    },
+}
+
+/// Stable reason codes for a failed streaming turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnFailureReason {
+    NotConnected,
+    UsageLimit,
+    ModelUnavailable,
+    TimedOut,
+    EmptyAnswer,
+    Stopped,
+    ProviderError,
+}
+
+impl TurnFailureReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NotConnected => "not_connected",
+            Self::UsageLimit => "usage_limit",
+            Self::ModelUnavailable => "model_unavailable",
+            Self::TimedOut => "timed_out",
+            Self::EmptyAnswer => "empty_answer",
+            Self::Stopped => "stopped",
+            Self::ProviderError => "provider_error",
+        }
+    }
+
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::NotConnected => {
+                "That account is not connected. Connect it on the home screen and try again."
+            }
+            Self::UsageLimit => {
+                "That account reached its usage limit. Wait for the limit to reset or switch to the other account."
+            }
+            Self::ModelUnavailable => {
+                "That model is not available on this account. Choose another model and try again."
+            }
+            Self::TimedOut => {
+                "That step did not finish in time. Try again with a shorter prompt or another model."
+            }
+            Self::EmptyAnswer => {
+                "The model returned an empty answer. Try again or choose another model."
+            }
+            Self::Stopped => "The run was stopped.",
+            Self::ProviderError => {
+                "The provider reported an error. Check your account or try again."
+            }
+        }
+    }
+}
+
+/// Failure from a streaming CLI turn.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TurnError {
+    pub reason: TurnFailureReason,
+    pub message: String,
+}
+
+impl TurnError {
+    pub fn from_reason(reason: TurnFailureReason) -> Self {
+        Self {
+            reason,
+            message: reason.message().to_owned(),
+        }
+    }
+
+    pub fn provider_error(raw: &str) -> Self {
+        Self {
+            reason: TurnFailureReason::ProviderError,
+            message: sanitize_provider_message(raw),
+        }
+    }
+}
+
+impl fmt::Debug for TurnError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TurnError")
+            .field("reason", &self.reason)
+            .finish()
+    }
+}
+
+impl fmt::Display for TurnError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.reason.as_str())
+    }
+}
+
+impl std::error::Error for TurnError {}
+
+/// Request to run one streaming turn on a connected provider CLI.
+#[derive(Clone)]
+pub struct TurnRequest {
+    pub provider: ProviderId,
+    pub model: String,
+    pub instructions: String,
+    pub input: String,
+    /// When true (step 1 shorten), an empty answer completes with `text: ""`
+    /// rather than failing with `EmptyAnswer`.
+    pub allow_empty: bool,
+}
+
+impl fmt::Debug for TurnRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TurnRequest")
+            .field("provider", &self.provider)
+            .field("model", &self.model)
+            .field("instructions_len", &self.instructions.len())
+            .field("input_len", &self.input.len())
+            .field("allow_empty", &self.allow_empty)
+            .finish()
+    }
+}
+
+pub(crate) struct TurnCancel {
+    cancel_tx: Option<oneshot::Sender<()>>,
+    kill_pid: Option<Arc<std::sync::atomic::AtomicU32>>,
+    done: Arc<std::sync::atomic::AtomicBool>,
+    task: Option<JoinHandle<()>>,
+}
+
+impl TurnCancel {
+    pub(crate) fn new(
+        cancel_tx: oneshot::Sender<()>,
+        kill_pid: Option<Arc<std::sync::atomic::AtomicU32>>,
+        done: Arc<std::sync::atomic::AtomicBool>,
+        task: JoinHandle<()>,
+    ) -> Self {
+        Self {
+            cancel_tx: Some(cancel_tx),
+            kill_pid,
+            done,
+            task: Some(task),
+        }
+    }
+
+    fn trigger_sync(&mut self) {
+        if self.done.load(std::sync::atomic::Ordering::Acquire) {
+            return;
+        }
+        if let Some(tx) = self.cancel_tx.take() {
+            let _ = tx.send(());
+        }
+        if let Some(pid_ref) = &self.kill_pid {
+            let pid = pid_ref.load(std::sync::atomic::Ordering::Acquire);
+            if pid > 0 {
+                signal_kill_group(Some(pid));
+            }
+        }
+    }
+
+    async fn cancel_and_wait(mut self) {
+        self.trigger_sync();
+        if let Some(task) = self.task.take() {
+            let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+        }
+    }
+}
+
+/// Active streaming turn. Dropping this stream cancels the underlying CLI call
+/// immediately (killing the `claude` process group or sending `turn/interrupt`
+/// to `codex`).
+pub struct TurnStream {
+    rx: mpsc::Receiver<Result<TurnEvent, TurnError>>,
+    cancel: Option<TurnCancel>,
+}
+
+impl TurnStream {
+    pub(crate) fn new(
+        rx: mpsc::Receiver<Result<TurnEvent, TurnError>>,
+        cancel: TurnCancel,
+    ) -> Self {
+        Self {
+            rx,
+            cancel: Some(cancel),
+        }
+    }
+
+    pub async fn next(&mut self) -> Option<Result<TurnEvent, TurnError>> {
+        self.rx.recv().await
+    }
+
+    pub async fn cancel(&mut self) {
+        if let Some(cancel) = self.cancel.take() {
+            cancel.cancel_and_wait().await;
+        }
+    }
+}
+
+impl Drop for TurnStream {
+    fn drop(&mut self) {
+        if let Some(mut cancel) = self.cancel.take() {
+            cancel.trigger_sync();
+        }
+    }
 }
 
 /// Current snapshot for one provider account.
@@ -194,6 +419,7 @@ pub struct AccountsConfig {
     pub local_only: bool,
     pub attempt_ttl: Duration,
     pub command_timeout: Duration,
+    pub step_timeout: Duration,
     pub claude_bin: Option<PathBuf>,
     pub codex_bin: Option<PathBuf>,
     pub base_env: HashMap<String, OsString>,
@@ -223,6 +449,7 @@ impl AccountsConfig {
             local_only,
             attempt_ttl: DEFAULT_ATTEMPT_TTL,
             command_timeout: DEFAULT_COMMAND_TIMEOUT,
+            step_timeout: DEFAULT_STEP_TIMEOUT,
             claude_bin: parse_bin(CLAUDE_BIN_ENV),
             codex_bin: parse_bin(CODEX_BIN_ENV),
             base_env,
@@ -230,7 +457,8 @@ impl AccountsConfig {
     }
 }
 
-/// Coordinates Claude and Codex CLI sign-in under ZipThink's data directory.
+/// Coordinates Claude and Codex CLI sign-in and streaming turns under
+/// ZipThink's data directory.
 #[derive(Clone)]
 pub struct Accounts {
     inner: Arc<AccountsInner>,
@@ -248,13 +476,16 @@ impl Accounts {
         let claude_dir = accounts_root.join("claude");
         let codex_dir = accounts_root.join("codex");
         let cwd_dir = accounts_root.join("cwd");
+        let prompts_dir = accounts_root.join("prompts");
         let claude = claude::ClaudeManager::new(
             claude_dir,
             cwd_dir.clone(),
+            prompts_dir,
             config.claude_bin,
             config.base_env.clone(),
             config.attempt_ttl,
             config.command_timeout,
+            config.step_timeout,
         );
         let codex = codex::CodexManager::new(
             codex_dir,
@@ -263,6 +494,7 @@ impl Accounts {
             config.base_env,
             config.attempt_ttl,
             config.command_timeout,
+            config.step_timeout,
         );
         Self {
             inner: Arc::new(AccountsInner {
@@ -345,6 +577,17 @@ impl Accounts {
         match provider {
             ProviderId::Claude => self.inner.claude.logout().await,
             ProviderId::Codex => self.inner.codex.logout().await,
+        }
+    }
+
+    /// Starts one streaming model turn against the selected provider CLI.
+    pub async fn start_turn(&self, req: TurnRequest) -> Result<TurnStream, TurnError> {
+        if self.inner.local_only {
+            return Err(TurnError::from_reason(TurnFailureReason::NotConnected));
+        }
+        match req.provider {
+            ProviderId::Claude => self.inner.claude.start_turn(req).await,
+            ProviderId::Codex => self.inner.codex.start_turn(req).await,
         }
     }
 
