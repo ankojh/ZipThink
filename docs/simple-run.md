@@ -1,123 +1,128 @@
 # Running a prompt through three visible steps
 
-```sh
-zipthink serve
-```
+Follow the [quickstart](../README.md#quickstart). If you already installed and
+initialized ZipThink, run `zipthink serve`. Open the link after `open:` in the terminal.
+It works once and expires after five minutes. Press Enter in the foreground
+terminal for a new link.
 
-Open the `open: http://127.0.0.1:8787/#code=...` link printed in the terminal,
-connect Claude or Codex, type a prompt, and press **Run** (or Ctrl/Cmd+Enter).
-
-## The three steps
-
-ZipThink runs one numbered list of three steps for every prompt:
-
-1. **Shortened by \<model>** (cheap model) — rewrites your prompt so it is
-   shorter while keeping the task clear. If the result is not shorter than your
-   original prompt, ZipThink keeps your original and shows: *Not shorter, so your
-   original prompt was used.*
-2. **Answered by \<model>** (smart model) — answers the shortened prompt briefly.
-3. **Written out by \<model>** (cheap model) — expands that brief answer into a
-   clear, full response. This is the final answer, with **Copy answer**.
-
-Pickers for **Cheap** and **Smart** list the models from every connected
-account. With one account connected, ZipThink uses that account's cheap and
-smart defaults. With both connected, it defaults to Claude's cheap model and
-Codex's smart model. Your chosen models are remembered in `localStorage` and
-dropped if a model is no longer available.
-
-Model output is rendered strictly as plain text with line breaks kept. No HTML
-from a model is interpreted by the page.
+Connect Claude or Codex, type a prompt and press **Run** or Ctrl/Cmd+Enter.
+The three-step screen is available in local mode only.
 
 ## What each model receives
 
-Each step has a **What was sent** disclosure showing the exact instructions and
-input sent for that step:
+Open **What was sent** under a step to see the instructions and input ZipThink
+passed to the CLI. ZipThink trims whitespace from both ends of your prompt.
 
-- Step 1 (`shorten`) uses `prompts/simple/shorten.1.md` and your prompt.
-- Step 2 (`think`) uses `prompts/simple/think.1.md` and the step 1 output (or
-  your original prompt when step 1 kept it).
-- Step 3 (`expand`) uses `prompts/simple/expand.1.md` and the step 2 output.
+1. **Shorten.** The cheap model gets your original prompt and the instructions
+   in `prompts/simple/shorten.1.md`. If the result is blank or at least as long
+   as the original in UTF-8 bytes, ZipThink shows *Not shorter, so your original
+   prompt was used.*
+2. **Answer.** The smart model gets the shorter prompt (or the original when
+   ZipThink kept it) and `prompts/simple/think.1.md`. It writes a brief answer.
+3. **Write out.** The cheap model gets **your original prompt and the short
+   answer from step 2**, along with `prompts/simple/expand.1.md`. Use **Copy
+   answer** to copy the finished response.
 
-Codex also adds its own instructions to every request, which ZipThink cannot
-show. The UI notes this on Codex steps: *Codex adds its own instructions, which
-ZipThink cannot show. They are included in the token count.*
+ZipThink displays model output as plain text. Codex adds its own instructions
+that ZipThink cannot show. They count toward input tokens.
 
-In one measurement on 2026-12-29 with `codex-cli 0.180.0`, Codex added about
-4,100 input tokens for a one-line question; Claude Code added about 1,200. Treat
-these as one measurement, not a promise.
+The **Cheap** and **Smart** menus list models from connected accounts. With
+one account, both defaults come from that account. With both connected, the
+defaults are Claude for Cheap and Codex for Smart. Saved choices take
+precedence while the models remain available.
 
 ## Costs and billing
 
-- **Claude** connects through Anthropic Console and is billed there.
-- **Codex** uses your ChatGPT plan.
-- Small prompts can cost more this way than asking the smart model directly,
-  because three calls are made. No savings have been measured for this flow.
-- ZipThink's spending caps and policies do not cover these runs.
+- Claude uses Anthropic Console and is billed there. Codex uses your ChatGPT plan.
+- A full run makes three calls. For small prompts this can cost more than asking
+  the smart model directly. No savings have been measured for this flow.
+- ZipThink's gateway spending caps and routing policies do not cover these runs.
+  The local-only setting still blocks them.
 
-If a provider omits a token count or timing, ZipThink leaves that figure out
-rather than showing zero.
+ZipThink measures each completed step's elapsed time and shows token counts
+when the CLI reports usage. In one measurement on 2026-12-29, a one-line
+question used about 4,100 input tokens with `codex-cli 0.180.0` and about
+1,200 with Claude Code. Counts vary with the request and CLI.
 
-## Connecting and disconnecting
+## Connect an account
 
-Click **Connect Claude** or **Connect Codex** on the home screen (or in the
-header chip once one account is connected). Sign-in happens through each
-provider's own CLI (`claude` or `codex`) on this computer; ZipThink never sees
-your password.
+Click **Connect Claude** or **Connect Codex** on the home screen, or **Connect**
+next to the provider in the header. Sign-in uses the provider's CLI on the
+computer running ZipThink. Enter your password only on the provider's page.
 
-- **Claude.** A browser tab opens the Anthropic Console sign-in page. If Claude
-  prints a code instead of redirecting, paste it into the form on the page and
-  press **Continue**.
-- **Codex.** A browser tab opens the ChatGPT sign-in page and waits for
-  completion. The page checks every 2 seconds while it is visible.
+- **Claude** opens Anthropic Console. If Claude shows a code, paste it into
+  ZipThink and press **Continue**.
+- **Codex** opens ChatGPT. Finish signing in there and return to ZipThink.
 
-If a CLI is not found on `PATH`, the screen shows the install command and a
-**Check again** button. `zipthink doctor --offline` also reports whether
-`claude` and `codex` are found and their versions.
+During sign-in, ZipThink checks the account every two seconds while the page
+is visible. If the browser blocks the new tab, click **Open the sign-in page**.
 
-Click **Disconnect** in an account chip to sign out and remove that provider's
-credential folder from ZipThink's data directory.
+If a CLI is missing, the initial connection screen shows the install command.
+Install it on the server and click **Check again**. If you changed the server's
+`PATH`, restart ZipThink. `zipthink doctor --offline` reports whether it found
+`claude` and `codex` and shows their versions when available.
 
 ### Signing in from another computer
 
-`zipthink serve` listens on loopback (`127.0.0.1:8787`) and Codex's browser
-callback listens on `127.0.0.1:1455`. When running ZipThink on a remote machine,
-forward both ports over SSH:
+Keep ZipThink in local mode on the server. From the computer with your browser,
+forward the default ZipThink port (8787) and the Codex browser callback port
+(1455) over SSH. Replace `user@host` with your SSH destination.
 
 ```sh
-ssh -L 8787:127.0.0.1:8787 -L 1455:127.0.0.1:1455 <host>
+ssh -L 8787:127.0.0.1:8787 -L 1455:127.0.0.1:1455 user@host
 ```
 
-If the Codex browser page still does not load, click **Page did not load? Use a
-code** to switch to the device-code flow and enter the shown code on ChatGPT's
-page (ChatGPT may require enabling device codes in its security settings).
+Run `zipthink serve` in that SSH session and open its link in your local browser.
+For Codex, you can also click **Page did not load? Use a code**, then **Open
+ChatGPT**. Enter the displayed code there. ChatGPT may ask you to enable
+device codes in its security settings.
+
+## Disconnect
+
+Click **Disconnect** next to the provider in the header. ZipThink signs out
+through that provider's CLI and leaves its folder in place. These logins are
+separate from your usual `~/.claude` and `~/.codex` logins. **Sign out** under
+**Advanced** ends only your ZipThink browser session.
+
+To remove the provider's remaining local files, stop `zipthink serve` and
+delete `data/accounts/claude` or `data/accounts/codex` beside your configuration
+file. To remove both providers' files and their shared working folders, delete
+the whole `data/accounts` folder (by default `~/.config/zipthink/data/accounts`).
 
 ## What is kept
 
-- **Credentials:** Each provider gets its own credential folder under ZipThink's
-  data directory (`data/accounts/claude` and `data/accounts/codex`), separate
-  from your personal `~/.claude` and `~/.codex` folders.
-- **Prompts and answers:** Kept in memory only. Never written to
-  `localStorage`, `sessionStorage`, a URL, or the database. Closing or
-  reloading the tab clears them.
-- **Model choices:** Stored in `localStorage` under `zipthink.models.v1`.
-- **Browser session:** In memory on the server for up to 7 days (use does not
-  extend it), up to 8 concurrent sessions.
+- Each CLI keeps its credentials in its own folder described above.
+- ZipThink keeps prompts and answers in memory. Closing or reloading the tab
+  clears the displayed run. ZipThink does not save it in the database, browser
+  storage or URL.
+- The browser remembers model choices in `localStorage` under `zipthink.models.v1`.
+- The server keeps up to eight browser sessions in memory for up to seven days.
+  Activity does not extend a session. Restarting the server ends all sessions.
 
 ## Limits and failure messages
 
-- **Prompt size:** Prompts must be non-empty and under 200,000 bytes (HTTP 413
-  if larger).
-- **Concurrency:** Up to 2 runs may be active at once (HTTP 429 if full).
-- **Local-only policy:** If `privacy.local_only` is enabled, provider sign-in
-  shows **Blocked** and runs return HTTP 403.
-- **Stopping:** Clicking **Stop**, reloading, leaving the page, or signing out
-  aborts the request. ZipThink kills the Claude process group or sends
-  `turn/interrupt` to Codex so no later step starts. Partial output stays
-  visible and the step is marked **Stopped**.
-- **Step failures:** Finished steps stay readable, the failed step shows the
-  error message, later steps say **Not run**, and your prompt stays in the box.
-  - `not_connected`: That account is signed out. Click the inline **Connect**
-    button; your prompt and finished steps stay intact while you sign in.
-  - `provider_error`, `truncated`, `offline`: The run failed or the connection
-    closed before finishing.
-  - `timeout`: A step took too long and was stopped.
+- After trimming, the prompt must contain text and fit in 200,000 UTF-8 bytes.
+  An empty prompt returns HTTP 400 and an oversized prompt returns HTTP 413.
+- The server accepts two runs at once. A third returns HTTP 429.
+- With `policy.privacy.local_only` enabled, accounts show **Blocked** and run
+  requests return HTTP 403.
+
+Click **Stop** to cancel a run and keep the partial output on screen. Reloading
+or leaving the page also cancels the request. ZipThink kills the Claude process
+group or sends `turn/interrupt` to Codex.
+
+If a step fails, the page shows an error and marks later steps **Not run**.
+Your prompt and finished steps stay on screen. The server reports one of
+these reasons.
+
+- `not_connected` — Use **Connect Claude** or **Connect Codex** under the
+  failed step, then run again.
+- `usage_limit` — Wait for the limit to reset or switch accounts.
+- `model_unavailable` — Choose another model available to that account.
+- `timed_out` — The step took too long. Try a shorter prompt or another model.
+- `empty_answer` — Step 2 or 3 returned no text. Retry or choose another model.
+- `stopped` — The run was stopped.
+- `provider_error` — The provider or its CLI failed. Check the account and retry.
+
+If the connection closed before the run finished, try again. If ZipThink is
+unreachable, check that `zipthink serve` is running.

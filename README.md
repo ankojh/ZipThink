@@ -1,70 +1,65 @@
 # ZipThink
 
-Type a prompt and watch it go through three visible steps:
+ZipThink shows how your prompt becomes an answer in three steps.
 
-1. A **cheap** model shortens your prompt.
-2. A **smart** model answers the short prompt briefly.
-3. The **cheap** model writes the answer out in full.
-
-You see what each model received and returned, and you can stop a run at any
-time. Prompts and answers stay in memory and are gone when you close the tab.
-See [simple-run guide](docs/simple-run.md) for details, sign-in notes, limits,
-and failure messages.
-
-Only Linux x86_64 is built and tested. Nothing is published: a release is a
-`dist/` directory that you build from this repository.
+1. The **cheap** model shortens your prompt.
+2. The **smart** model writes a short answer.
+3. The **cheap** model writes the full response using your original prompt
+   and the short answer.
 
 ## Quickstart
 
-Build the release archive and install it:
+On Linux x86_64, use Rust 1.100.1, Node 24.22.1 and npm 11.19.1. Run these
+commands from the repository root.
 
 ```sh
-python3 scripts/release.py build          # needs Rust, Node 24, Python 3.12, podman
+(cd packages/client && npm ci && npm run build)
+(cd apps/web && npm ci && npm run build)
+cargo run --locked -p zipthink-cli -- init
+cargo run --locked -p zipthink-cli -- serve
+```
+
+Open the one-time link after `open:` in the terminal. Connect **Claude**
+(billed through Anthropic Console) or **Codex** (uses your ChatGPT plan).
+If the CLI is missing, follow the install instructions on the page.
+Type a prompt and press **Run** or Ctrl/Cmd+Enter.
+
+Three calls can cost more for a small prompt than asking the smart model
+directly. ZipThink's gateway spending caps and routing policies do not apply.
+See the [simple-run guide](docs/simple-run.md) for sign-in, costs and limits.
+
+## Install a release
+
+Build a local release from the current commit. This also needs Python 3.12
+and Bash, plus Podman for the container image.
+
+```sh
+python3 scripts/release.py build
 python3 scripts/release.py verify dist
 mkdir unpacked && tar -xzf dist/zipthink-*-x86_64-unknown-linux-gnu.tar.gz -C unpacked
 unpacked/zipthink-*/install.sh ~/.local/zipthink
 export PATH="$HOME/.local/zipthink/current/bin:$PATH"
+zipthink init
+zipthink doctor --offline
+zipthink serve
 ```
-
-Initialize and start ZipThink:
-
-```sh
-zipthink init                 # writes ~/.config/zipthink/config.yaml
-zipthink doctor --offline     # checks config and whether claude/codex are found
-zipthink serve                # prints web app URL and a one-time sign-in link
-```
-
-1. Click the `open: http://127.0.0.1:8787/#code=...` link printed in the
-   terminal.
-2. Connect **Claude** (billed through Anthropic Console) or **Codex** (uses your
-   ChatGPT plan). Connect both to mix models.
-3. Type a prompt and press **Run** (or Ctrl/Cmd+Enter).
-
-Because three calls are made, small prompts can cost more this way than asking
-the smart model directly. No savings have been measured for this flow. Each CLI
-also adds its own instructions to every request: in one measurement on
-2026-12-29, `codex-cli 0.180.0` sent about 4,100 input tokens for a one-line
-question, and Claude Code sent about 1,200 (one measurement, not a promise).
-ZipThink's spending caps and policies do not cover these runs.
 
 ## Advanced
 
-The local OpenAI-compatible gateway, API keys, policies, spending caps, traces,
-comparison jobs, and playground are still available under **Advanced** in the
-web app footer (or `/advanced`).
+Open **Advanced** in the footer for the playground, traces and gateway settings.
+The OpenAI-compatible gateway defaults to a mock provider with synthetic prices.
+To try it, stop the server and set `spending.project_limit_usd` and
+`policy.limits.max_spend_usd` to `"1.00"` in `~/.config/zipthink/config.yaml`.
+Both default to zero.
 
-It ships in observe mode with a built-in mock provider, so it runs with no
-account and no key.
+Use the installed CLI or substitute `target/debug/zipthink` from the quickstart.
 
 ```sh
 export ZIPTHINK_API_KEY="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 zipthink serve
 ```
 
-A proxied call, even to the mock, is priced with synthetic rates, and the shipped
-spending caps of zero refuse it. To try one, stop `serve`, set both
-`spending.project_limit_usd` and `policy.limits.max_spend_usd` to `"1.00"` in the
-configuration, start it again, and from another shell with the same key:
+In a second shell with the same `ZIPTHINK_API_KEY`, try a mock request.
 
 ```sh
 curl -s http://127.0.0.1:8787/v1/responses \
@@ -72,19 +67,16 @@ curl -s http://127.0.0.1:8787/v1/responses \
   -d '{"model":"mock-small","max_output_tokens":64,"store":false,"input":"hello"}'
 ```
 
-Stop `serve`, then `zipthink inspect TRACE_ID` shows the same run and cost as the
-web app. The trace ID is in the server's `request` line and in the web app.
+Stop the server and run `zipthink inspect TRACE_ID` with the trace ID from
+the server's `request` line.
 
 ### Use the gateway with OpenAI
 
 Export `OPENAI_API_KEY` where `serve` runs. In the configuration, list a priced
 model such as `gpt-6-luna` under the `codex` connection, add `codex` to
 `policy.privacy.allowed_connections`, set `selected: codex` and set both limits.
-A request then also needs `"service_tier":"default"`. OpenAI bills these calls
-to the key; a ChatGPT or Codex subscription does not cover them.
+A request then also needs `"service_tier":"default"`. OpenAI bills these calls to
+the API key separately from your ChatGPT plan.
 
-### Operating it
-
-Deployment, TLS, upgrades, backups, prices, retention, incidents, removal and
-what is not verified:
-[release guide](docs/07-release/package-the-web-service-cli-and-sdk-with-release-evidence.md).
+See the [release guide](docs/07-release/package-the-web-service-cli-and-sdk-with-release-evidence.md)
+for deployment, upgrades, backups and removal.
