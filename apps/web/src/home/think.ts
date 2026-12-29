@@ -280,41 +280,47 @@ export type ThinkAction =
     };
 
 function stepStartAnnouncement(key: ThinkStepKey, modelLabel: string): string {
-  if (key === "shorten") return `${modelLabel} is shortening your prompt.`;
-  if (key === "think") return `${modelLabel} is answering.`;
+  if (key === "shorten") return `${modelLabel} is shortening it.`;
+  if (key === "think") return `${modelLabel} is thinking.`;
   return `${modelLabel} is writing it out.`;
 }
 
 function stepDoneAnnouncement(key: ThinkStepKey, modelLabel: string): string {
-  if (key === "shorten") return `Shortened by ${modelLabel}.`;
-  if (key === "think") return `Answered by ${modelLabel}.`;
-  return `Written out by ${modelLabel}.`;
+  if (key === "shorten") return `${modelLabel} shortened it.`;
+  if (key === "think") return `${modelLabel} answered.`;
+  return `${modelLabel} wrote it out.`;
+}
+
+/** Predicate verb used inside the flow labels so headings stay consistent with the boards. */
+export function stepVerb(step: ThinkStepState): string {
+  switch (step.status) {
+    case "live":
+      if (step.key === "shorten") return "is shortening it";
+      if (step.key === "think") return step.text.length > 0 ? "is answering" : "is thinking";
+      return "is writing it out";
+    case "done":
+      if (step.key === "shorten") return "shortened it";
+      if (step.key === "think") return "answered";
+      return "wrote it out";
+    case "stopped":
+      return "stopped";
+    case "failed":
+      if (step.key === "shorten") return "did not shorten";
+      if (step.key === "think") return "did not answer";
+      return "did not write it out";
+    case "waiting":
+      if (step.key === "shorten") return "will shorten it";
+      if (step.key === "think") return "will answer";
+      return "will write it out";
+    case "not_run":
+      return "did not run";
+  }
 }
 
 export function stepHeading(step: ThinkStepState): string {
   const model = step.modelLabel ?? step.model ?? "Model";
-  switch (step.status) {
-    case "not_run":
-      return "Not run";
-    case "waiting":
-      if (step.key === "shorten") return `${model} will shorten your prompt`;
-      if (step.key === "think") return `${model} will answer`;
-      return `${model} will write it out`;
-    case "live":
-      if (step.key === "shorten") return `${model} is shortening your prompt`;
-      if (step.key === "think") return `${model} is answering`;
-      return `${model} is writing it out`;
-    case "done":
-      if (step.key === "shorten") return `Shortened by ${model}`;
-      if (step.key === "think") return `Answered by ${model}`;
-      return `Written out by ${model}`;
-    case "stopped":
-      return `${model} stopped`;
-    case "failed":
-      if (step.key === "shorten") return `${model} did not shorten`;
-      if (step.key === "think") return `${model} did not answer`;
-      return `${model} did not write it out`;
-  }
+  if (step.status === "not_run") return "Not run";
+  return `${model} ${stepVerb(step)}`;
 }
 
 export function thinkReducer(state: ThinkRunState, action: ThinkAction): ThinkRunState {
@@ -607,6 +613,34 @@ export function formatStepFacts(step: ThinkStepState, nowMs: number): string {
     }
   }
   return parts.join(" · ");
+}
+
+/** Compact metrics for flow pills, omitting "Stopped" since the heading already says it. */
+export function formatStepMeta(step: ThinkStepState, nowMs: number): string {
+  const parts: string[] = [];
+  if (step.status === "done") {
+    if (step.usage) {
+      parts.push(
+        `${step.usage.input_tokens.toLocaleString()} → ${step.usage.output_tokens.toLocaleString()} tokens`,
+      );
+    }
+    if (step.ms !== null) {
+      parts.push(formatDurationMs(step.ms));
+    }
+  } else if (step.status === "live") {
+    if (step.startedAtMs !== null) {
+      parts.push(formatDurationMs(Math.max(0, nowMs - step.startedAtMs)));
+    }
+  } else if (step.status === "stopped") {
+    if (step.ms !== null) {
+      parts.push(formatDurationMs(step.ms));
+    }
+  }
+  return parts.join(" · ");
+}
+
+export function hasStepStarted(step: ThinkStepState): boolean {
+  return step.status !== "waiting" && step.status !== "not_run";
 }
 
 export function describeThinkError(error: unknown): string {

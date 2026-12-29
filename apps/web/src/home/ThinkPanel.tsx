@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 
 import { useSession } from "../app/SessionProvider";
 import { PROVIDER_META, type AccountStatus, type ProviderId } from "./accounts";
@@ -6,11 +6,12 @@ import {
   buildModelOptions,
   createInitialRunState,
   describeThinkError,
-  formatStepFacts,
+  formatStepMeta,
+  hasStepStarted,
   loadStoredModels,
   resolveModelSelection,
   saveStoredModels,
-  stepHeading,
+  stepVerb,
   thinkReducer,
   type StoredModels,
   type ThinkStepKey,
@@ -22,6 +23,7 @@ interface ThinkPanelProps {
   accountError: string | null;
   visible: boolean;
   onConnect: (provider: ProviderId) => void;
+  onIdleChange?: (idle: boolean) => void;
 }
 
 const BOTTOM_THRESHOLD_PX = 80;
@@ -31,39 +33,111 @@ function isNearBottom(): boolean {
   return doc.scrollHeight - (window.scrollY + window.innerHeight) <= BOTTOM_THRESHOLD_PX;
 }
 
-function stepClassName(step: ThinkStepState): string {
-  const classes = ["step"];
-  if (step.status === "live") {
-    classes.push("live");
-    if (step.key === "expand") classes.push("answer");
-  } else if (step.status === "failed") {
-    classes.push("failed");
-  } else if (step.status === "waiting" || step.status === "not_run") {
-    classes.push("wait");
-  } else if (step.status === "stopped") {
-    classes.push("stopped", step.key === "expand" ? "answer" : "minor");
-  } else {
-    classes.push(step.key === "expand" ? "answer" : "minor");
-  }
-  return classes.join(" ");
+function modelName(step: ThinkStepState): string {
+  return step.modelLabel ?? step.model ?? "Model";
+}
+
+function ArrowSvg() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2 8h12M9.500 3.500 14 8l-4.500 4.500" />
+    </svg>
+  );
+}
+
+/** Exact SVG taper geometry and gradient stops ported from the flow boards. */
+function TaperSvg({ direction }: { direction: "in" | "out" }) {
+  const idBase = useId();
+  const desktopGradId = `${idBase}-d`;
+  const mobileGradId = `${idBase}-m`;
+
+  const stops =
+    direction === "in" ? (
+      <>
+        <stop className="a" offset="0.00" />
+        <stop className="a" offset="0.10" />
+        <stop className="m1" offset="0.36" />
+        <stop className="m2" offset="0.68" />
+        <stop className="b" offset="0.97" />
+      </>
+    ) : (
+      <>
+        <stop className="b" offset="0.03" />
+        <stop className="m2" offset="0.32" />
+        <stop className="m1" offset="0.64" />
+        <stop className="a" offset="0.90" />
+        <stop className="a" offset="1.00" />
+      </>
+    );
+
+  const desktopPath =
+    direction === "in"
+      ? "M0 0H760C760 82 630 50 630 132H130C130 50 0 82 0 0Z"
+      : "M130 0H630C630 82 760 50 760 132H0C0 50 130 82 130 0Z";
+
+  const mobilePath =
+    direction === "in"
+      ? "M0 0H362C362 87 329 53 329 140H33C33 53 0 87 0 0Z"
+      : "M33 0H329C329 87 362 53 362 140H0C0 53 33 87 33 0Z";
+
+  return (
+    <>
+      <svg
+        className="taper-svg taper-desktop"
+        viewBox="0 0 760 132"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={desktopGradId} x1="0" y1="0" x2="0" y2="1">
+            {stops}
+          </linearGradient>
+        </defs>
+        <path d={desktopPath} fill={`url(#${desktopGradId})`} />
+      </svg>
+      <svg
+        className="taper-svg taper-mobile"
+        viewBox="0 0 362 140"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={mobileGradId} x1="0" y1="0" x2="0" y2="1">
+            {stops}
+          </linearGradient>
+        </defs>
+        <path d={mobilePath} fill={`url(#${mobileGradId})`} />
+      </svg>
+    </>
+  );
 }
 
 /**
- * Prompt box, model pickers, and live 3-step run list on `/`.
+ * Prompt sheet and continuous wide-narrow-wide 3-step run flow on `/`.
  * Renders model output strictly as plain text and keeps prompt/answers in memory only.
  */
-export function ThinkPanel({ accounts, accountError, visible, onConnect }: ThinkPanelProps) {
+export function ThinkPanel({
+  accounts,
+  accountError,
+  visible,
+  onConnect,
+  onIdleChange,
+}: ThinkPanelProps) {
   const { api } = useSession();
   const [prompt, setPrompt] = useState("");
   const [storedModels, setStoredModels] = useState<StoredModels>(() => loadStoredModels());
   const [state, dispatch] = useReducer(thinkReducer, undefined, createInitialRunState);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
+  const [sentStepIdx, setSentStepIdx] = useState<0 | 1 | 2 | null>(null);
 
+  const dialogTitleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const sentTriggerRef = useRef<HTMLButtonElement | null>(null);
   const prevVisibleRef = useRef(visible);
-  const errorRefs = useRef<(HTMLParagraphElement | null)[]>([null, null, null]);
+  const errorRefs = useRef<(HTMLDivElement | null)[]>([null, null, null]);
   const abortRef = useRef<AbortController | null>(null);
   const runSeqRef = useRef(0);
   const phaseRef = useRef(state.phase);
@@ -75,6 +149,18 @@ export function ThinkPanel({ accounts, accountError, visible, onConnect }: Think
 
   phaseRef.current = state.phase;
   const running = state.phase === "running";
+  const isIdle = state.phase === "idle";
+
+  const step0 = state.steps[0];
+  const step1 = state.steps[1];
+  const step2 = state.steps[2];
+  const showStep0 = hasStepStarted(step0);
+  const showStep1 = hasStepStarted(step1);
+  const showStep2 = hasStepStarted(step2);
+
+  useEffect(() => {
+    onIdleChange?.(isIdle);
+  }, [isIdle, onIdleChange]);
 
   const options = useMemo(() => buildModelOptions(accounts), [accounts]);
   const resolved = useMemo(
@@ -125,6 +211,17 @@ export function ThinkPanel({ accounts, accountError, visible, onConnect }: Think
     if (state.focusErrorSeq === 0 || state.focusErrorStep === null) return;
     errorRefs.current[state.focusErrorStep]?.focus();
   }, [state.focusErrorSeq, state.focusErrorStep]);
+
+  // Open/close native <dialog> for "What was sent".
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (sentStepIdx !== null && !dialog.open) {
+      dialog.showModal();
+    } else if (sentStepIdx === null && dialog.open) {
+      dialog.close();
+    }
+  }, [sentStepIdx]);
 
   const cancelScheduledFlush = useCallback(() => {
     if (flushFrameRef.current !== null) {
@@ -225,6 +322,24 @@ export function ThinkPanel({ accounts, accountError, visible, onConnect }: Think
     dispatch({ type: "stop", nowMs: Date.now() });
   }, [flushDeltas]);
 
+  const handleReset = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    cancelScheduledFlush();
+    pendingDeltasRef.current = {};
+    if (copiedTimerRef.current !== null) {
+      clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+    setCopied(false);
+    setSentStepIdx(null);
+    setPrompt("");
+    dispatch({ type: "reset" });
+    window.requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+    });
+  }, [cancelScheduledFlush]);
+
   const handleRun = useCallback(async () => {
     if (phaseRef.current === "running") return;
     const trimmed = prompt.trim();
@@ -246,6 +361,7 @@ export function ThinkPanel({ accounts, accountError, visible, onConnect }: Think
       copiedTimerRef.current = null;
     }
     setCopied(false);
+    setSentStepIdx(null);
     stickToBottomRef.current = isNearBottom();
 
     const controller = new AbortController();
@@ -297,7 +413,16 @@ export function ThinkPanel({ accounts, accountError, visible, onConnect }: Think
         abortRef.current = null;
       }
     }
-  }, [api, cancelScheduledFlush, cheapOption, flushDeltas, options, prompt, scheduleDeltaFlush, smartOption]);
+  }, [
+    api,
+    cancelScheduledFlush,
+    cheapOption,
+    flushDeltas,
+    options,
+    prompt,
+    scheduleDeltaFlush,
+    smartOption,
+  ]);
 
   const handleSubmit = useCallback(
     (event: React.FormEvent) => {
@@ -337,201 +462,412 @@ export function ThinkPanel({ accounts, accountError, visible, onConnect }: Think
     }
   }, []);
 
-  const smartUsage = state.steps[1].usage;
+  const openSentDialog = useCallback((idx: 0 | 1 | 2, trigger: HTMLButtonElement) => {
+    sentTriggerRef.current = trigger;
+    setSentStepIdx(idx);
+  }, []);
+
+  const handleDialogClose = useCallback(() => {
+    setSentStepIdx(null);
+    sentTriggerRef.current?.focus();
+    sentTriggerRef.current = null;
+  }, []);
+
+  const handleDialogClick = useCallback((event: React.MouseEvent<HTMLDialogElement>) => {
+    if (event.target === dialogRef.current) {
+      dialogRef.current.close();
+    }
+  }, []);
+
+  const meta0 = formatStepMeta(step0, nowMs);
+  const meta1 = formatStepMeta(step1, nowMs);
+  const meta2 = formatStepMeta(step2, nowMs);
+  const sentStep = sentStepIdx !== null ? state.steps[sentStepIdx] : null;
 
   return (
     <>
       <h1
         ref={headingRef}
         tabIndex={-1}
-        className={state.phase === "idle" ? undefined : "sr-only"}
+        className={isIdle ? "title" : "sr-only"}
       >
-        {state.phase === "idle" ? "What do you want to know?" : "ZipThink"}
+        {isIdle ? "What do you want to know?" : "ZipThink"}
       </h1>
+
+      {isIdle && (
+        <p className="lede">
+          A cheap model shortens your prompt, a smart one answers it, and the answer is written back
+          out in full.
+        </p>
+      )}
 
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {state.announcement}
       </div>
 
       {accountError && (
-        <p role="alert" className="error small">
+        <p role="alert" className="trouble top-trouble">
           {accountError}
         </p>
       )}
 
-      <form className="box" onSubmit={handleSubmit}>
-        <label className="small muted" htmlFor="zt-prompt">
-          Your prompt
-        </label>
-        <textarea
-          ref={textareaRef}
-          id="zt-prompt"
-          rows={5}
-          placeholder="Ask anything"
-          value={prompt}
-          readOnly={running}
-          aria-describedby={state.formError ? "zt-form-error" : undefined}
-          onChange={(e) => setPrompt(e.target.value)}
-          onKeyDown={handleTextareaKeyDown}
-        />
-        {state.formError && (
-          <p id="zt-form-error" role="alert" className="error small">
-            {state.formError}
-          </p>
-        )}
-        <div className="bar">
-          <label className="pick">
-            Cheap{" "}
-            <select
-              value={resolved.cheap}
-              disabled={running || options.length === 0}
-              onChange={(e) => handleModelChange("cheap", e.target.value)}
-            >
-              {options.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+      <div className="flow">
+        <form
+          className={showStep0 ? "sheet open-below" : "sheet"}
+          onSubmit={handleSubmit}
+        >
+          <label className="sr-only" htmlFor="zt-prompt">
+            Your prompt
           </label>
-          <label className="pick">
-            Smart{" "}
-            <select
-              value={resolved.smart}
-              disabled={running || options.length === 0}
-              onChange={(e) => handleModelChange("smart", e.target.value)}
+          <textarea
+            ref={textareaRef}
+            id="zt-prompt"
+            rows={4}
+            placeholder="Ask anything"
+            value={prompt}
+            readOnly={running}
+            aria-describedby={state.formError ? "zt-form-error" : undefined}
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={handleTextareaKeyDown}
+          />
+          {state.formError && (
+            <p id="zt-form-error" role="alert" className="trouble form-trouble">
+              {state.formError}
+            </p>
+          )}
+          <div className="row">
+            <div className="path">
+              <select
+                className="chip"
+                aria-label="Cheap model"
+                value={resolved.cheap}
+                disabled={running || options.length === 0}
+                onChange={(e) => handleModelChange("cheap", e.target.value)}
+              >
+                {options.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <ArrowSvg />
+              <select
+                className="chip"
+                aria-label="Smart model"
+                value={resolved.smart}
+                disabled={running || options.length === 0}
+                onChange={(e) => handleModelChange("smart", e.target.value)}
+              >
+                {options.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              {cheapOption && (
+                <span className="back-to">
+                  <ArrowSvg />
+                  {cheapOption.label}
+                </span>
+              )}
+            </div>
+            <button
+              type={running ? "button" : "submit"}
+              className={running || !isIdle ? "go quiet end" : "go end"}
+              disabled={!running && (!cheapOption || !smartOption)}
+              onClick={
+                running
+                  ? (e) => {
+                      e.preventDefault();
+                      handleStop();
+                    }
+                  : undefined
+              }
             >
-              {options.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type={running ? "button" : "submit"}
-            className={running ? "btn push" : "btn primary push"}
-            disabled={!running && (!cheapOption || !smartOption)}
-            onClick={
-              running
-                ? (e) => {
-                    e.preventDefault();
-                    handleStop();
-                  }
-                : undefined
-            }
-          >
-            {running ? "Stop" : state.phase === "idle" ? "Run" : "Run again"}
-          </button>
-        </div>
-      </form>
+              {running ? "Stop" : isIdle ? "Run" : "Run again"}
+            </button>
+          </div>
+        </form>
 
-      {state.phase === "idle" ? (
-        <p className="small muted">
-          The cheap model shortens your prompt, the smart model answers it briefly, and the cheap
-          model writes the answer out in full. You see every step.
-        </p>
-      ) : (
-        <>
-          <ol className="steps">
-            {state.steps.map((step, index) => {
-              const facts = formatStepFacts(step, nowMs);
-              const showOutput = step.status === "live" || step.text.length > 0;
-              return (
-                <li className={stepClassName(step)} key={step.key}>
-                  <span className="n" aria-hidden="true">
-                    {index + 1}
-                  </span>
-                  <div>
-                    <div className="head">
-                      <h2>{stepHeading(step)}</h2>
-                      <span className="facts">{facts}</span>
-                    </div>
-
-                    {showOutput && (
-                      <div className="out">
-                        {step.text}
-                        {step.status === "live" && <span className="caret" aria-hidden="true" />}
-                      </div>
-                    )}
-
-                    {step.status === "done" && step.note === "kept_original" && (
-                      <p className="small muted step-note">
-                        Not shorter, so your original prompt was used.
-                      </p>
-                    )}
-
-                    {step.status === "failed" && (
-                      <>
-                        <p
-                          className="out error"
-                          role="alert"
-                          tabIndex={-1}
-                          ref={(el) => {
-                            errorRefs.current[index] = el;
-                          }}
-                        >
-                          {step.errorMessage}
-                        </p>
-                        {step.errorReason === "not_connected" && step.account && (
-                          <div className="bar small step-actions">
-                            <button
-                              type="button"
-                              className="btn"
-                              onClick={() => onConnect(step.account!)}
-                            >
-                              {PROVIDER_META[step.account].connectLabel}
-                            </button>
-                          </div>
-                        )}
-                      </>
-                    )}
-
-                    {step.key === "expand" && step.status === "done" && step.text && (
-                      <div className="bar small step-actions">
+        {showStep0 && (
+          <ol className="flow-steps">
+            <li className="flow-step">
+              <div className="taper">
+                <TaperSvg direction="in" />
+                <div className="did">
+                  <h2>
+                    <b>{modelName(step0)}</b> {stepVerb(step0)}
+                  </h2>
+                  {step0.status === "done" && step0.note === "kept_original" && (
+                    <span className="num">Already short, so your prompt was sent as it is.</span>
+                  )}
+                  {meta0 && <span className="num">{meta0}</span>}
+                  {step0.sent && (
+                    <button
+                      type="button"
+                      className="plain"
+                      onClick={(e) => openSentDialog(0, e.currentTarget)}
+                    >
+                      What was sent
+                    </button>
+                  )}
+                </div>
+              </div>
+              <section className={showStep1 ? "core core-top" : "core core-top ends"}>
+                {step0.status === "failed" ? (
+                  <div
+                    className="trouble"
+                    role="alert"
+                    tabIndex={-1}
+                    ref={(el) => {
+                      errorRefs.current[0] = el;
+                    }}
+                  >
+                    <p>
+                      <b>{modelName(step0)} did not shorten.</b> {step0.errorMessage} The run ended
+                      here.
+                    </p>
+                    {step0.errorReason === "not_connected" && step0.account && (
+                      <div>
                         <button
                           type="button"
-                          className="link"
-                          onClick={() => void handleCopyAnswer(step.text)}
+                          className="go"
+                          onClick={() => onConnect(step0.account!)}
                         >
-                          {copied ? "Copied" : "Copy answer"}
+                          {PROVIDER_META[step0.account].connectLabel}
                         </button>
                       </div>
                     )}
+                  </div>
+                ) : (
+                  <p className={step0.status === "live" ? "in live-text" : "in"}>
+                    {step0.text}
+                    {step0.status === "live" && <span className="caret" aria-hidden="true" />}
+                  </p>
+                )}
+              </section>
+            </li>
 
-                    {step.sent && (
-                      <details>
-                        <summary>What was sent</summary>
-                        {step.account === "codex" && (
-                          <p className="small muted step-note">
-                            Codex adds its own instructions, which ZipThink cannot show. They are
-                            included in the token count.
-                          </p>
+            {showStep1 && (
+              <li className="flow-step">
+                <section className={showStep2 ? "core core-bottom" : "core core-bottom ends"}>
+                  {step1.status === "failed" ? (
+                    <>
+                      <h2 className="sr-only">
+                        {modelName(step1)} {stepVerb(step1)}
+                      </h2>
+                      <div
+                        className="trouble"
+                        role="alert"
+                        tabIndex={-1}
+                        ref={(el) => {
+                          errorRefs.current[1] = el;
+                        }}
+                      >
+                        <p>
+                          <b>{modelName(step1)} did not answer.</b> {step1.errorMessage} The run
+                          ended here.
+                        </p>
+                        {step1.errorReason === "not_connected" && step1.account && (
+                          <div>
+                            <button
+                              type="button"
+                              className="go"
+                              onClick={() => onConnect(step1.account!)}
+                            >
+                              {PROVIDER_META[step1.account].connectLabel}
+                            </button>
+                          </div>
                         )}
-                        {step.sent.instructions && (
-                          <>
-                            <p className="small muted step-note">Instructions</p>
-                            <pre>{step.sent.instructions}</pre>
-                          </>
+                        {step1.sent && (
+                          <div>
+                            <button
+                              type="button"
+                              className="plain trouble-plain"
+                              onClick={(e) => openSentDialog(1, e.currentTarget)}
+                            >
+                              What was sent
+                            </button>
+                          </div>
                         )}
-                        <p className="small muted step-note">Input</p>
-                        <pre>{step.sent.input}</pre>
-                      </details>
+                      </div>
+                    </>
+                  ) : step1.status === "live" && step1.text.length === 0 ? (
+                    <div className="mind big">
+                      <i className="orb live orb-big" aria-hidden="true" />
+                      <h2>
+                        <b>{modelName(step1)}</b> {stepVerb(step1)}
+                        {meta1 ? ` · ${meta1}` : ""}
+                      </h2>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="mind">
+                        <i
+                          className={step1.status === "live" ? "orb live" : "orb"}
+                          aria-hidden="true"
+                        />
+                        <div>
+                          <h2>
+                            <b>{modelName(step1)}</b> {stepVerb(step1)}
+                          </h2>
+                          {(meta1 || step1.sent) && (
+                            <div className="meta">
+                              {meta1 && <span>{meta1}</span>}
+                              {step1.sent && (
+                                <button
+                                  type="button"
+                                  className="plain"
+                                  onClick={(e) => openSentDialog(1, e.currentTarget)}
+                                >
+                                  What was sent
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      {step1.text && (
+                        <p className="back">
+                          {step1.text}
+                          {step1.status === "live" && (
+                            <span className="caret" aria-hidden="true" />
+                          )}
+                        </p>
+                      )}
+                    </>
+                  )}
+                </section>
+              </li>
+            )}
+
+            {showStep2 && (
+              <li className="flow-step">
+                <div className="taper">
+                  <TaperSvg direction="out" />
+                  <div className="did">
+                    <h2>
+                      <b>{modelName(step2)}</b> {stepVerb(step2)}
+                    </h2>
+                    {meta2 && <span className="num">{meta2}</span>}
+                    {step2.sent && (
+                      <button
+                        type="button"
+                        className="plain"
+                        onClick={(e) => openSentDialog(2, e.currentTarget)}
+                      >
+                        What was sent
+                      </button>
                     )}
                   </div>
-                </li>
-              );
-            })}
+                </div>
+                <section className="sheet open-above">
+                  {step2.status === "failed" ? (
+                    <>
+                      <div
+                        className="trouble"
+                        role="alert"
+                        tabIndex={-1}
+                        ref={(el) => {
+                          errorRefs.current[2] = el;
+                        }}
+                      >
+                        <p>
+                          <b>{modelName(step2)} did not write it out.</b> {step2.errorMessage}
+                        </p>
+                        {step2.errorReason === "not_connected" && step2.account && (
+                          <div>
+                            <button
+                              type="button"
+                              className="go"
+                              onClick={() => onConnect(step2.account!)}
+                            >
+                              {PROVIDER_META[step2.account].connectLabel}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <div className="row after">
+                        <button type="button" className="go quiet" onClick={handleReset}>
+                          Ask something else
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {(step2.status === "live" || step2.text.length > 0) && (
+                        <p className="answer">
+                          {step2.text}
+                          {step2.status === "live" && (
+                            <span className="caret" aria-hidden="true" />
+                          )}
+                        </p>
+                      )}
+                      {step2.status !== "live" && (
+                        <div className="row after">
+                          {step2.text && step2.status === "done" && (
+                            <button
+                              type="button"
+                              className="go"
+                              onClick={() => void handleCopyAnswer(step2.text)}
+                            >
+                              {copied ? "Copied" : "Copy answer"}
+                            </button>
+                          )}
+                          <button type="button" className="go quiet" onClick={handleReset}>
+                            Ask something else
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </section>
+              </li>
+            )}
           </ol>
+        )}
+      </div>
 
-          {state.phase === "done" && smartUsage && (
-            <p className="small muted">
-              Smart model: {smartUsage.input_tokens.toLocaleString()} tokens read,{" "}
-              {smartUsage.output_tokens.toLocaleString()} written.
-            </p>
-          )}
-        </>
-      )}
+      <dialog
+        ref={dialogRef}
+        className="dialog"
+        aria-labelledby={dialogTitleId}
+        onClose={handleDialogClose}
+        onClick={handleDialogClick}
+      >
+        {sentStep && sentStep.sent && (
+          <>
+            <h2 id={dialogTitleId}>Sent to {modelName(sentStep)}</h2>
+            <div className="dialog-body">
+              {sentStep.sent.instructions && (
+                <div>
+                  <h3>Instructions</h3>
+                  <pre>{sentStep.sent.instructions}</pre>
+                </div>
+              )}
+              <div>
+                <h3>Input</h3>
+                <pre>{sentStep.sent.input}</pre>
+              </div>
+              {sentStep.account === "codex" && (
+                <p className="muted small">
+                  Codex adds its own instructions, which ZipThink cannot show. They are included in
+                  the token count.
+                </p>
+              )}
+            </div>
+            <div className="row dialog-actions">
+              <button
+                type="button"
+                className="go"
+                onClick={() => dialogRef.current?.close()}
+              >
+                Close
+              </button>
+            </div>
+          </>
+        )}
+      </dialog>
     </>
   );
 }

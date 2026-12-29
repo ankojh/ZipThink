@@ -29,7 +29,7 @@ export function AdvancedPage() {
   return (
     <Page title="Advanced">
       <p className="lede">The existing gateway pages stay at their addresses below.</p>
-      <div className="flow">
+      <div className="flow advanced-flow">
         <section className="sheet sheet-ways">
           <ul className="advanced-list">
             {PAGES.filter(([href]) => href !== "/operations" || operates).map(

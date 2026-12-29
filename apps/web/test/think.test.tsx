@@ -6,6 +6,7 @@ import {
   buildModelOptions,
   createInitialRunState,
   formatStepFacts,
+  formatStepMeta,
   MODELS_STORAGE_KEY,
   resolveModelSelection,
   thinkReducer,
@@ -42,6 +43,27 @@ const SIGNED_OUT_CODEX: AccountStatus = {
   models: [],
 };
 
+function installDialogPolyfill() {
+  if (!("showModal" in HTMLDialogElement.prototype)) {
+    Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+      configurable: true,
+      value: function showModal(this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+      },
+    });
+  }
+  if (!("close" in HTMLDialogElement.prototype)) {
+    Object.defineProperty(HTMLDialogElement.prototype, "close", {
+      configurable: true,
+      value: function close(this: HTMLDialogElement) {
+        if (!this.hasAttribute("open")) return;
+        this.removeAttribute("open");
+        this.dispatchEvent(new Event("close"));
+      },
+    });
+  }
+}
+
 function json(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
     status,
@@ -49,9 +71,7 @@ function json(status: number, body?: unknown): Response {
   });
 }
 
-function sseResponse(
-  events: { event: string; data: unknown }[],
-): Response {
+function sseResponse(events: { event: string; data: unknown }[]): Response {
   const body = events
     .map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`)
     .join("");
@@ -213,6 +233,7 @@ function setupServer(options: {
 }
 
 beforeEach(() => {
+  installDialogPolyfill();
   window.localStorage.clear();
   window.sessionStorage.clear();
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
@@ -226,7 +247,6 @@ afterEach(() => {
 });
 
 test("model selection defaults for one and two accounts and drops vanished stored models", () => {
-  // Two accounts: Claude cheap, Codex smart.
   const both = resolveModelSelection([CLAUDE_ACCOUNT, CODEX_ACCOUNT], {});
   expect(both).toEqual({
     cheap: "claude:haiku",
@@ -234,7 +254,6 @@ test("model selection defaults for one and two accounts and drops vanished store
     droppedStored: false,
   });
 
-  // One account: its own cheap and smart.
   const onlyClaude = resolveModelSelection([CLAUDE_ACCOUNT, SIGNED_OUT_CODEX], {});
   expect(onlyClaude).toEqual({
     cheap: "claude:haiku",
@@ -242,7 +261,6 @@ test("model selection defaults for one and two accounts and drops vanished store
     droppedStored: false,
   });
 
-  // Stored model no longer exists: dropped and falls back to defaults.
   const dropped = resolveModelSelection([CLAUDE_ACCOUNT, SIGNED_OUT_CODEX], {
     cheap: "codex:gpt-6-luna",
     smart: "claude:deleted-model",
@@ -253,7 +271,6 @@ test("model selection defaults for one and two accounts and drops vanished store
     droppedStored: true,
   });
 
-  // Duplicate display names across providers are disambiguated.
   const dupOptions = buildModelOptions([
     { ...CLAUDE_ACCOUNT, models: [{ id: "m1", name: "Fast" }] },
     { ...CODEX_ACCOUNT, models: [{ id: "m2", name: "Fast" }] },
@@ -287,12 +304,9 @@ test("thinkReducer handles full lifecycle, kept_original, failure, stop, and omi
     options,
     nowMs: 1000,
   });
-  expect(state.announcement).toBe("Claude Haiku 5.5 is shortening your prompt.");
+  expect(state.announcement).toBe("Claude Haiku 5.5 is shortening it.");
 
-  state = thinkReducer(state, {
-    type: "deltas",
-    chunks: { shorten: "hel" },
-  });
+  state = thinkReducer(state, { type: "deltas", chunks: { shorten: "hel" } });
   state = thinkReducer(state, {
     type: "event",
     event: {
@@ -312,9 +326,9 @@ test("thinkReducer handles full lifecycle, kept_original, failure, stop, and omi
   expect(state.steps[0].note).toBe("kept_original");
   expect(state.steps[0].usage).toBeNull();
   expect(formatStepFacts(state.steps[0], 1500)).toBe("0.5 s");
+  expect(formatStepMeta(state.steps[0], 1500)).toBe("0.5 s");
   expect(formatStepFacts(state.steps[0], 1500)).not.toContain("token");
 
-  // Failure in step 2 moves focus seq and marks step 3 not_run.
   state = thinkReducer(state, {
     type: "event",
     event: {
@@ -350,7 +364,6 @@ test("thinkReducer handles full lifecycle, kept_original, failure, stop, and omi
   expect(state.focusErrorStep).toBe(1);
   expect(state.focusErrorSeq).toBe(1);
 
-  // Stop mid-step keeps text and marks stopped.
   let running = thinkReducer(createInitialRunState(), {
     type: "start",
     cheap: options[0]!,
@@ -369,18 +382,19 @@ test("thinkReducer handles full lifecycle, kept_original, failure, stop, and omi
       },
     },
     options,
-    nowMs: 100,
+    nowMs: 1000,
   });
   running = thinkReducer(running, { type: "deltas", chunks: { shorten: "partial" } });
-  running = thinkReducer(running, { type: "stop", nowMs: 900 });
+  running = thinkReducer(running, { type: "stop", nowMs: 1900 });
   expect(running.phase).toBe("stopped");
   expect(running.steps[0].status).toBe("stopped");
   expect(running.steps[0].text).toBe("partial");
+  expect(formatStepMeta(running.steps[0], 1900)).toBe("0.9 s");
   expect(running.steps[1].status).toBe("not_run");
   expect(running.steps[2].status).toBe("not_run");
 });
 
-test("runs all 3 steps, shows What was sent with Codex note, Copy answer, and never stores prompt", async () => {
+test("runs all 3 steps, opens native dialog with Codex note, copies answer, resets, and never stores prompt", async () => {
   const server = setupServer({});
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", {
@@ -392,32 +406,47 @@ test("runs all 3 steps, shows What was sent with Codex note, Copy answer, and ne
   await screen.findByRole("heading", { level: 1, name: "What do you want to know?" });
 
   const promptText = "Why did CI fail yesterday? Secret phrase ZXQ-99.";
-  const textarea = screen.getByLabelText("Your prompt");
+  const textarea = screen.getByLabelText("Your prompt") as HTMLTextAreaElement;
   fireEvent.change(textarea, { target: { value: promptText } });
 
-  const cheapSelect = screen.getByLabelText("Cheap") as HTMLSelectElement;
-  const smartSelect = screen.getByLabelText("Smart") as HTMLSelectElement;
+  const cheapSelect = screen.getByLabelText("Cheap model") as HTMLSelectElement;
+  const smartSelect = screen.getByLabelText("Smart model") as HTMLSelectElement;
   expect(cheapSelect.value).toBe("claude:haiku");
   expect(smartSelect.value).toBe("codex:gpt-6.3-astra");
+  expect(screen.getByText("Claude Haiku 5.5", { selector: ".back-to" })).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Run" }));
 
-  await screen.findByRole("heading", { level: 2, name: "Shortened by Claude Haiku 5.5" });
-  await screen.findByRole("heading", { level: 2, name: "Answered by GPT-6.3-Astra" });
-  await screen.findByRole("heading", { level: 2, name: "Written out by Claude Haiku 5.5" });
+  await screen.findByRole("heading", { level: 2, name: "Claude Haiku 5.5 shortened it" });
+  await screen.findByRole("heading", { level: 2, name: "GPT-6.3-Astra answered" });
+  await screen.findByRole("heading", { level: 2, name: "Claude Haiku 5.5 wrote it out" });
 
   expect(screen.getByText("Full final answer.")).toBeTruthy();
-  expect(screen.getByText("Smart model: 44 tokens read, 33 written.")).toBeTruthy();
+  expect(screen.queryByText(/Smart model:/)).toBeNull();
   expect(screen.getByRole("button", { name: "Run again" })).toBeTruthy();
 
   // What was sent: Claude has no Codex line; Codex step includes the exact line.
-  const stepItems = screen.getAllByRole("listitem");
-  expect(stepItems).toHaveLength(3);
-  expect(stepItems[0]!.textContent).not.toContain("Codex adds its own instructions");
-  expect(stepItems[1]!.textContent).toContain(
+  const sentButtons = screen.getAllByRole("button", { name: "What was sent" });
+  expect(sentButtons).toHaveLength(3);
+
+  sentButtons[0]!.focus();
+  fireEvent.click(sentButtons[0]!);
+  const dialog1 = screen.getByRole("dialog", { name: "Sent to Claude Haiku 5.5" });
+  expect(dialog1.textContent).toContain("Shorten carefully.");
+  expect(dialog1.textContent).not.toContain("Codex adds its own instructions");
+  fireEvent.click(within(dialog1).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(document.activeElement).toBe(sentButtons[0]));
+
+  sentButtons[1]!.focus();
+  fireEvent.click(sentButtons[1]!);
+  const dialog2 = screen.getByRole("dialog", { name: "Sent to GPT-6.3-Astra" });
+  expect(dialog2.textContent).toContain("Answer briefly.");
+  expect(dialog2.textContent).toContain(
     "Codex adds its own instructions, which ZipThink cannot show. They are included in the token count.",
   );
-  expect(within(stepItems[1]!).getByText("Answer briefly.")).toBeTruthy();
+  // Closing dialog fires close event (same path as Escape) and restores focus to trigger.
+  (dialog2 as HTMLDialogElement).close();
+  await waitFor(() => expect(document.activeElement).toBe(sentButtons[1]));
 
   // Copy answer.
   fireEvent.click(screen.getByRole("button", { name: "Copy answer" }));
@@ -437,6 +466,95 @@ test("runs all 3 steps, shows What was sent with Codex note, Copy answer, and ne
       smart: { account: "codex", model: "gpt-6.3-astra" },
     },
   ]);
+
+  // Ask something else clears prompt and run, goes back to idle, focuses textarea.
+  fireEvent.click(screen.getByRole("button", { name: "Ask something else" }));
+  await screen.findByRole("heading", { level: 1, name: "What do you want to know?" });
+  expect(textarea.value).toBe("");
+  expect(screen.queryByRole("list")).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(textarea));
+});
+
+test("parts appear only when their step starts and orb moves once smart model emits text", async () => {
+  const sse = controllableSse();
+  setupServer({ onThink: () => sse.response });
+
+  const { container } = render(<App />);
+  fireEvent.change(await screen.findByLabelText("Your prompt"), {
+    target: { value: "Progressive flow" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+
+  // Before first step_started: no taper, no core, no listitems.
+  expect(container.querySelectorAll("li.flow-step")).toHaveLength(0);
+  expect(container.querySelectorAll(".taper")).toHaveLength(0);
+  expect(container.querySelectorAll(".core")).toHaveLength(0);
+
+  await act(async () => {
+    sse.send("step_started", {
+      step: "shorten",
+      account: "claude",
+      model: "haiku",
+      instructions: "Shorten",
+      input: "Progressive flow",
+    });
+  });
+  expect(container.querySelectorAll("li.flow-step")).toHaveLength(1);
+  expect(container.querySelectorAll(".taper")).toHaveLength(1);
+  expect(container.querySelector(".sheet.open-below")).toBeTruthy();
+  expect(container.querySelector(".core.ends")).toBeTruthy();
+
+  await act(async () => {
+    sse.send("step_done", {
+      step: "shorten",
+      text: "Short",
+      model: "haiku",
+      usage: null,
+      ms: 200,
+      note: null,
+    });
+    sse.send("step_started", {
+      step: "think",
+      account: "codex",
+      model: "gpt-6.3-astra",
+      instructions: "Think",
+      input: "Short",
+    });
+  });
+  // Thinking before first delta: big centered orb.
+  expect(container.querySelectorAll("li.flow-step")).toHaveLength(2);
+  expect(container.querySelectorAll(".taper")).toHaveLength(1);
+  expect(container.querySelector(".mind.big .orb.live.orb-big")).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 2, name: /GPT-6\.3-Astra is thinking/ })).toBeTruthy();
+
+  await act(async () => {
+    sse.send("delta", { step: "think", text: "Answer chunk" });
+  });
+  await screen.findByText("Answer chunk");
+  expect(container.querySelector(".mind.big")).toBeNull();
+  expect(container.querySelector(".mind .orb.live")).toBeTruthy();
+
+  await act(async () => {
+    sse.send("step_done", {
+      step: "think",
+      text: "Answer chunk",
+      model: "gpt-6.3-astra",
+      usage: null,
+      ms: 500,
+      note: null,
+    });
+    sse.send("step_started", {
+      step: "expand",
+      account: "claude",
+      model: "haiku",
+      instructions: "Expand",
+      input: "Answer chunk",
+    });
+  });
+  expect(container.querySelectorAll("li.flow-step")).toHaveLength(3);
+  expect(container.querySelectorAll(".taper")).toHaveLength(2);
+  expect(container.querySelector(".sheet.open-above")).toBeTruthy();
+  expect(container.querySelector(".core.ends")).toBeNull();
 });
 
 test("model picker drops vanished stored model from localStorage and saves new choices", async () => {
@@ -447,8 +565,8 @@ test("model picker drops vanished stored model from localStorage and saves new c
   setupServer({ accounts: [CLAUDE_ACCOUNT, SIGNED_OUT_CODEX] });
 
   render(<App />);
-  const cheapSelect = (await screen.findByLabelText("Cheap")) as HTMLSelectElement;
-  const smartSelect = screen.getByLabelText("Smart") as HTMLSelectElement;
+  const cheapSelect = (await screen.findByLabelText("Cheap model")) as HTMLSelectElement;
+  const smartSelect = screen.getByLabelText("Smart model") as HTMLSelectElement;
   await waitFor(() => {
     expect(cheapSelect.value).toBe("claude:haiku");
     expect(smartSelect.value).toBe("claude:opus");
@@ -467,7 +585,7 @@ test("model picker drops vanished stored model from localStorage and saves new c
   });
 });
 
-test("omitted usage never shows zero and kept_original displays note", async () => {
+test("omitted usage never shows zero and kept_original displays note in taper", async () => {
   setupServer({
     onThink: () =>
       sseResponse([
@@ -544,7 +662,7 @@ test("omitted usage never shows zero and kept_original displays note", async () 
   });
   fireEvent.click(screen.getByRole("button", { name: "Run" }));
 
-  await screen.findByText("Not shorter, so your original prompt was used.");
+  await screen.findByText("Already short, so your prompt was sent as it is.");
   expect(screen.queryByText(/tokens/)).toBeNull();
   expect(screen.queryByText(/Smart model:/)).toBeNull();
 });
@@ -625,131 +743,196 @@ test("model text with img onerror and script renders strictly as plain text", as
   fireEvent.change(await screen.findByLabelText("Your prompt"), { target: { value: "test" } });
   fireEvent.click(screen.getByRole("button", { name: "Run" }));
 
-  await screen.findByRole("heading", { level: 2, name: "Written out by Claude Haiku 5.5" });
+  await screen.findByRole("heading", { level: 2, name: "Claude Haiku 5.5 wrote it out" });
   expect(container.querySelector("img")).toBeNull();
   expect(container.querySelector("script")).toBeNull();
   expect((window as unknown as Record<string, unknown>).__ztXss).toBeUndefined();
-  const outs = Array.from(container.querySelectorAll("ol.steps .out"));
-  expect(outs).toHaveLength(3);
+  const outs = [
+    container.querySelector("p.in")!,
+    container.querySelector("p.back")!,
+    container.querySelector("p.answer")!,
+  ];
   for (const out of outs) {
     expect(out.textContent).toContain("<img src=x onerror=");
     expect(out.textContent).toContain("<script>window.__ztXss=2</script>");
   }
 });
 
-test("Ctrl+Enter submits, focus stays on start, Stop aborts and keeps text, live region omits deltas", async () => {
-  const sse = controllableSse();
-  const server = setupServer({
-    onThink: () => sse.response,
-  });
+test("Ctrl+Enter submits, focus stays on start, Stop in each step keeps text and hides later parts", async () => {
+  for (const stopAt of ["shorten", "think", "expand"] as const) {
+    cleanup();
+    const sse = controllableSse();
+    const server = setupServer({ onThink: () => sse.response });
 
-  render(<App />);
-  const textarea = (await screen.findByLabelText("Your prompt")) as HTMLTextAreaElement;
-  textarea.focus();
-  fireEvent.change(textarea, { target: { value: "Check stop" } });
-  fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true });
+    render(<App />);
+    const textarea = (await screen.findByLabelText("Your prompt")) as HTMLTextAreaElement;
+    textarea.focus();
+    fireEvent.change(textarea, { target: { value: "Check stop" } });
+    fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true });
 
-  await waitFor(() => expect(server.calls).toContain("POST /zipthink/v1/think"));
-  expect(document.activeElement).toBe(textarea);
-  expect(textarea.readOnly).toBe(true);
+    await waitFor(() => expect(server.calls).toContain("POST /zipthink/v1/think"));
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.readOnly).toBe(true);
 
-  const liveRegion = document.querySelector('[aria-live="polite"]')!;
-  await act(async () => {
-    sse.send("step_started", {
-      step: "shorten",
-      account: "claude",
-      model: "haiku",
-      instructions: "Shorten",
-      input: "Check stop",
+    const liveRegion = document.querySelector('[aria-live="polite"]')!;
+    await act(async () => {
+      sse.send("step_started", {
+        step: "shorten",
+        account: "claude",
+        model: "haiku",
+        instructions: "Shorten",
+        input: "Check stop",
+      });
+      sse.send("delta", { step: "shorten", text: "SHORT_PART" });
     });
-    sse.send("delta", { step: "shorten", text: "SECRET_DELTA_ONE " });
-    sse.send("delta", { step: "shorten", text: "SECRET_DELTA_TWO" });
-  });
 
-  await screen.findByText(/SECRET_DELTA_ONE SECRET_DELTA_TWO/);
-  expect(liveRegion.textContent).toBe("Claude Haiku 5.5 is shortening your prompt.");
-  expect(liveRegion.textContent).not.toContain("SECRET_DELTA");
+    if (stopAt !== "shorten") {
+      await act(async () => {
+        sse.send("step_done", {
+          step: "shorten",
+          text: "SHORT_PART",
+          model: "haiku",
+          usage: null,
+          ms: 100,
+          note: null,
+        });
+        sse.send("step_started", {
+          step: "think",
+          account: "codex",
+          model: "gpt-6.3-astra",
+          instructions: "Think",
+          input: "SHORT_PART",
+        });
+        sse.send("delta", { step: "think", text: "THINK_PART" });
+      });
+    }
 
-  const stopButton = screen.getByRole("button", { name: "Stop" });
-  fireEvent.click(stopButton);
+    if (stopAt === "expand") {
+      await act(async () => {
+        sse.send("step_done", {
+          step: "think",
+          text: "THINK_PART",
+          model: "gpt-6.3-astra",
+          usage: null,
+          ms: 100,
+          note: null,
+        });
+        sse.send("step_started", {
+          step: "expand",
+          account: "claude",
+          model: "haiku",
+          instructions: "Expand",
+          input: "THINK_PART",
+        });
+        sse.send("delta", { step: "expand", text: "EXPAND_PART" });
+      });
+    }
 
-  expect(server.getLastSignal()?.aborted).toBe(true);
-  await screen.findByRole("heading", { level: 2, name: "Claude Haiku 5.5 stopped" });
-  expect(screen.getByText(/SECRET_DELTA_ONE SECRET_DELTA_TWO/)).toBeTruthy();
-  expect(screen.getAllByRole("heading", { level: 2, name: "Not run" })).toHaveLength(2);
-  expect(textarea.readOnly).toBe(false);
-  expect(textarea.value).toBe("Check stop");
+    const expectedDelta =
+      stopAt === "shorten" ? "SHORT_PART" : stopAt === "think" ? "THINK_PART" : "EXPAND_PART";
+    await screen.findByText(new RegExp(expectedDelta));
+    expect(liveRegion.textContent).not.toContain(expectedDelta);
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(server.getLastSignal()?.aborted).toBe(true);
+
+    const expectedModel = stopAt === "think" ? "GPT-6.3-Astra" : "Claude Haiku 5.5";
+    await screen.findByRole("heading", { level: 2, name: `${expectedModel} stopped` });
+    expect(screen.getByText(new RegExp(expectedDelta))).toBeTruthy();
+    expect(screen.queryByRole("heading", { level: 2, name: "Not run" })).toBeNull();
+    const expectedCount = stopAt === "shorten" ? 1 : stopAt === "think" ? 2 : 3;
+    expect(screen.getAllByRole("listitem")).toHaveLength(expectedCount);
+    expect(textarea.readOnly).toBe(false);
+    expect(textarea.value).toBe("Check stop");
+  }
 });
 
-test("failure in step 2 moves focus to alert, keeps step 1, marks step 3 Not run, and offers Connect for not_connected", async () => {
-  const server = setupServer({
-    onThink: () =>
-      sseResponse([
-        {
-          event: "step_started",
-          data: {
-            step: "shorten",
-            account: "claude",
-            model: "haiku",
-            instructions: "Shorten",
-            input: "hi",
-          },
-        },
+test("failure in each of the 3 steps keeps prior parts, hides later parts, moves focus to alert, and offers Connect", async () => {
+  for (const failAt of ["shorten", "think", "expand"] as const) {
+    cleanup();
+    const events: { event: string; data: unknown }[] = [
+      {
+        event: "step_started",
+        data: { step: "shorten", account: "claude", model: "haiku", instructions: "S", input: "hi" },
+      },
+    ];
+    if (failAt === "shorten") {
+      events.push({
+        event: "failed",
+        data: { step: "shorten", reason: "not_connected", message: "Claude is signed out." },
+      });
+    } else {
+      events.push(
         {
           event: "step_done",
-          data: {
-            step: "shorten",
-            text: "hi short",
-            model: "haiku",
-            usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 5 },
-            ms: 300,
-            note: null,
-          },
+          data: { step: "shorten", text: "hi short", model: "haiku", usage: null, ms: 200, note: null },
         },
         {
           event: "step_started",
-          data: {
-            step: "think",
-            account: "codex",
-            model: "gpt-6.3-astra",
-            instructions: "Think",
-            input: "hi short",
-          },
+          data: { step: "think", account: "codex", model: "gpt-6.3-astra", instructions: "T", input: "hi short" },
         },
-        {
+      );
+      if (failAt === "think") {
+        events.push({
           event: "failed",
-          data: {
-            step: "think",
-            reason: "not_connected",
-            message: "Codex is signed out. Connect it to continue.",
+          data: { step: "think", reason: "not_connected", message: "Codex is signed out." },
+        });
+      } else {
+        events.push(
+          {
+            event: "step_done",
+            data: { step: "think", text: "hi answer", model: "gpt-6.3-astra", usage: null, ms: 300, note: null },
           },
-        },
-      ]),
-  });
-  vi.spyOn(window, "open").mockReturnValue(null);
+          {
+            event: "step_started",
+            data: { step: "expand", account: "claude", model: "haiku", instructions: "E", input: "hi answer" },
+          },
+          {
+            event: "failed",
+            data: { step: "expand", reason: "not_connected", message: "Claude is signed out." },
+          },
+        );
+      }
+    }
 
-  render(<App />);
-  const textarea = (await screen.findByLabelText("Your prompt")) as HTMLTextAreaElement;
-  fireEvent.change(textarea, { target: { value: "hi" } });
-  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    const server = setupServer({ onThink: () => sseResponse(events) });
+    vi.spyOn(window, "open").mockReturnValue(null);
 
-  const alert = await screen.findByRole("alert");
-  expect(alert.textContent).toBe("Codex is signed out. Connect it to continue.");
-  await waitFor(() => expect(document.activeElement).toBe(alert));
-  const items = screen.getAllByRole("listitem");
-  expect(items[0]?.querySelector(".out")?.textContent).toBe("hi short");
-  expect(screen.getByRole("heading", { level: 2, name: "Not run" })).toBeTruthy();
-  expect(textarea.value).toBe("hi");
+    render(<App />);
+    const textarea = (await screen.findByLabelText("Your prompt")) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: "hi" } });
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
 
-  fireEvent.click(screen.getByRole("button", { name: "Connect Codex" }));
-  await waitFor(() => expect(server.calls).toContain("POST /zipthink/v1/accounts/codex/login"));
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => expect(document.activeElement).toBe(alert));
+    expect(screen.queryByRole("heading", { level: 2, name: "Not run" })).toBeNull();
+    const expectedCount = failAt === "shorten" ? 1 : failAt === "think" ? 2 : 3;
+    expect(screen.getAllByRole("listitem")).toHaveLength(expectedCount);
+    if (failAt !== "expand") {
+      expect(alert.textContent).toContain("The run ended here.");
+    }
+    if (failAt !== "shorten") {
+      expect(screen.getByText("hi short")).toBeTruthy();
+    }
+    if (failAt === "expand") {
+      expect(screen.getByText("hi answer")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Ask something else" })).toBeTruthy();
+    }
+    expect(textarea.value).toBe("hi");
+
+    const connectName = failAt === "think" ? "Connect Codex" : "Connect Claude";
+    const connectPath =
+      failAt === "think"
+        ? "POST /zipthink/v1/accounts/codex/login"
+        : "POST /zipthink/v1/accounts/claude/login";
+    fireEvent.click(screen.getByRole("button", { name: connectName }));
+    await waitFor(() => expect(server.calls).toContain(connectPath));
+  }
 });
 
 test("leaving the page aborts an active run", async () => {
   const sse = controllableSse();
-  const server = setupServer({
-    onThink: () => sse.response,
-  });
+  const server = setupServer({ onThink: () => sse.response });
 
   render(<App />);
   fireEvent.change(await screen.findByLabelText("Your prompt"), {
@@ -790,7 +973,7 @@ test("batches multiple streaming deltas into a single animation frame", async ()
     });
   });
 
-  await screen.findByRole("heading", { level: 2, name: "Claude Haiku 5.5 is shortening your prompt" });
+  await screen.findByRole("heading", { level: 2, name: "Claude Haiku 5.5 is shortening it" });
 
   await act(async () => {
     for (let i = 0; i < 20; i += 1) {
@@ -799,7 +982,6 @@ test("batches multiple streaming deltas into a single animation frame", async ()
     await Promise.resolve();
   });
 
-  // Only one animation frame scheduled for all 20 deltas, and not yet flushed.
   expect(queued.length).toBeLessThanOrEqual(1);
   if (queued.length === 1) {
     expect(screen.queryByText(/tok19/)).toBeNull();
@@ -816,7 +998,7 @@ test("empty prompt after a finished run sets form error and leaves steps untouch
   const textarea = (await screen.findByLabelText("Your prompt")) as HTMLTextAreaElement;
   fireEvent.change(textarea, { target: { value: "First question" } });
   fireEvent.click(screen.getByRole("button", { name: "Run" }));
-  await screen.findByRole("heading", { level: 2, name: "Written out by Claude Haiku 5.5" });
+  await screen.findByRole("heading", { level: 2, name: "Claude Haiku 5.5 wrote it out" });
   expect(screen.getByText("Full final answer.")).toBeTruthy();
 
   fireEvent.change(textarea, { target: { value: "   " } });
@@ -824,7 +1006,7 @@ test("empty prompt after a finished run sets form error and leaves steps untouch
 
   const formErr = await screen.findByRole("alert");
   expect(formErr.textContent).toBe("Enter a prompt before running.");
-  expect(screen.getByRole("heading", { level: 2, name: "Written out by Claude Haiku 5.5" })).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 2, name: "Claude Haiku 5.5 wrote it out" })).toBeTruthy();
   expect(screen.getByText("Full final answer.")).toBeTruthy();
   expect(screen.queryByRole("heading", { level: 2, name: /did not write it out/ })).toBeNull();
 });
@@ -878,7 +1060,6 @@ test("connecting a second account keeps prompt and active run alive, hides dupli
   });
   await screen.findByText(/Part one/);
 
-  // Open sign-in for Codex via the accounts pill while run is active.
   fireEvent.click(
     screen.getByRole("button", { name: "Accounts: Claude connected, Codex not connected" }),
   );
@@ -886,12 +1067,10 @@ test("connecting a second account keeps prompt and active run alive, hides dupli
   await screen.findByRole("heading", { level: 1, name: "Finish signing in to Codex" });
   expect(screen.getAllByRole("heading", { level: 1 }).filter((el) => !el.closest("[hidden]"))).toHaveLength(1);
 
-  // Stream continues while the panel is hidden.
   await act(async () => {
     sse.send("delta", { step: "shorten", text: "part two" });
   });
 
-  // Cancel sign-in and verify prompt, streaming text, and focus return.
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => {
     expect(screen.getByLabelText("Your prompt").closest("[hidden]")).toBeNull();
@@ -964,6 +1143,6 @@ test("Connect button after not_connected failure keeps prompt and step 1", async
     expect(screen.getByLabelText("Your prompt").closest("[hidden]")).toBeNull();
   });
   expect((screen.getByLabelText("Your prompt") as HTMLTextAreaElement).value).toBe("Saved");
-  expect(screen.getAllByRole("listitem")[0]?.querySelector(".out")?.textContent).toBe("Saved short");
-  expect(screen.getByRole("alert").textContent).toBe("Codex is signed out.");
+  expect(screen.getByText("Saved short")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("Codex is signed out.");
 });

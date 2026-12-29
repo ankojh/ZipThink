@@ -45,6 +45,7 @@ export function HomePage() {
   const [claudeCode, setClaudeCode] = useState("");
   const [copied, setCopied] = useState(false);
   const [panelEverShown, setPanelEverShown] = useState(false);
+  const [panelIdle, setPanelIdle] = useState(true);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -64,7 +65,10 @@ export function HomePage() {
         let changed = false;
         const next: Partial<Record<ProviderId, true>> = { ...prev };
         for (const acct of answer.accounts) {
-          if (prev[acct.id] && (!acct.error || acct.state === "signing_in" || acct.state === "signed_in")) {
+          if (
+            prev[acct.id] &&
+            (!acct.error || acct.state === "signing_in" || acct.state === "signed_in")
+          ) {
             delete next[acct.id];
             changed = true;
           }
@@ -309,7 +313,11 @@ export function HomePage() {
   const panelAccountError = [actionError, ...rowErrors].filter(Boolean).join(" ") || null;
 
   return (
-    <HomeShell headerRight={headerRight} footer={footer} centered={!panelVisible}>
+    <HomeShell
+      headerRight={headerRight}
+      footer={footer}
+      centered={!panelVisible || panelIdle}
+    >
       {loadError ? (
         <Page title="ZipThink">
           <div className="flow">
@@ -600,6 +608,7 @@ export function HomePage() {
             accountError={panelAccountError}
             visible={panelVisible}
             onConnect={(provider) => void startLogin(provider, "browser")}
+            onIdleChange={setPanelIdle}
           />
         </div>
       )}

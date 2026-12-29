@@ -8,6 +8,7 @@ import { startGateway, type Gateway } from "./gateway";
 const ROOT = resolve(import.meta.dirname, "../../..");
 const FAKE_CLAUDE = join(ROOT, "target/debug/examples/fake_claude");
 const FAKE_CODEX = join(ROOT, "target/debug/examples/fake_codex");
+
 /** Saves a picture of the page into `ZIPTHINK_SCREENSHOTS`, if that is set. */
 async function picture(page: Page, name: string) {
   const directory = process.env.ZIPTHINK_SCREENSHOTS;
@@ -75,12 +76,12 @@ async function signIn(gateway: Gateway, page: Page) {
 const SAMPLE_PROMPT =
   'Our test job fails with "TypeError: Failed to parse URL from undefined/v1/users". The log shows config/test.ts:17:9 reading API_BASE_URL. It passed yesterday and we only merged a CI cleanup. What is wrong, and what should I check first?';
 
-test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
+test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
   test.beforeAll(() => {
     requireFakeBinaries();
   });
 
-  test("connect, ready, running, done, What was sent, phone, and dark mode screenshots", async ({
+  test("ready, shortening, thinking, writing, done, sent dialog, phone, and dark mode screenshots", async ({
     browser,
   }) => {
     const gateway = await startGateway((c) => c, {
@@ -95,12 +96,12 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
         turns: [
           {
             deltas: [
-              'Test job: "Failed to parse URL from undefined/v1/users". ',
-              "config/test.ts:17:9 reads API_BASE_URL. Passed yesterday; only change: CI cleanup merge. Need: cause + first check.",
+              'Test job: "TypeError: Failed to parse URL from undefined/v1/users". ',
+              "config/test.ts:17:9 reads API_BASE_URL. Passed yesterday; only a CI cleanup merged. Cause, and first check?",
             ],
-            delay_ms: 80,
+            delay_ms: 450,
             model: "claude-haiku-5.5",
-            usage: { input_tokens: 61, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 44 },
+            usage: { input_tokens: 1261, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 44 },
           },
           {
             deltas: [
@@ -108,9 +109,9 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
               "The CI cleanup is the likely cause, since it is the only change since the last passing run.\n\n",
               "Check first: open the diff of that merge and look for API_BASE_URL in the job's env block. If it was removed, put it back and run the job again. Until that run passes, this is a likely cause and not a confirmed one.",
             ],
-            delay_ms: 80,
+            delay_ms: 450,
             model: "claude-haiku-5.5",
-            usage: { input_tokens: 128, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 118 },
+            usage: { input_tokens: 1328, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 118 },
           },
         ],
       });
@@ -120,12 +121,12 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
         auto_complete_ms: 200,
         turn: {
           deltas: [
-            "API_BASE_URL unset in CI; cleanup merge likely removed it. ",
-            "Check: diff of CI env block. Fix: restore var. Unconfirmed until rerun.",
+            "API_BASE_URL unset in CI. Cleanup merge likely removed it.\n",
+            "Check first: diff of the CI env block.\nFix: restore it. Unconfirmed until rerun.",
           ],
-          delay_ms: 450,
+          delay_ms: 700,
           model: "gpt-6.3-astra",
-          usage: { inputTokens: 44, cachedInputTokens: 0, outputTokens: 33, totalTokens: 77 },
+          usage: { inputTokens: 4108, cachedInputTokens: 0, outputTokens: 33, totalTokens: 4141 },
         },
       });
 
@@ -137,12 +138,6 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
         await mockProviderPages(ctx);
         const page = await ctx.newPage();
         await signIn(gateway, page);
-
-        // 1. Connect screen screenshot.
-        await expect(
-          page.getByRole("heading", { level: 1, name: "Connect a model to start" }),
-        ).toBeVisible();
-        await picture(page, "connect");
 
         // Connect Claude.
         const popup1Promise = ctx.waitForEvent("page");
@@ -165,44 +160,79 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
           page.getByRole("button", { name: "Accounts: Claude connected, Codex connected" }),
         ).toBeVisible({ timeout: 10_000 });
 
-        // 2. Ready screen screenshot.
-        await expect(page.getByLabel("Cheap")).toHaveValue("claude:haiku");
-        await expect(page.getByLabel("Smart")).toHaveValue("codex:gpt-6.3-astra");
+        // 1. Ready screenshot (desktop + phone).
+        await expect(page.getByLabel("Cheap model")).toHaveValue("claude:haiku");
+        await expect(page.getByLabel("Smart model")).toHaveValue("codex:gpt-6.3-astra");
         await page.getByLabel("Your prompt").fill(SAMPLE_PROMPT);
         await picture(page, "ready");
 
-        // 3. Running screen screenshot (capture while step 2 is live).
-        await page.getByRole("button", { name: "Run" }).click();
-        await expect(
-          page.getByRole("heading", { level: 2, name: "GPT-6.3-Astra is answering" }),
-        ).toBeVisible({ timeout: 10_000 });
-        await picture(page, "running");
-
-        // 4. Done screen screenshot.
-        await expect(
-          page.getByRole("heading", { level: 2, name: "Written out by Claude Haiku" }),
-        ).toBeVisible({ timeout: 10_000 });
-        await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible();
-        await expect(page.getByText("Smart model: 44 tokens read, 33 written.")).toBeVisible();
-        await picture(page, "done");
-
-        // Verify "What was sent" opens and shows Codex note only on step 2.
-        const items = page.locator("ol.steps > li");
-        await items.nth(0).locator("summary").click();
-        await expect(items.nth(0)).not.toContainText("Codex adds its own instructions");
-        await items.nth(1).locator("summary").click();
-        await expect(items.nth(1)).toContainText(
-          "Codex adds its own instructions, which ZipThink cannot show. They are included in the token count.",
-        );
-
-        // Phone width (390px) screenshot & no horizontal overflow at 360px.
-        await items.nth(0).locator("summary").click();
-        await items.nth(1).locator("summary").click();
         await page.setViewportSize({ width: 390, height: 844 });
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
         ).toBeLessThanOrEqual(0);
-        await picture(page, "phone");
+        await picture(page, "phone-ready");
+        await page.setViewportSize({ width: 1280, height: 820 });
+
+        // 2. Shortening screenshot.
+        await page.getByRole("button", { name: "Run" }).click();
+        await expect(
+          page.getByRole("heading", { level: 2, name: "Claude Haiku is shortening it" }),
+        ).toBeVisible({ timeout: 10_000 });
+        await expect(page.locator("p.in")).toContainText("Test job:");
+        await expect(page.locator("li.flow-step")).toHaveCount(1);
+        await picture(page, "shortening");
+
+        // 3. Thinking screenshot (before first delta from smart model).
+        await expect(
+          page.getByRole("heading", { level: 2, name: /GPT-6\.3-Astra is thinking/ }),
+        ).toBeVisible({ timeout: 10_000 });
+        await expect(page.locator(".mind.big .orb.live.orb-big")).toBeVisible();
+        await expect(page.locator("li.flow-step")).toHaveCount(2);
+        await picture(page, "thinking");
+
+        // 4. Writing screenshot.
+        await expect(
+          page.getByRole("heading", { level: 2, name: "Claude Haiku is writing it out" }),
+        ).toBeVisible({ timeout: 10_000 });
+        await expect(page.locator("li.flow-step")).toHaveCount(3);
+        await picture(page, "writing");
+
+        // 5. Done screenshot.
+        await expect(
+          page.getByRole("heading", { level: 2, name: "Claude Haiku wrote it out" }),
+        ).toBeVisible({ timeout: 10_000 });
+        await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible();
+        await expect(page.getByText(/Smart model:/)).toHaveCount(0);
+        await picture(page, "done");
+
+        // 6. Native <dialog> "What was sent" (Codex step includes its own-instructions note).
+        const sentButtons = page.getByRole("button", { name: "What was sent" });
+        await expect(sentButtons).toHaveCount(3);
+        await sentButtons.nth(0).click();
+        const claudeDialog = page.getByRole("dialog", { name: "Sent to Claude Haiku" });
+        await expect(claudeDialog).toBeVisible();
+        await expect(claudeDialog).not.toContainText("Codex adds its own instructions");
+        await page.keyboard.press("Escape");
+        await expect(claudeDialog).toBeHidden();
+        await expect(sentButtons.nth(0)).toBeFocused();
+
+        await sentButtons.nth(1).click();
+        const codexDialog = page.getByRole("dialog", { name: "Sent to GPT-6.3-Astra" });
+        await expect(codexDialog).toBeVisible();
+        await expect(codexDialog).toContainText(
+          "Codex adds its own instructions, which ZipThink cannot show. They are included in the token count.",
+        );
+        await picture(page, "sent");
+        await codexDialog.getByRole("button", { name: "Close" }).click();
+        await expect(codexDialog).toBeHidden();
+        await expect(sentButtons.nth(1)).toBeFocused();
+
+        // 7. Phone width (390px) done screenshot & 360px overflow check.
+        await page.setViewportSize({ width: 390, height: 844 });
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        ).toBeLessThanOrEqual(0);
+        await picture(page, "phone-done");
 
         await page.setViewportSize({ width: 360, height: 740 });
         expect(
@@ -219,10 +249,16 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
         expect(leaked.ss).not.toContain("API_BASE_URL");
         expect(leaked.href).not.toContain("API_BASE_URL");
 
-        // Dark mode done screenshot.
+        // 8. Dark mode done screenshot.
         await page.emulateMedia({ colorScheme: "dark" });
         await page.setViewportSize({ width: 1280, height: 820 });
         await picture(page, "done-dark");
+
+        // 9. Ask something else clears prompt and returns to centered ready screen.
+        await page.getByRole("button", { name: "Ask something else" }).click();
+        await expect(page.getByRole("heading", { level: 1, name: "What do you want to know?" })).toBeVisible();
+        await expect(page.getByLabel("Your prompt")).toHaveValue("");
+        await expect(page.getByLabel("Your prompt")).toBeFocused();
       } finally {
         await ctx.close();
       }
@@ -231,7 +267,7 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
     }
   });
 
-  test("failure in step 2 keeps step 1, marks step 3 Not run, and renders HTML as plain text", async ({
+  test("failure in step 2 keeps step 1, omits step 3, and renders HTML as plain text", async ({
     page,
   }) => {
     const gateway = await startGateway((c) => c, {
@@ -246,7 +282,7 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
           result_text:
             'Test job: "Failed to parse URL from undefined/v1/users". config/test.ts:17:9 reads API_BASE_URL. <img src=x onerror="window.__zt=1"><script>window.__zt=2</script>',
           model: "claude-haiku-5.5",
-          usage: { input_tokens: 61, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 44 },
+          usage: { input_tokens: 1261, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 44 },
         },
       });
       writeFakeConfig(gateway, "codex", {
@@ -265,13 +301,14 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
 
       await expect(
         page.getByRole("heading", { level: 2, name: "GPT-6.3-Astra did not answer" }),
-      ).toBeVisible({ timeout: 10_000 });
-      await expect(page.getByRole("heading", { level: 2, name: "Not run" })).toBeVisible();
-      await expect(page.getByRole("alert").first()).toBeVisible();
-      await expect(page.locator("ol.steps img")).toHaveCount(0);
-      await expect(page.locator("ol.steps script")).toHaveCount(0);
+      ).toBeAttached({ timeout: 10_000 });
+      await expect(page.getByRole("heading", { level: 2, name: "Not run" })).toHaveCount(0);
+      await expect(page.locator("li.flow-step")).toHaveCount(2);
+      await expect(page.getByRole("alert").first()).toContainText("The run ended here.");
+      await expect(page.locator("ol.flow-steps img")).toHaveCount(0);
+      await expect(page.locator("ol.flow-steps script")).toHaveCount(0);
       expect(await page.evaluate(() => (window as unknown as Record<string, unknown>).__zt)).toBeUndefined();
-      await expect(page.locator("ol.steps")).toContainText('<img src=x onerror="window.__zt=1">');
+      await expect(page.locator("ol.flow-steps")).toContainText('<img src=x onerror="window.__zt=1">');
       await picture(page, "failed");
     } finally {
       await gateway.stop();
@@ -307,7 +344,7 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
       await page.getByRole("button", { name: "Run" }).click();
 
       await expect(
-        page.getByRole("heading", { level: 2, name: "Claude Haiku is shortening your prompt" }),
+        page.getByRole("heading", { level: 2, name: "Claude Haiku is shortening it" }),
       ).toBeVisible();
       await expect.poll(() => readFakeFile(gateway, "claude", "turn.pid")).toBeTruthy();
       const claudePid = Number(readFakeFile(gateway, "claude", "turn.pid")!.trim());
@@ -319,8 +356,8 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
       await expect.poll(() => isPidAlive(claudePid), { timeout: 5_000 }).toBe(false);
 
       // Now pick Codex for both cheap & smart, run, and stop to verify turn/interrupt.
-      await page.getByLabel("Cheap").selectOption("codex:gpt-6-luna");
-      await page.getByLabel("Smart").selectOption("codex:gpt-6.3-astra");
+      await page.getByLabel("Cheap model").selectOption("codex:gpt-6-luna");
+      await page.getByLabel("Smart model").selectOption("codex:gpt-6.3-astra");
       await page.getByRole("button", { name: "Run again" }).click();
 
       await expect(page.getByText("working...")).toBeVisible({ timeout: 10_000 });
