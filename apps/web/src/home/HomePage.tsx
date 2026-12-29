@@ -39,6 +39,7 @@ export function HomePage() {
   const [accounts, setAccounts] = useState<AccountStatus[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [dismissedErrors, setDismissedErrors] = useState<Partial<Record<ProviderId, true>>>({});
   const [busy, setBusy] = useState<ProviderId | "check" | null>(null);
   const [loginView, setLoginView] = useState<ActiveLoginView | null>(null);
   const [claudeCode, setClaudeCode] = useState("");
@@ -59,6 +60,17 @@ export function HomePage() {
       if (!mounted.current) return;
       setAccounts(answer.accounts);
       setLoadError(null);
+      setDismissedErrors((prev) => {
+        let changed = false;
+        const next: Partial<Record<ProviderId, true>> = { ...prev };
+        for (const acct of answer.accounts) {
+          if (prev[acct.id] && (!acct.error || acct.state === "signing_in" || acct.state === "signed_in")) {
+            delete next[acct.id];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
       setLoginView((prev) => {
         if (prev) {
           const current = answer.accounts.find((a) => a.id === prev.provider);
@@ -110,6 +122,7 @@ export function HomePage() {
   const startLogin = useCallback(
     async (provider: ProviderId, method: "browser" | "code") => {
       setActionError(null);
+      setDismissedErrors((prev) => ({ ...prev, [provider]: true }));
       setCopied(false);
       // Open the tab synchronously inside the click handler before awaiting the server.
       const tab = method === "browser" ? window.open("", "_blank") : null;
@@ -282,6 +295,18 @@ export function HomePage() {
     ? accounts?.find((a) => a.id === loginView.provider)
     : undefined;
   const connectAccounts = accounts ? sortAccounts(accounts, CONNECT_ORDER) : [];
+  const rowErrors = accounts
+    ? sortAccounts(accounts, CONNECT_ORDER)
+        .filter(
+          (a) =>
+            a.state !== "signed_in" &&
+            a.state !== "signing_in" &&
+            Boolean(a.error) &&
+            !dismissedErrors[a.id],
+        )
+        .map((a) => formatAccountRowError(a.id, a.error!))
+    : [];
+  const panelAccountError = [actionError, ...rowErrors].filter(Boolean).join(" ") || null;
 
   return (
     <HomeShell headerRight={headerRight} footer={footer} centered={!panelVisible}>
@@ -313,8 +338,10 @@ export function HomePage() {
             {!loginView.url
               ? "This sign-in was started earlier. Start again to get a new page."
               : loginView.method === "code"
-                ? "Enter the code on ChatGPT's page. This page updates by itself. The sign-in page stays valid for 10 minutes."
-                : "The page is open in another tab. This page updates by itself. The sign-in page stays valid for 10 minutes."}
+                ? "This page updates by itself. The sign-in page stays valid for 10 minutes."
+                : loginView.popupBlocked
+                  ? "Open the sign-in page using the link below. This page updates by itself. The sign-in page stays valid for 10 minutes."
+                  : "The page is open in another tab. This page updates by itself. The sign-in page stays valid for 10 minutes."}
           </p>
           <div className="flow">
             {loginView.provider === "claude" ? (
@@ -570,7 +597,7 @@ export function HomePage() {
         <div hidden={!panelVisible}>
           <ThinkPanel
             accounts={accounts}
-            accountError={actionError}
+            accountError={panelAccountError}
             visible={panelVisible}
             onConnect={(provider) => void startLogin(provider, "browser")}
           />

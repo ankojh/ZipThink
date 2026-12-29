@@ -224,7 +224,7 @@ test("closes synchronously opened tab when login request fails", async () => {
   expect(tab.close).toHaveBeenCalledTimes(1);
 });
 
-test("popup blocked renders a clickable link to the provider", async () => {
+test("popup blocked renders a clickable link without claiming another tab opened", async () => {
   setupGateway();
   vi.spyOn(window, "open").mockReturnValue(null);
 
@@ -232,6 +232,7 @@ test("popup blocked renders a clickable link to the provider", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Connect Claude" }));
 
   await screen.findByText(/Your browser blocked the new tab/);
+  expect(screen.queryByText(/The page is open in another tab/i)).toBeNull();
   const link = screen.getByRole("link", { name: "Open the sign-in page" });
   expect(link.getAttribute("href")).toBe(
     "https://platform.claude.com/oauth/authorize?client_id=test",
@@ -381,10 +382,9 @@ test("codex signing-in card keeps clear second button and switches to device cod
 
   await screen.findByText("ABCD-1234");
   expect(
-    screen.getByText(
-      "Enter the code on ChatGPT's page. This page updates by itself. The sign-in page stays valid for 10 minutes.",
-    ),
+    screen.getByText("This page updates by itself. The sign-in page stays valid for 10 minutes."),
   ).toBeTruthy();
+  expect(screen.getAllByText(/Enter (the|this) code on ChatGPT's page/i)).toHaveLength(1);
   expect(screen.getByText(/enable device codes in its security settings/i)).toBeTruthy();
   const openLink = screen.getByRole("link", { name: "Open ChatGPT" });
   expect(openLink.getAttribute("href")).toBe("https://auth.openai.com/codex/device");
@@ -420,6 +420,47 @@ test("expired sign-in explains which provider timed out and that Connect starts 
   expect(
     screen.getByText("Claude sign-in timed out. Select Connect Claude to start again."),
   ).toBeTruthy();
+});
+
+test("second account sign-in error shows on the prompt screen until next Connect", async () => {
+  const server = setupGateway({
+    accounts: [
+      {
+        id: "claude",
+        state: "signed_in",
+        email: "dev@example.test",
+        models: [{ id: "haiku", name: "Claude Haiku" }],
+        cheap: "haiku",
+        smart: "haiku",
+      },
+      {
+        id: "codex",
+        state: "signed_out",
+        models: [],
+        error: "Sign-in did not finish in time. Try again.",
+      },
+    ],
+  });
+  mockWindowOpen();
+
+  render(<App />);
+  await screen.findByRole("heading", { level: 1, name: "What do you want to know?" });
+  expect(
+    screen.getByText("Codex sign-in timed out. Select Connect Codex to start again."),
+  ).toBeTruthy();
+
+  // Connecting Codex again dismisses the error on the prompt screen.
+  fireEvent.click(
+    screen.getByRole("button", { name: "Accounts: Claude connected, Codex not connected" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Connect Codex" }));
+  await screen.findByRole("heading", { level: 1, name: "Finish signing in to Codex" });
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await screen.findByRole("heading", { level: 1, name: "What do you want to know?" });
+  expect(
+    screen.queryByText("Codex sign-in timed out. Select Connect Codex to start again."),
+  ).toBeNull();
+  expect(server.calls).toContain("POST /zipthink/v1/accounts/codex/login");
 });
 
 test("not installed shows exact npm commands and Check again", async () => {

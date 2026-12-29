@@ -22,6 +22,7 @@ body:has(.zt-home) {
   --on-core: light-dark(#f2f8f9, #2b1509);
   --on-core-soft: light-dark(#b3cbd2, #67402a);
   --ember: light-dark(#ff8f5e, #c2430f);
+  --ring: light-dark(#c4511f, #ff8c5a);
   --mid-1: light-dark(#b9dcdd, #5a4a43);
   --mid-2: light-dark(#3f818c, #b98263);
   --tint: light-dark(#e6eff1, #22383f);
@@ -63,11 +64,16 @@ body:has(.zt-home) {
 
 .zt-home a {
   color: inherit;
+  border-radius: 6px;
 }
 
 .zt-home :focus-visible {
-  outline: 3px solid var(--ember);
+  outline: 3px solid var(--ring);
   outline-offset: 3px;
+}
+
+.zt-home .core :focus-visible {
+  outline-color: var(--on-core);
 }
 
 .zt-home h1[tabindex="-1"]:focus,
@@ -98,12 +104,12 @@ body:has(.zt-home) {
 
 .zt-home .top {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px 16px;
+  gap: 16px;
   padding: 22px 32px;
-  border-bottom: 0;
+  border: 0;
 }
 
 .zt-home .brand {
@@ -114,6 +120,7 @@ body:has(.zt-home) {
   font-size: 19px;
   letter-spacing: -0.01em;
   text-decoration: none;
+  border-radius: 10px;
 }
 
 .zt-home .brand svg {
@@ -248,12 +255,14 @@ body:has(.zt-home) {
   margin: 0;
 }
 
+/* Override global styles.css .stage border-top and main margins/widths. */
 .zt-home .stage {
   flex: 1;
   width: 100%;
   max-width: calc(var(--wide) + 40px);
   margin: 0 auto;
   padding: 20px 20px 32px;
+  border-top: 0;
   display: flex;
   flex-direction: column;
 }
@@ -309,11 +318,14 @@ body:has(.zt-home) {
 }
 
 .zt-home .sheet {
+  display: block;
   width: 100%;
   max-width: var(--wide);
   background: var(--sheet);
   border-radius: 34px;
   padding: 28px 32px 22px;
+  align-items: stretch;
+  gap: 0;
 }
 
 .zt-home .sheet.sheet-ways {
@@ -372,6 +384,12 @@ body:has(.zt-home) {
   color: var(--ink);
 }
 
+/* Quiet buttons sitting inside tinted rows need --sheet contrast. */
+.zt-home .way .go.quiet,
+.zt-home .accounts-row .go.quiet {
+  background: var(--sheet);
+}
+
 .zt-home .go.sm {
   font-size: 14px;
   padding: 8px 16px;
@@ -401,6 +419,7 @@ body:has(.zt-home) {
 .zt-home .plain,
 .zt-home .link {
   border: 0;
+  border-radius: 8px;
   background: none;
   padding: 6px 4px;
   font-weight: 550;
@@ -493,6 +512,7 @@ body:has(.zt-home) {
 }
 
 .zt-home .field input[aria-invalid="true"] {
+  border: 0;
   box-shadow: inset 0 0 0 2px var(--bad);
 }
 
@@ -585,12 +605,25 @@ body:has(.zt-home) {
 .zt-home .box {
   width: 100%;
   background: var(--sheet);
+  border: 0;
   border-radius: 34px;
   padding: 26px 30px 22px;
   margin-top: 24px;
   display: grid;
   gap: 14px;
+  align-items: stretch;
   box-shadow: 0 18px 34px light-dark(rgb(18 55 67 / 0.13), rgb(0 0 0 / 0.45));
+}
+
+.zt-home .box:has(textarea:focus-visible),
+.zt-home .sheet:has(textarea:focus-visible) {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.zt-home .box textarea:focus-visible,
+.zt-home .sheet textarea:focus-visible {
+  outline: none;
 }
 
 .zt-home textarea {
@@ -747,6 +780,7 @@ body:has(.zt-home) {
 
 .zt-home summary {
   cursor: pointer;
+  border-radius: 6px;
 }
 
 .zt-home pre {
@@ -787,6 +821,9 @@ body:has(.zt-home) {
   }
 
   .zt-home .top {
+    position: relative;
+    flex-wrap: wrap;
+    gap: 12px 16px;
     padding: 16px 18px;
   }
 
@@ -794,10 +831,6 @@ body:has(.zt-home) {
     padding: 8px 14px;
     gap: 6px 12px;
     font-size: 14px;
-  }
-
-  .zt-home .top {
-    position: relative;
   }
 
   .zt-home .accounts-wrap {
