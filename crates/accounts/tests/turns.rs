@@ -766,3 +766,196 @@ async fn turn_failure_reasons_and_message_sanitization() {
     }
     codex_accounts.shutdown().await;
 }
+
+#[tokio::test]
+async fn codex_cancel_during_delayed_turn_start_sends_interrupt() {
+    let tmp = TempDir::new().unwrap();
+    let codex_dir = tmp.path().join("accounts/codex");
+    write_fake_cfg(
+        &codex_dir,
+        json!({
+            "logged_in": true,
+            "record_turns": true,
+            "turn": {
+                "delay_turn_start_ms": 350,
+                "hang_until_interrupt": true,
+            }
+        }),
+    );
+    let accounts = Accounts::new(make_config(
+        tmp.path(),
+        false,
+        Duration::from_secs(10),
+        tmp.path().join("missing-claude"),
+        fake_bin("fake_codex"),
+    ));
+
+    let stream = accounts
+        .start_turn(TurnRequest {
+            provider: ProviderId::Codex,
+            model: "gpt-6.3-astra".to_owned(),
+            instructions: "inst".to_owned(),
+            input: "cancel-in-gap".to_owned(),
+            allow_empty: false,
+        })
+        .await
+        .unwrap();
+
+    // Wait until `turn/start` has reached the fake server, then drop while
+    // `turn/start` reply is still delayed (350 ms).
+    wait_for_file(&codex_dir.join("turn_calls.json")).await;
+    drop(stream);
+
+    wait_for_file(&codex_dir.join("interrupted_turns.json")).await;
+    let interrupted = read_json(&codex_dir.join("interrupted_turns.json"));
+    let arr = interrupted.as_array().unwrap();
+    assert_eq!(arr.len(), 1);
+    let calls = read_json(&codex_dir.join("turn_calls.json"));
+    assert_eq!(arr[0]["threadId"], calls[0]["thread_id"]);
+    assert!(arr[0]["turnId"].as_str().unwrap().starts_with("turn_"));
+
+    accounts.shutdown().await;
+}
+
+#[tokio::test]
+async fn codex_turn_start_timeout_interrupts_on_late_reply_and_turn_started() {
+    // Subcase A: late `turn/start` response after command timeout triggers interrupt.
+    let tmp = TempDir::new().unwrap();
+    let codex_dir = tmp.path().join("accounts/codex");
+    write_fake_cfg(
+        &codex_dir,
+        json!({
+            "logged_in": true,
+            "record_turns": true,
+            "turn": {
+                "delay_turn_start_ms": 500,
+                "hang_until_interrupt": true,
+            }
+        }),
+    );
+    let mut cfg = make_config(
+        tmp.path(),
+        false,
+        Duration::from_secs(10),
+        tmp.path().join("missing-claude"),
+        fake_bin("fake_codex"),
+    );
+    cfg.command_timeout = Duration::from_millis(250);
+    let accounts = Accounts::new(cfg);
+
+    let mut stream = accounts
+        .start_turn(TurnRequest {
+            provider: ProviderId::Codex,
+            model: "gpt-6.3-astra".to_owned(),
+            instructions: "inst".to_owned(),
+            input: "timeout-late-reply".to_owned(),
+            allow_empty: false,
+        })
+        .await
+        .unwrap();
+    let err = collect_turn(&mut stream).await.unwrap_err();
+    assert_eq!(err.reason, TurnFailureReason::TimedOut);
+
+    wait_for_file(&codex_dir.join("interrupted_turns.json")).await;
+    let interrupted = read_json(&codex_dir.join("interrupted_turns.json"));
+    assert_eq!(interrupted.as_array().unwrap().len(), 1);
+    accounts.shutdown().await;
+
+    // Subcase B: `turn/started` arrives before delayed `turn/start` reply.
+    let tmp2 = TempDir::new().unwrap();
+    let codex_dir2 = tmp2.path().join("accounts/codex");
+    write_fake_cfg(
+        &codex_dir2,
+        json!({
+            "logged_in": true,
+            "record_turns": true,
+            "turn": {
+                "delay_turn_start_ms": 500,
+                "emit_turn_started_before_reply": true,
+                "hang_until_interrupt": true,
+            }
+        }),
+    );
+    let mut cfg2 = make_config(
+        tmp2.path(),
+        false,
+        Duration::from_secs(10),
+        tmp2.path().join("missing-claude"),
+        fake_bin("fake_codex"),
+    );
+    cfg2.command_timeout = Duration::from_millis(250);
+    let accounts2 = Accounts::new(cfg2);
+
+    let mut stream2 = accounts2
+        .start_turn(TurnRequest {
+            provider: ProviderId::Codex,
+            model: "gpt-6.3-astra".to_owned(),
+            instructions: "inst".to_owned(),
+            input: "timeout-turn-started".to_owned(),
+            allow_empty: false,
+        })
+        .await
+        .unwrap();
+    let err2 = collect_turn(&mut stream2).await.unwrap_err();
+    assert_eq!(err2.reason, TurnFailureReason::TimedOut);
+
+    wait_for_file(&codex_dir2.join("interrupted_turns.json")).await;
+    let interrupted2 = read_json(&codex_dir2.join("interrupted_turns.json"));
+    assert_eq!(interrupted2.as_array().unwrap().len(), 1);
+    accounts2.shutdown().await;
+}
+
+#[tokio::test]
+async fn codex_filters_commentary_and_separates_answer_items() {
+    let tmp = TempDir::new().unwrap();
+    let codex_dir = tmp.path().join("accounts/codex");
+    write_fake_cfg(
+        &codex_dir,
+        json!({
+            "logged_in": true,
+            "turn": {
+                "items": [
+                    {
+                        "id": "msg_commentary",
+                        "phase": "commentary",
+                        "deltas": ["Thinking ", "aloud."]
+                    },
+                    {
+                        "id": "msg_no_phase",
+                        "deltas": ["First ", "answer."]
+                    },
+                    {
+                        "id": "msg_final",
+                        "phase": "final_answer",
+                        "deltas": ["Second ", "answer."]
+                    }
+                ]
+            }
+        }),
+    );
+    let accounts = Accounts::new(make_config(
+        tmp.path(),
+        false,
+        Duration::from_secs(10),
+        tmp.path().join("missing-claude"),
+        fake_bin("fake_codex"),
+    ));
+
+    let mut stream = accounts
+        .start_turn(TurnRequest {
+            provider: ProviderId::Codex,
+            model: "gpt-6.3-astra".to_owned(),
+            instructions: "inst".to_owned(),
+            input: "phase test".to_owned(),
+            allow_empty: false,
+        })
+        .await
+        .unwrap();
+    let (deltas, text, _, _) = collect_turn(&mut stream).await.unwrap();
+    let joined = deltas.join("");
+    assert!(!joined.contains("Thinking"));
+    assert!(!text.contains("Thinking"));
+    assert_eq!(text, "First answer.\n\nSecond answer.");
+    assert_eq!(joined, "First answer.\n\nSecond answer.");
+    accounts.shutdown().await;
+}

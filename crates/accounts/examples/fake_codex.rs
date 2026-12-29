@@ -80,6 +80,23 @@ struct TurnScript {
     rpc_error_on_thread_start: Option<String>,
     #[serde(default)]
     rpc_error_on_turn_start: Option<String>,
+    #[serde(default)]
+    delay_turn_start_ms: Option<u64>,
+    #[serde(default)]
+    emit_turn_started_before_reply: bool,
+    #[serde(default)]
+    items: Option<Vec<ScriptedItem>>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+struct ScriptedItem {
+    id: String,
+    #[serde(default)]
+    phase: Option<String>,
+    #[serde(default)]
+    deltas: Vec<String>,
+    #[serde(default)]
+    text: Option<String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -593,19 +610,57 @@ fn main() -> ExitCode {
                     .unwrap()
                     .insert(key.clone(), interrupted.clone());
 
-                send(
-                    &out,
-                    &json!({
-                        "id": id,
-                        "result": {
-                            "turn": {
-                                "id": turn_id,
-                                "items": [],
-                                "status": "inProgress"
+                if script.emit_turn_started_before_reply {
+                    let out_ts = out.clone();
+                    let tid = thread_id.clone();
+                    let trn = turn_id.clone();
+                    let delay = script.delay_turn_start_ms.unwrap_or(0);
+                    thread::spawn(move || {
+                        thread::sleep(Duration::from_millis(delay.min(120)));
+                        send(
+                            &out_ts,
+                            &json!({
+                                "method": "turn/started",
+                                "params": {
+                                    "threadId": tid,
+                                    "turn": {
+                                        "id": trn,
+                                        "items": [],
+                                        "status": "inProgress"
+                                    }
+                                }
+                            }),
+                        );
+                    });
+                }
+
+                let start_delay = script.delay_turn_start_ms;
+                let send_reply = |out_r: &Arc<Mutex<io::Stdout>>, id_r: &Value, turn_r: &str| {
+                    send(
+                        out_r,
+                        &json!({
+                            "id": id_r,
+                            "result": {
+                                "turn": {
+                                    "id": turn_r,
+                                    "items": [],
+                                    "status": "inProgress"
+                                }
                             }
-                        }
-                    }),
-                );
+                        }),
+                    );
+                };
+                if let Some(delay) = start_delay {
+                    let out_r = out.clone();
+                    let id_r = id.clone();
+                    let turn_r = turn_id.clone();
+                    thread::spawn(move || {
+                        thread::sleep(Duration::from_millis(delay));
+                        send_reply(&out_r, &id_r, &turn_r);
+                    });
+                } else {
+                    send_reply(&out, &id, &turn_id);
+                }
 
                 let out_bg = out.clone();
                 let turns_bg = active_turns.clone();
@@ -732,6 +787,87 @@ fn main() -> ExitCode {
                                         "items": [],
                                         "status": "failed",
                                         "error": err_obj,
+                                    }
+                                }
+                            }),
+                        );
+                        turns_bg.lock().unwrap().remove(&key);
+                        return;
+                    }
+
+                    if let Some(delay) = start_delay {
+                        thread::sleep(Duration::from_millis(delay + 20));
+                    }
+
+                    if let Some(items) = script.items {
+                        for item in items {
+                            let mut start_item = json!({
+                                "type": "agentMessage",
+                                "id": item.id,
+                                "text": "",
+                            });
+                            if let Some(ref phase) = item.phase {
+                                start_item["phase"] = json!(phase);
+                            }
+                            send(
+                                &out_bg,
+                                &json!({
+                                    "method": "item/started",
+                                    "params": {
+                                        "threadId": thread_id,
+                                        "turnId": turn_id,
+                                        "startedAtMs": 0,
+                                        "item": start_item,
+                                    }
+                                }),
+                            );
+                            let mut joined = String::new();
+                            for delta in &item.deltas {
+                                joined.push_str(delta);
+                                send(
+                                    &out_bg,
+                                    &json!({
+                                        "method": "item/agentMessage/delta",
+                                        "params": {
+                                            "threadId": thread_id,
+                                            "turnId": turn_id,
+                                            "itemId": item.id,
+                                            "delta": delta,
+                                        }
+                                    }),
+                                );
+                            }
+                            let mut done_item = json!({
+                                "type": "agentMessage",
+                                "id": item.id,
+                                "text": item.text.unwrap_or(joined),
+                            });
+                            if let Some(ref phase) = item.phase {
+                                done_item["phase"] = json!(phase);
+                            }
+                            send(
+                                &out_bg,
+                                &json!({
+                                    "method": "item/completed",
+                                    "params": {
+                                        "threadId": thread_id,
+                                        "turnId": turn_id,
+                                        "completedAtMs": 0,
+                                        "item": done_item,
+                                    }
+                                }),
+                            );
+                        }
+                        send(
+                            &out_bg,
+                            &json!({
+                                "method": "turn/completed",
+                                "params": {
+                                    "threadId": thread_id,
+                                    "turn": {
+                                        "id": turn_id,
+                                        "items": [],
+                                        "status": "completed"
                                     }
                                 }
                             }),

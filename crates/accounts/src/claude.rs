@@ -589,9 +589,11 @@ impl ClaudeManager {
         let input = req.input;
         let allow_empty = req.allow_empty;
         let task_done = done_flag.clone();
+        let task_pid = pid_atomic.clone();
         let task = tokio::spawn(async move {
             run_claude_turn(
                 child,
+                task_pid,
                 stdin,
                 stdout,
                 stderr,
@@ -620,6 +622,7 @@ impl ClaudeManager {
 #[allow(clippy::too_many_arguments)]
 async fn run_claude_turn(
     mut child: Child,
+    pid_atomic: Arc<AtomicU32>,
     stdin: Option<ChildStdin>,
     stdout: ChildStdout,
     stderr: Option<tokio::process::ChildStderr>,
@@ -652,12 +655,14 @@ async fn run_claude_turn(
         tokio::select! {
             _ = &mut cancel_rx => {
                 kill_and_reap(&mut child).await;
+                pid_atomic.store(0, Ordering::Release);
                 if let Some(t) = writer_task.take() { t.abort(); }
                 stderr_task.abort();
                 return;
             }
             _ = tokio::time::sleep_until(deadline) => {
                 kill_and_reap(&mut child).await;
+                pid_atomic.store(0, Ordering::Release);
                 if let Some(t) = writer_task.take() { t.abort(); }
                 stderr_task.abort();
                 break Err(TurnError::from_reason(TurnFailureReason::TimedOut));
@@ -674,6 +679,7 @@ async fn run_claude_turn(
                                     accumulated.push_str(delta);
                                     if tx.send(Ok(TurnEvent::Delta(delta.to_owned()))).await.is_err() {
                                         kill_and_reap(&mut child).await;
+                                        pid_atomic.store(0, Ordering::Release);
                                         if let Some(t) = writer_task.take() { t.abort(); }
                                         stderr_task.abort();
                                         return;
@@ -712,11 +718,21 @@ async fn run_claude_turn(
     }
 
     if let Err(err) = outcome {
+        if pid_atomic.load(Ordering::Acquire) != 0 {
+            kill_and_reap(&mut child).await;
+            pid_atomic.store(0, Ordering::Release);
+        }
         let _ = tx.send(Err(err)).await;
         return;
     }
 
     let status = tokio::time::timeout(Duration::from_secs(3), child.wait()).await;
+    if matches!(status, Ok(Ok(_))) {
+        pid_atomic.store(0, Ordering::Release);
+    } else {
+        kill_and_reap(&mut child).await;
+        pid_atomic.store(0, Ordering::Release);
+    }
     let stderr_bytes = tokio::time::timeout(Duration::from_secs(1), stderr_task)
         .await
         .ok()
@@ -955,5 +971,65 @@ fn map_spawn_error(error: std::io::Error) -> AccountError {
     match error.kind() {
         ErrorKind::NotFound | ErrorKind::PermissionDenied => AccountError::NotInstalled,
         _ => AccountError::ProcessFailed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn claude_turn_zeros_pid_after_reap() {
+        let pid_atomic = Arc::new(AtomicU32::new(0));
+        let done_flag = Arc::new(AtomicBool::new(false));
+        let (tx, mut rx) = mpsc::channel(8);
+        let (cancel_tx, cancel_rx) = oneshot::channel();
+        let dir = std::env::temp_dir().join(format!("zt-pid-test-{}", random_login_id().unwrap()));
+        let prompt_file = PromptFileGuard::create(&dir, "inst").unwrap();
+        let mut command = tokio::process::Command::new("sh");
+        command
+            .args([
+                "-c",
+                r#"printf '%s\n' '{"type":"result","is_error":false,"result":"ok"}'"#,
+            ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .process_group(0)
+            .kill_on_drop(true);
+        let mut child = command.spawn().unwrap();
+        pid_atomic.store(child.id().unwrap(), Ordering::Release);
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take();
+        let pid_check = pid_atomic.clone();
+        let done_check = done_flag.clone();
+        let handle = tokio::spawn(async move {
+            run_claude_turn(
+                child,
+                pid_check,
+                stdin,
+                stdout,
+                stderr,
+                prompt_file,
+                "hi".to_owned(),
+                false,
+                Duration::from_secs(5),
+                tx,
+                cancel_rx,
+            )
+            .await;
+            done_check.store(true, Ordering::Release);
+        });
+        let cancel = TurnCancel::new(cancel_tx, Some(pid_atomic.clone()), done_flag, handle);
+        let ev = rx.recv().await.expect("event").expect("ok");
+        assert!(matches!(ev, TurnEvent::Done { .. }));
+        assert_eq!(
+            pid_atomic.load(Ordering::Acquire),
+            0,
+            "pid_atomic must be 0 immediately after child is waited for"
+        );
+        drop(cancel);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

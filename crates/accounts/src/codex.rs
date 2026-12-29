@@ -6,7 +6,7 @@
 //! so concurrent runs share one app-server safely.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ffi::OsString,
     io::ErrorKind,
     path::PathBuf,
@@ -180,8 +180,24 @@ impl RpcCallError {
 type PendingMap = HashMap<u64, oneshot::Sender<Result<Value, RpcCallError>>>;
 
 enum ThreadNotification {
+    TurnStarted {
+        turn_id: String,
+    },
+    ItemStarted {
+        turn_id: Option<String>,
+        item_id: String,
+        is_commentary: bool,
+    },
+    ItemCompleted {
+        turn_id: Option<String>,
+        item_id: Option<String>,
+        item_type: Option<String>,
+        is_commentary: bool,
+        text: Option<String>,
+    },
     Delta {
         turn_id: Option<String>,
+        item_id: Option<String>,
         text: String,
     },
     TokenUsage {
@@ -204,15 +220,62 @@ enum ThreadNotification {
 
 type ThreadListenerMap = HashMap<String, mpsc::UnboundedSender<ThreadNotification>>;
 
+/// Maps `thread_id` -> `Some(turn_id)` once `turn/interrupt` has been sent
+/// (or `None` while waiting for `turn/start` or `turn/started` to reveal the id).
+type InterruptOnStartMap = HashMap<String, Option<String>>;
+/// Maps timed-out `turn/start` JSON-RPC request ids -> `thread_id`.
+type InterruptOnRpcIdMap = HashMap<u64, String>;
+
 struct CodexProcess {
     stdin: Arc<Mutex<ChildStdin>>,
     pending: Arc<Mutex<PendingMap>>,
     thread_listeners: Arc<Mutex<ThreadListenerMap>>,
-    next_id: AtomicU64,
+    interrupt_on_start: Arc<Mutex<InterruptOnStartMap>>,
+    interrupt_on_rpc_id: Arc<Mutex<InterruptOnRpcIdMap>>,
+    next_id: Arc<AtomicU64>,
     alive: Arc<AtomicBool>,
     child: Arc<Mutex<OwnedChild>>,
     reader: JoinHandle<()>,
     stderr: JoinHandle<()>,
+}
+
+async fn send_interrupt_once(
+    stdin: &Arc<Mutex<ChildStdin>>,
+    alive: &Arc<AtomicBool>,
+    next_id: &Arc<AtomicU64>,
+    interrupt_on_start: &Arc<Mutex<InterruptOnStartMap>>,
+    thread_id: &str,
+    turn_id: &str,
+) {
+    if !alive.load(Ordering::Acquire) {
+        return;
+    }
+    let should_send = {
+        let mut map = interrupt_on_start.lock().await;
+        match map.get(thread_id) {
+            Some(Some(existing)) if existing == turn_id => false,
+            _ => {
+                map.insert(thread_id.to_owned(), Some(turn_id.to_owned()));
+                true
+            }
+        }
+    };
+    if !should_send {
+        return;
+    }
+    let id = next_id.fetch_add(1, Ordering::Relaxed);
+    let Ok(mut line) = serde_json::to_vec(&json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "turn/interrupt",
+        "params": { "threadId": thread_id, "turnId": turn_id },
+    })) else {
+        return;
+    };
+    line.push(b'\n');
+    let mut guard = stdin.lock().await;
+    let _ = guard.write_all(&line).await;
+    let _ = guard.flush().await;
 }
 
 impl CodexProcess {
@@ -221,6 +284,16 @@ impl CodexProcess {
         method: &str,
         params: Value,
         timeout: Duration,
+    ) -> Result<Value, RpcCallError> {
+        self.call_raw_for_turn(method, params, timeout, None).await
+    }
+
+    async fn call_raw_for_turn(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        interrupt_thread_on_timeout: Option<&str>,
     ) -> Result<Value, RpcCallError> {
         if !self.alive.load(Ordering::Acquire) {
             return Err(RpcCallError::plain(AccountError::ProcessFailed));
@@ -259,6 +332,13 @@ impl CodexProcess {
             Err(_) => {
                 let mut pending = self.pending.lock().await;
                 pending.remove(&id);
+                if let Some(thread_id) = interrupt_thread_on_timeout {
+                    let mut by_thread = self.interrupt_on_start.lock().await;
+                    by_thread.entry(thread_id.to_owned()).or_insert(None);
+                    drop(by_thread);
+                    let mut by_rpc = self.interrupt_on_rpc_id.lock().await;
+                    by_rpc.insert(id, thread_id.to_owned());
+                }
                 Err(RpcCallError::plain(AccountError::TimedOut))
             }
         }
@@ -290,8 +370,31 @@ impl CodexProcess {
         stdin.flush().await.map_err(|_| AccountError::ProcessFailed)
     }
 
+    async fn mark_interrupt_on_start(&self, thread_id: &str) {
+        let mut map = self.interrupt_on_start.lock().await;
+        map.entry(thread_id.to_owned()).or_insert(None);
+    }
+
+    async fn clear_interrupt_on_start(&self, thread_id: &str) {
+        let mut map = self.interrupt_on_start.lock().await;
+        map.remove(thread_id);
+    }
+
     async fn interrupt_turn(&self, thread_id: &str, turn_id: &str) {
         if !self.alive.load(Ordering::Acquire) {
+            return;
+        }
+        let should_send = {
+            let mut map = self.interrupt_on_start.lock().await;
+            match map.get(thread_id) {
+                Some(Some(existing)) if existing == turn_id => false,
+                _ => {
+                    map.insert(thread_id.to_owned(), Some(turn_id.to_owned()));
+                    true
+                }
+            }
+        };
+        if !should_send {
             return;
         }
         let _ = self
@@ -318,6 +421,10 @@ impl CodexProcess {
             for (_, tx) in listeners.drain() {
                 let _ = tx.send(ThreadNotification::ProcessDied);
             }
+        }
+        {
+            self.interrupt_on_start.lock().await.clear();
+            self.interrupt_on_rpc_id.lock().await.clear();
         }
         let mut child = self.child.lock().await;
         child.kill_and_reap().await;
@@ -406,10 +513,18 @@ impl CodexManager {
 
         let pending: Arc<Mutex<PendingMap>> = Arc::new(Mutex::new(HashMap::new()));
         let thread_listeners: Arc<Mutex<ThreadListenerMap>> = Arc::new(Mutex::new(HashMap::new()));
+        let interrupt_on_start: Arc<Mutex<InterruptOnStartMap>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let interrupt_on_rpc_id: Arc<Mutex<InterruptOnRpcIdMap>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let next_id = Arc::new(AtomicU64::new(1));
         let alive = Arc::new(AtomicBool::new(true));
         let login = self.login.clone();
         let reader_pending = pending.clone();
         let reader_listeners = thread_listeners.clone();
+        let reader_interrupt_start = interrupt_on_start.clone();
+        let reader_interrupt_rpc = interrupt_on_rpc_id.clone();
+        let reader_next_id = next_id.clone();
         let reader_alive = alive.clone();
         let reader_stdin = stdin.clone();
         let reader = tokio::spawn(async move {
@@ -438,7 +553,17 @@ impl CodexManager {
                                 }
                             });
                         } else {
-                            dispatch_notification(method, &value, &login, &reader_listeners).await;
+                            dispatch_notification(
+                                method,
+                                &value,
+                                &login,
+                                &reader_listeners,
+                                &reader_interrupt_start,
+                                &reader_stdin,
+                                &reader_alive,
+                                &reader_next_id,
+                            )
+                            .await;
                         }
                     } else if let Some(id) = value.get("id").and_then(Value::as_u64) {
                         let sender = {
@@ -459,6 +584,39 @@ impl CodexManager {
                                 let result = value.get("result").cloned().unwrap_or(Value::Null);
                                 let _ = tx.send(Ok(result));
                             }
+                        } else {
+                            let timed_out_thread = {
+                                let mut map = reader_interrupt_rpc.lock().await;
+                                map.remove(&id)
+                            };
+                            if let Some(thread_id) = timed_out_thread {
+                                if let Some(turn_id) = value
+                                    .get("result")
+                                    .and_then(|r| r.get("turn"))
+                                    .and_then(|t| t.get("id"))
+                                    .and_then(Value::as_str)
+                                    .filter(|s| !s.is_empty())
+                                    .map(str::to_owned)
+                                {
+                                    let stdin_bg = reader_stdin.clone();
+                                    let alive_bg = reader_alive.clone();
+                                    let next_id_bg = reader_next_id.clone();
+                                    let int_map = reader_interrupt_start.clone();
+                                    tokio::spawn(async move {
+                                        send_interrupt_once(
+                                            &stdin_bg,
+                                            &alive_bg,
+                                            &next_id_bg,
+                                            &int_map,
+                                            &thread_id,
+                                            &turn_id,
+                                        )
+                                        .await;
+                                    });
+                                } else {
+                                    reader_interrupt_start.lock().await.remove(&thread_id);
+                                }
+                            }
                         }
                     }
                 }
@@ -476,6 +634,10 @@ impl CodexManager {
                     let _ = tx.send(ThreadNotification::ProcessDied);
                 }
             }
+            {
+                reader_interrupt_start.lock().await.clear();
+                reader_interrupt_rpc.lock().await.clear();
+            }
             let mut state = login.lock().await;
             if state.active.take().is_some() {
                 state.last_error = Some(AccountError::ProcessFailed);
@@ -486,7 +648,9 @@ impl CodexManager {
             stdin,
             pending,
             thread_listeners,
-            next_id: AtomicU64::new(1),
+            interrupt_on_start,
+            interrupt_on_rpc_id,
+            next_id,
             alive,
             child: Arc::new(Mutex::new(OwnedChild::new(child))),
             reader,
@@ -926,11 +1090,16 @@ impl CodexManager {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn dispatch_notification(
     method: &str,
     value: &Value,
     login: &Arc<Mutex<LoginState>>,
     listeners: &Arc<Mutex<ThreadListenerMap>>,
+    interrupt_on_start: &Arc<Mutex<InterruptOnStartMap>>,
+    stdin: &Arc<Mutex<ChildStdin>>,
+    alive: &Arc<AtomicBool>,
+    next_id: &Arc<AtomicU64>,
 ) {
     let Some(params) = value.get("params") else {
         return;
@@ -953,6 +1122,108 @@ async fn dispatch_notification(
                 }
             }
         }
+        "turn/started" => {
+            let Some(thread_id) = params.get("threadId").and_then(Value::as_str) else {
+                return;
+            };
+            let Some(turn_id) = params
+                .get("turn")
+                .and_then(|t| t.get("id"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            else {
+                return;
+            };
+            let should_interrupt = interrupt_on_start.lock().await.contains_key(thread_id);
+            if should_interrupt {
+                let stdin_bg = stdin.clone();
+                let alive_bg = alive.clone();
+                let next_id_bg = next_id.clone();
+                let int_map = interrupt_on_start.clone();
+                let tid = thread_id.to_owned();
+                let turn = turn_id.to_owned();
+                tokio::spawn(async move {
+                    send_interrupt_once(&stdin_bg, &alive_bg, &next_id_bg, &int_map, &tid, &turn)
+                        .await;
+                });
+            }
+            let sender = {
+                let map = listeners.lock().await;
+                map.get(thread_id).cloned()
+            };
+            if let Some(tx) = sender {
+                let _ = tx.send(ThreadNotification::TurnStarted {
+                    turn_id: turn_id.to_owned(),
+                });
+            }
+        }
+        "item/started" => {
+            let Some(thread_id) = params.get("threadId").and_then(Value::as_str) else {
+                return;
+            };
+            let Some(item) = params.get("item") else {
+                return;
+            };
+            if item.get("type").and_then(Value::as_str) != Some("agentMessage") {
+                return;
+            }
+            let Some(item_id) = item
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            else {
+                return;
+            };
+            let is_commentary = item.get("phase").and_then(Value::as_str) == Some("commentary");
+            let turn_id = params
+                .get("turnId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let sender = {
+                let map = listeners.lock().await;
+                map.get(thread_id).cloned()
+            };
+            if let Some(tx) = sender {
+                let _ = tx.send(ThreadNotification::ItemStarted {
+                    turn_id,
+                    item_id: item_id.to_owned(),
+                    is_commentary,
+                });
+            }
+        }
+        "item/completed" => {
+            let Some(thread_id) = params.get("threadId").and_then(Value::as_str) else {
+                return;
+            };
+            let Some(item) = params.get("item") else {
+                return;
+            };
+            let item_type = item.get("type").and_then(Value::as_str).map(str::to_owned);
+            let item_id = item
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let is_commentary = item.get("phase").and_then(Value::as_str) == Some("commentary");
+            let text = item.get("text").and_then(Value::as_str).map(str::to_owned);
+            let turn_id = params
+                .get("turnId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let sender = {
+                let map = listeners.lock().await;
+                map.get(thread_id).cloned()
+            };
+            if let Some(tx) = sender {
+                let _ = tx.send(ThreadNotification::ItemCompleted {
+                    turn_id,
+                    item_id,
+                    item_type,
+                    is_commentary,
+                    text,
+                });
+            }
+        }
         "item/agentMessage/delta" => {
             let Some(thread_id) = params.get("threadId").and_then(Value::as_str) else {
                 return;
@@ -964,6 +1235,11 @@ async fn dispatch_notification(
                 .get("turnId")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
+            let item_id = params
+                .get("itemId")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
             let sender = {
                 let map = listeners.lock().await;
                 map.get(thread_id).cloned()
@@ -971,6 +1247,7 @@ async fn dispatch_notification(
             if let Some(tx) = sender {
                 let _ = tx.send(ThreadNotification::Delta {
                     turn_id,
+                    item_id,
                     text: delta.to_owned(),
                 });
             }
@@ -1023,6 +1300,7 @@ async fn dispatch_notification(
             let Some(thread_id) = params.get("threadId").and_then(Value::as_str) else {
                 return;
             };
+            interrupt_on_start.lock().await.remove(thread_id);
             let Some(turn) = params.get("turn") else {
                 return;
             };
@@ -1065,7 +1343,7 @@ async fn run_codex_turn(
     tx: mpsc::Sender<Result<TurnEvent, TurnError>>,
     mut cancel_rx: oneshot::Receiver<()>,
 ) {
-    let start_call = proc.call_raw(
+    let start_call = proc.call_raw_for_turn(
         "turn/start",
         json!({
             "threadId": thread_id,
@@ -1073,11 +1351,52 @@ async fn run_codex_turn(
             "input": [{ "type": "text", "text": input }],
         }),
         cmd_timeout,
+        Some(&thread_id),
     );
     tokio::pin!(start_call);
 
     let turn_id = tokio::select! {
         _ = &mut cancel_rx => {
+            // Mark thread for interrupt before awaiting so any `turn/started`
+            // notification or late `turn/start` answer leads to `turn/interrupt`.
+            proc.mark_interrupt_on_start(&thread_id).await;
+            let cancel_deadline = Instant::now() + cmd_timeout;
+            let mut found_turn_id: Option<String> = None;
+            loop {
+                tokio::select! {
+                    _ = tokio::time::sleep_until(cancel_deadline) => break,
+                    res = &mut start_call => {
+                        match res {
+                            Ok(resp) => {
+                                found_turn_id = resp
+                                    .get("turn")
+                                    .and_then(|t| t.get("id"))
+                                    .and_then(Value::as_str)
+                                    .filter(|s| !s.is_empty())
+                                    .map(str::to_owned);
+                            }
+                            Err(err) if err.kind != AccountError::TimedOut => {
+                                proc.clear_interrupt_on_start(&thread_id).await;
+                            }
+                            Err(_) => {}
+                        }
+                        break;
+                    }
+                    notif = notif_rx.recv() => {
+                        match notif {
+                            Some(ThreadNotification::TurnStarted { turn_id }) => {
+                                found_turn_id = Some(turn_id);
+                                break;
+                            }
+                            Some(ThreadNotification::ProcessDied) | None => break,
+                            Some(_) => {}
+                        }
+                    }
+                }
+            }
+            if let Some(tid) = found_turn_id {
+                proc.interrupt_turn(&thread_id, &tid).await;
+            }
             proc.thread_listeners.lock().await.remove(&thread_id);
             return;
         }
@@ -1105,6 +1424,9 @@ async fn run_codex_turn(
         }
     };
 
+    let mut commentary_items: HashSet<String> = HashSet::new();
+    let mut last_answer_item_id: Option<String> = None;
+    let mut completed_answer_texts: Vec<String> = Vec::new();
     let mut accumulated = String::new();
     let mut last_usage: Option<TurnUsage> = None;
     let mut last_error: Option<Value> = None;
@@ -1125,9 +1447,60 @@ async fn run_codex_turn(
                     break Some(Err(TurnError::from_reason(TurnFailureReason::ProviderError)));
                 };
                 match notif {
-                    ThreadNotification::Delta { turn_id: tid, text } => {
+                    ThreadNotification::TurnStarted { .. } => {}
+                    ThreadNotification::ItemStarted { turn_id: tid, item_id, is_commentary } => {
                         if tid.as_deref().is_some_and(|id| id != turn_id) {
                             continue;
+                        }
+                        if is_commentary {
+                            commentary_items.insert(item_id);
+                        }
+                    }
+                    ThreadNotification::ItemCompleted {
+                        turn_id: tid,
+                        item_id,
+                        item_type,
+                        is_commentary,
+                        text,
+                    } => {
+                        if tid.as_deref().is_some_and(|id| id != turn_id) {
+                            continue;
+                        }
+                        if item_type.as_deref() == Some("agentMessage") {
+                            if is_commentary {
+                                if let Some(id) = item_id {
+                                    commentary_items.insert(id);
+                                }
+                            } else if let Some(t) = text
+                                && !t.is_empty()
+                            {
+                                completed_answer_texts.push(t);
+                            }
+                        }
+                    }
+                    ThreadNotification::Delta { turn_id: tid, item_id, text } => {
+                        if tid.as_deref().is_some_and(|id| id != turn_id) {
+                            continue;
+                        }
+                        if let Some(ref iid) = item_id {
+                            if commentary_items.contains(iid) {
+                                continue;
+                            }
+                            let needs_sep = last_answer_item_id
+                                .as_deref()
+                                .is_some_and(|prev| prev != iid.as_str())
+                                && !accumulated.is_empty()
+                                && !accumulated.ends_with("\n\n");
+                            last_answer_item_id = Some(iid.clone());
+                            if needs_sep {
+                                let sep_chunk = format!("\n\n{text}");
+                                accumulated.push_str(&sep_chunk);
+                                if tx.send(Ok(TurnEvent::Delta(sep_chunk))).await.is_err() {
+                                    proc.interrupt_turn(&thread_id, &turn_id).await;
+                                    break None;
+                                }
+                                continue;
+                            }
                         }
                         accumulated.push_str(&text);
                         if tx.send(Ok(TurnEvent::Delta(text))).await.is_err() {
@@ -1156,7 +1529,12 @@ async fn run_codex_turn(
                         match status.as_str() {
                             "completed" => {
                                 let final_text = if accumulated.is_empty() {
-                                    extract_completed_items_text(items.as_deref())
+                                    let from_items = extract_completed_items_text(items.as_deref());
+                                    if from_items.is_empty() {
+                                        completed_answer_texts.join("\n\n")
+                                    } else {
+                                        from_items
+                                    }
                                 } else {
                                     accumulated
                                 };
@@ -1211,15 +1589,17 @@ fn extract_completed_items_text(items: Option<&[Value]>) -> String {
     let Some(items) = items else {
         return String::new();
     };
-    let mut out = String::new();
+    let mut parts: Vec<&str> = Vec::new();
     for item in items {
         if item.get("type").and_then(Value::as_str) == Some("agentMessage")
+            && item.get("phase").and_then(Value::as_str) != Some("commentary")
             && let Some(text) = item.get("text").and_then(Value::as_str)
+            && !text.is_empty()
         {
-            out.push_str(text);
+            parts.push(text);
         }
     }
-    out
+    parts.join("\n\n")
 }
 
 fn classify_codex_turn_error(error: Option<&Value>) -> TurnError {
