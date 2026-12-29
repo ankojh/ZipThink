@@ -4,6 +4,7 @@ import { Page } from "../app/Page";
 import { Link } from "../app/router";
 import { useSession } from "../app/SessionProvider";
 import { HomeShell } from "./HomeShell";
+import { ThinkPanel } from "./ThinkPanel";
 import {
   describeAccountError,
   isSafeLoginUrl,
@@ -26,7 +27,8 @@ const POLL_INTERVAL_MS = 2000;
 
 /**
  * Local home screen: connects Claude and Codex via their official CLIs, shows
- * live sign-in progress, and renders account chips in the header.
+ * live sign-in progress, renders account chips in the header, and hosts the
+ * prompt and live 3-step run screen once an account is connected.
  */
 export function HomePage() {
   const { api } = useSession();
@@ -509,22 +511,11 @@ export function HomePage() {
           </div>
         </Page>
       ) : anyConnected ? (
-        <Page title="ZipThink">
-          {actionError && (
-            <p role="alert" className="error small">
-              {actionError}
-            </p>
-          )}
-          <p className="muted">
-            Your account is connected. The prompt screen comes next; until then, you can send
-            prompts in the existing playground.
-          </p>
-          <div>
-            <Link href="/playground" className="btn primary">
-              Open playground
-            </Link>
-          </div>
-        </Page>
+        <ThinkPanel
+          accounts={accounts}
+          accountError={actionError}
+          onConnect={(provider) => void startLogin(provider, "browser")}
+        />
       ) : (
         <Page title="Connect a model to start">
           <p className="muted">One is enough. Connect both to mix them.</p>

@@ -38,6 +38,17 @@ body:has(.zt-home) {
   font: inherit;
   color: inherit;
 }
+.zt-home .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .zt-home .frame {
   width: 100%;
   min-height: 100%;
@@ -189,10 +200,12 @@ body:has(.zt-home) {
 }
 .zt-home .pick {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   font-size: 14px;
   color: var(--muted);
+  max-width: 100%;
 }
 .zt-home .pick select {
   border: 1px solid var(--line);
@@ -200,6 +213,8 @@ body:has(.zt-home) {
   border-radius: 7px;
   padding: 5px 8px;
   color: var(--ink);
+  min-width: 0;
+  max-width: 100%;
 }
 .zt-home .field {
   display: grid;
@@ -260,6 +275,10 @@ body:has(.zt-home) {
   color: var(--bad);
   border-width: 2px;
 }
+.zt-home .step.stopped .n {
+  border-color: var(--muted);
+  color: var(--muted);
+}
 .zt-home .step.wait {
   color: var(--muted);
 }
@@ -292,6 +311,12 @@ body:has(.zt-home) {
   border-radius: var(--radius);
   padding: 16px;
 }
+.zt-home .step-note {
+  margin-top: 6px;
+}
+.zt-home .step-actions {
+  margin-top: 10px;
+}
 .zt-home details {
   margin-top: 8px;
   font-size: 14px;
@@ -315,12 +340,25 @@ body:has(.zt-home) {
   border: 0;
   padding: 0;
 }
+.zt-home .error[tabindex="-1"]:focus {
+  outline: none;
+}
 .zt-home .caret {
   display: inline-block;
   width: 8px;
   height: 1.05em;
   background: var(--accent);
   vertical-align: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .zt-home .caret {
+    animation: zt-home-blink 1.1s steps(1) infinite;
+  }
+}
+@keyframes zt-home-blink {
+  50% {
+    opacity: 0;
+  }
 }
 .zt-home .advanced-list {
   list-style: none;

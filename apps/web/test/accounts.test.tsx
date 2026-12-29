@@ -405,7 +405,8 @@ test("connected account shows header chip with email and Disconnect", async () =
   render(<App />);
   await screen.findByText("dev@example.test");
   expect(screen.getByText("Connected")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Open playground" })).toBeTruthy();
+  expect(screen.getByLabelText("Your prompt")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Run" })).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
   await waitFor(() => expect(server.calls).toContain("DELETE /zipthink/v1/accounts/claude"));
