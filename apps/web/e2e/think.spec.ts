@@ -150,7 +150,7 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
 
         // Connect Codex via header chip.
         const popup2Promise = ctx.waitForEvent("page");
-        await page.getByRole("button", { name: "Connect" }).click();
+        await page.getByRole("button", { name: "Connect", exact: true }).click();
         const popup2 = await popup2Promise;
         await popup2.close();
         await expect(page.getByText("cody@example.test")).toBeVisible({ timeout: 10_000 });
