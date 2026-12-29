@@ -15,8 +15,8 @@ passed to the CLI. ZipThink trims whitespace from both ends of your prompt.
 
 1. **Shorten.** The cheap model gets your original prompt and the instructions
    in `prompts/simple/shorten.1.md`. If the result is blank or at least as long
-   as the original in UTF-8 bytes, ZipThink shows *Already short, so your prompt
-   was sent as it is.*
+   as the original in UTF-8 bytes, ZipThink shows **kept it as it is** with
+   *already short* and omits token counts.
 2. **Answer.** The smart model gets the shorter prompt (or the original when
    ZipThink kept it) and `prompts/simple/think.1.md`. It writes a brief answer.
 3. **Write out.** The cheap model gets **your original prompt and the short
@@ -24,9 +24,10 @@ passed to the CLI. ZipThink trims whitespace from both ends of your prompt.
    answer** to copy the finished response, or **Ask something else** to start
    over with an empty prompt.
 
-After a run starts, ZipThink folds a prompt longer than 6 lines, and folds a
-completed shortened prompt or short answer longer than 14 lines, with **Show
-all** and **Show less**. Streaming text stays open while it streams, and the
+After a run starts, ZipThink folds a prompt longer than 9 lines down to 6, and
+folds a completed shortened prompt or short answer longer than 18 lines down to
+14, with **Show all** and **Show less**. Focusing a folded prompt after the run
+unfolds it for editing. Streaming text stays open while it streams, and the
 final answer is never folded.
 
 ZipThink displays model output as plain text. Codex adds its own instructions

@@ -16,6 +16,7 @@ import {
   buildModelOptions,
   createInitialRunState,
   describeThinkError,
+  formatDurationMs,
   formatStepMeta,
   hasStepStarted,
   loadStoredModels,
@@ -37,8 +38,8 @@ interface ThinkPanelProps {
 }
 
 const BOTTOM_THRESHOLD_PX = 80;
-const PROMPT_FOLD_LINES = 6;
-const STEP_FOLD_LINES = 14;
+const PROMPT_FOLD_THRESHOLD_LINES = 9;
+const STEP_FOLD_THRESHOLD_LINES = 18;
 
 function isNearBottom(): boolean {
   const doc = document.documentElement;
@@ -227,16 +228,16 @@ export function ThinkPanel({
   const showStep2 = hasStepStarted(step2);
 
   // Measure folding only after a run starts (prompt) or once a step stops streaming.
-  const promptOverflow = useLineOverflow(textareaRef, PROMPT_FOLD_LINES, !isIdle, prompt);
+  const promptOverflow = useLineOverflow(textareaRef, PROMPT_FOLD_THRESHOLD_LINES, !isIdle, prompt);
   const step0Overflow = useLineOverflow(
     step0TextRef,
-    STEP_FOLD_LINES,
+    STEP_FOLD_THRESHOLD_LINES,
     showStep0 && step0.status !== "live" && step0.text.length > 0,
     step0.text,
   );
   const step1Overflow = useLineOverflow(
     step1TextRef,
-    STEP_FOLD_LINES,
+    STEP_FOLD_THRESHOLD_LINES,
     showStep1 && step1.status !== "live" && step1.text.length > 0,
     step1.text,
   );
@@ -248,6 +249,13 @@ export function ThinkPanel({
   useLayoutEffect(() => {
     onIdleChange?.(isIdle);
   }, [isIdle, onIdleChange]);
+
+  // Show the start of a folded prompt rather than leaving it scrolled to the caret.
+  useLayoutEffect(() => {
+    if (promptFolded && textareaRef.current) {
+      textareaRef.current.scrollTop = 0;
+    }
+  }, [promptFolded]);
 
   // FLIP glide when the centered idle sheet moves up on Run (transform only).
   useLayoutEffect(() => {
@@ -674,6 +682,11 @@ export function ThinkPanel({
               readOnly={running}
               aria-describedby={state.formError ? "zt-form-error" : undefined}
               onChange={(e) => setPrompt(e.target.value)}
+              onFocus={() => {
+                if (!isIdle && !running && promptFolded) {
+                  setPromptExpanded(true);
+                }
+              }}
               onKeyDown={handleTextareaKeyDown}
             />
           </div>
@@ -755,10 +768,15 @@ export function ThinkPanel({
                   <h2>
                     <b>{modelName(step0)}</b> {stepVerb(step0)}
                   </h2>
-                  {step0.status === "done" && step0.note === "kept_original" && (
-                    <span className="num">Already short, so your prompt was sent as it is.</span>
+                  {step0.status === "done" && step0.note === "kept_original" ? (
+                    <span className="num">
+                      {step0.ms !== null
+                        ? `already short · ${formatDurationMs(step0.ms)}`
+                        : "already short"}
+                    </span>
+                  ) : (
+                    meta0 && <span className="num">{meta0}</span>
                   )}
-                  {meta0 && <span className="num">{meta0}</span>}
                   {step0.sent && (
                     <button
                       type="button"

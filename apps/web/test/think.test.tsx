@@ -660,7 +660,8 @@ test("omitted usage never shows zero and kept_original displays note in taper", 
   });
   fireEvent.click(screen.getByRole("button", { name: "Run" }));
 
-  await screen.findByText("Already short, so your prompt was sent as it is.");
+  await screen.findByRole("heading", { level: 2, name: "Claude Haiku 5.5 kept it as it is" });
+  expect(screen.getByText("already short · 0.4 s")).toBeTruthy();
   expect(screen.queryByText(/tokens/)).toBeNull();
   expect(screen.queryByText(/Smart model:/)).toBeNull();
 });
@@ -1192,29 +1193,100 @@ test("reduced motion skips the Run glide animation", async () => {
   expect(animateSpy).not.toHaveBeenCalled();
 });
 
-test("long prompt and completed steps fold with Show all / Show less; streaming steps and final answer never fold", async () => {
+test("long prompt (>9 lines) and completed steps (>18 lines) fold with Show all / Show less; scroll resets to top and focus after run unfolds prompt", async () => {
   const scrollHeightSpy = vi
     .spyOn(HTMLElement.prototype, "scrollHeight", "get")
     .mockImplementation(function (this: HTMLElement) {
-      if (this.id === "zt-prompt") return 400;
-      if (this.classList.contains("in")) return 800;
-      if (this.classList.contains("back")) return 800;
-      if (this.classList.contains("answer")) return 1200;
+      const text =
+        this instanceof HTMLTextAreaElement ? this.value : (this.textContent ?? "");
+      const lines = text.split("\n").length;
+      if (this.id === "zt-prompt") return lines * 25.5;
+      if (this.classList.contains("in")) return lines * 25.5;
+      if (this.classList.contains("back")) return lines * 25.5;
+      if (this.classList.contains("answer")) return lines * 25.5;
       return 0;
     });
 
-  const sse = controllableSse();
-  setupServer({ onThink: () => sse.response });
+  let sse = controllableSse();
+  setupServer({
+    onThink: () => {
+      sse = controllableSse();
+      return sse.response;
+    },
+  });
 
   render(<App />);
-  const textarea = await screen.findByLabelText("Your prompt");
-  fireEvent.change(textarea, { target: { value: "Line\n".repeat(12) } });
+  const textarea = (await screen.findByLabelText("Your prompt")) as HTMLTextAreaElement;
+  // 8 lines must NOT fold (threshold is >9 lines).
+  fireEvent.change(textarea, { target: { value: Array(8).fill("Line").join("\n") } });
+  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+  await act(async () => {
+    sse.send("step_started", {
+      step: "shorten",
+      account: "claude",
+      model: "haiku",
+      instructions: "S",
+      input: "p",
+    });
+    sse.send("step_done", {
+      step: "shorten",
+      text: "short",
+      model: "haiku",
+      usage: null,
+      ms: 100,
+      note: null,
+    });
+    sse.send("step_started", {
+      step: "think",
+      account: "codex",
+      model: "gpt-6.3-astra",
+      instructions: "T",
+      input: "short",
+    });
+    sse.send("step_done", {
+      step: "think",
+      text: "brief",
+      model: "gpt-6.3-astra",
+      usage: null,
+      ms: 100,
+      note: null,
+    });
+    sse.send("step_started", {
+      step: "expand",
+      account: "claude",
+      model: "haiku",
+      instructions: "E",
+      input: "brief",
+    });
+    sse.send("step_done", {
+      step: "expand",
+      text: "final",
+      model: "haiku",
+      usage: null,
+      ms: 100,
+      note: null,
+    });
+    sse.send("done", {});
+  });
+  await screen.findByRole("button", { name: "Ask something else" });
+  expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+
+  // Start a new run with 12-line prompt (above 9 -> folds to 6) and scrolled caret.
+  fireEvent.click(screen.getByRole("button", { name: "Ask something else" }));
+  const longPrompt = Array(12).fill("Line").join("\n");
+  fireEvent.change(textarea, { target: { value: longPrompt } });
+  textarea.scrollTop = 180;
   expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "Run" }));
-  // Prompt folds once run starts.
   const promptToggle = await screen.findByRole("button", { name: "Show all" });
   expect(promptToggle.getAttribute("aria-expanded")).toBe("false");
+  expect(textarea.scrollTop).toBe(0);
+  // Focusing while running (readOnly) keeps it folded.
+  fireEvent.focus(textarea);
+  expect(screen.getByRole("button", { name: "Show all" }).getAttribute("aria-expanded")).toBe("false");
+
   fireEvent.click(promptToggle);
   expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Show less" }));
@@ -1229,15 +1301,15 @@ test("long prompt and completed steps fold with Show all / Show less; streaming 
       instructions: "S",
       input: "p",
     });
-    sse.send("delta", { step: "shorten", text: "Line\n".repeat(20) });
+    sse.send("delta", { step: "shorten", text: Array(22).fill("Short").join("\n") });
   });
   expect(screen.getAllByRole("button", { name: "Show all" })).toHaveLength(1);
 
-  // Once step 0 finishes, it folds too.
+  // Step 0 with 22 lines (>18) folds; step 1 with 16 lines (<=18) does NOT fold; final answer (30) NEVER folds.
   await act(async () => {
     sse.send("step_done", {
       step: "shorten",
-      text: "Line\n".repeat(20),
+      text: Array(22).fill("Short").join("\n"),
       model: "haiku",
       usage: null,
       ms: 300,
@@ -1252,7 +1324,7 @@ test("long prompt and completed steps fold with Show all / Show less; streaming 
     });
     sse.send("step_done", {
       step: "think",
-      text: "Back\n".repeat(20),
+      text: Array(16).fill("Back").join("\n"),
       model: "gpt-6.3-astra",
       usage: null,
       ms: 400,
@@ -1267,7 +1339,7 @@ test("long prompt and completed steps fold with Show all / Show less; streaming 
     });
     sse.send("step_done", {
       step: "expand",
-      text: "Answer\n".repeat(30),
+      text: Array(30).fill("Answer").join("\n"),
       model: "haiku",
       usage: null,
       ms: 500,
@@ -1276,9 +1348,15 @@ test("long prompt and completed steps fold with Show all / Show less; streaming 
     sse.send("done", {});
   });
 
-  // Exactly 3 Show all buttons: prompt, shortened prompt, short answer. NEVER final answer!
+  // Exactly 2 Show all buttons: prompt (12) and step 0 (22). Step 1 (16 <= 18) and final answer do not fold.
   await waitFor(() => {
-    expect(screen.getAllByRole("button", { name: "Show all" })).toHaveLength(3);
+    expect(screen.getAllByRole("button", { name: "Show all" })).toHaveLength(2);
+  });
+
+  // Focusing the folded prompt after the run finishes unfolds it for editing.
+  fireEvent.focus(textarea);
+  await waitFor(() => {
+    expect(screen.getByRole("button", { name: "Show less" })).toBeTruthy();
   });
   scrollHeightSpy.mockRestore();
 });

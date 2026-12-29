@@ -9,10 +9,31 @@ const ROOT = resolve(import.meta.dirname, "../../..");
 const FAKE_CLAUDE = join(ROOT, "target/debug/examples/fake_claude");
 const FAKE_CODEX = join(ROOT, "target/debug/examples/fake_codex");
 
+async function waitForFiniteAnimations(page: Page) {
+  await page.evaluate(async () => {
+    const waitOnce = async () => {
+      const anims = document.getAnimations().filter((a) => {
+        const timing = a.effect?.getComputedTiming();
+        return timing && Number.isFinite(timing.endTime) && a.playState !== "finished";
+      });
+      if (anims.length === 0) return false;
+      await Promise.all(anims.map((a) => a.finished.catch(() => undefined)));
+      return true;
+    };
+    while (await waitOnce()) {
+      // Drain any follow-up animations started on settle.
+    }
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+  });
+}
+
 /** Saves a picture of the page into `ZIPTHINK_SCREENSHOTS`, if that is set. */
 async function picture(page: Page, name: string) {
   const directory = process.env.ZIPTHINK_SCREENSHOTS;
   if (!directory) return;
+  if (!name.startsWith("anim-")) {
+    await waitForFiniteAnimations(page);
+  }
   mkdirSync(directory, { recursive: true });
   await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true });
 }
@@ -365,6 +386,36 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
         ).toBeLessThanOrEqual(0);
+        const pickerInfo = await page.evaluate(() => {
+          const selects = Array.from(document.querySelectorAll<HTMLSelectElement>("select.chip"));
+          return selects.map((s) => {
+            const cs = getComputedStyle(s);
+            const canvas = document.createElement("canvas");
+            const ctx = canvas.getContext("2d")!;
+            ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+            const label = s.selectedOptions[0]?.textContent ?? "";
+            const textW = ctx.measureText(label).width;
+            const availW =
+              s.getBoundingClientRect().width -
+              parseFloat(cs.paddingLeft) -
+              parseFloat(cs.paddingRight);
+            return {
+              label,
+              paddingRight: parseFloat(cs.paddingRight),
+              overflow: cs.overflow,
+              textOverflow: cs.textOverflow,
+              textW: Math.round(textW),
+              availW: Math.round(availW),
+            };
+          });
+        });
+        console.log("[picker-360]", JSON.stringify(pickerInfo));
+        for (const info of pickerInfo) {
+          expect(info.paddingRight).toBeGreaterThanOrEqual(26);
+          expect(info.textOverflow).toBe("ellipsis");
+          expect(["hidden", "clip"]).toContain(info.overflow);
+          expect(info.availW).toBeGreaterThanOrEqual(info.textW);
+        }
         await picture(page, "done-360");
 
         // Prompt must not be in localStorage/sessionStorage/URL.
@@ -395,7 +446,9 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
     }
   });
 
-  test("opening animation frames after Run", async ({ browser }) => {
+  test("opening animation frames after Run and step 3, and single step pour at 25/50/75%", async ({
+    browser,
+  }) => {
     const gateway = await startGateway((c) => c, {
       ZIPTHINK_CLAUDE_BIN: FAKE_CLAUDE,
       ZIPTHINK_CODEX_BIN: FAKE_CODEX,
@@ -406,18 +459,27 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
         email: "claire@example.test",
         turns: [
           {
-            deltas: ["Shortened prompt text appearing while the flow opens. "],
-            delay_ms: 80,
-            hang_ms: 0,
+            deltas: ["Shortened prompt text appearing while the flow pours open."],
+            delay_ms: 650,
             model: "claude-haiku-5.5",
           },
-          { result_text: "Final answer.", model: "claude-haiku-5.5" },
+          {
+            deltas: [
+              "Final answer pouring out seamlessly with full width and crisp text at every frame.",
+            ],
+            delay_ms: 650,
+            model: "claude-haiku-5.5",
+          },
         ],
       });
       writeFakeConfig(gateway, "codex", {
         logged_in: true,
         email: "cody@example.test",
-        turn: { deltas: ["Brief thought."], delay_ms: 600, model: "gpt-6.3-astra" },
+        turn: {
+          deltas: ["Brief thought."],
+          delay_ms: 650,
+          model: "gpt-6.3-astra",
+        },
       });
 
       const ctx = await browser.newContext({
@@ -429,24 +491,73 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
         const page = await ctx.newPage();
         await signIn(gateway, page);
         await page.getByLabel("Your prompt").fill(SAMPLE_PROMPT);
-        const start = Date.now();
         await page.getByRole("button", { name: "Run" }).click();
-        await expect(page.locator(".taper").first()).toBeAttached({ timeout: 5_000 });
+        await expect(page.locator("li.flow-step").first()).toBeAttached({ timeout: 5_000 });
 
         const targets = [0, 100, 200, 300, 450];
         const t0 = Date.now();
-        let sawAnimation = false;
         for (const offset of targets) {
           const remaining = offset - (Date.now() - t0);
           if (remaining > 0) await page.waitForTimeout(remaining);
-          if (offset <= 200) {
-            const count = await page.evaluate(() => document.getAnimations().length);
-            if (count > 0) sawAnimation = true;
-          }
           await picture(page, `anim-${offset}ms`);
         }
-        expect(Date.now() - start).toBeGreaterThanOrEqual(450);
-        expect(sawAnimation).toBe(true);
+
+        // Wait for step 3 to mount and capture its opening animation frames.
+        await expect(page.locator("li.flow-step")).toHaveCount(3, { timeout: 10_000 });
+        const t3 = Date.now();
+        for (const offset of targets) {
+          const remaining = offset - (Date.now() - t3);
+          if (remaining > 0) await page.waitForTimeout(remaining);
+          await picture(page, `anim-step3-${offset}ms`);
+        }
+
+        // Verify single step pour: pause step 1 and step 3 animations at 25%, 50%, 75%
+        // and confirm NO descendant inside the step has its own transform, opacity, or clip-path
+        // except .did (pill), .orb, and .caret.
+        await waitForFiniteAnimations(page);
+        const stepCheck = await page.evaluate(() => {
+          const steps = Array.from(document.querySelectorAll<HTMLElement>("li.flow-step"));
+          const violations: string[] = [];
+          for (const [idx, step] of steps.entries()) {
+            const anims = step.getAnimations();
+            if (anims.length !== 1) {
+              // Animation already finished; re-verify by checking computed styles on a fresh clone animation.
+              step.style.animation = "none";
+              void step.offsetWidth;
+              step.style.animation = "";
+            }
+            const stepAnims = step.getAnimations();
+            if (stepAnims.length === 0) {
+              violations.push(`step ${idx}: no animation on li.flow-step`);
+              continue;
+            }
+            const anim = stepAnims[0]!;
+            anim.pause();
+            const duration = Number(anim.effect?.getComputedTiming().duration ?? 420);
+            for (const frac of [0.25, 0.5, 0.75]) {
+              anim.currentTime = duration * frac;
+              const children = Array.from(step.querySelectorAll<HTMLElement>("*"));
+              for (const el of children) {
+                if (el.closest(".did") || el.classList.contains("orb") || el.classList.contains("caret")) {
+                  continue;
+                }
+                const cs = getComputedStyle(el);
+                if (cs.transform !== "none") {
+                  violations.push(`step ${idx} @${frac}: ${el.tagName}.${el.className} transform=${cs.transform}`);
+                }
+                if (Number(cs.opacity) !== 1) {
+                  violations.push(`step ${idx} @${frac}: ${el.tagName}.${el.className} opacity=${cs.opacity}`);
+                }
+                if (cs.clipPath !== "none") {
+                  violations.push(`step ${idx} @${frac}: ${el.tagName}.${el.className} clipPath=${cs.clipPath}`);
+                }
+              }
+            }
+            anim.play();
+          }
+          return violations;
+        });
+        expect(stepCheck).toEqual([]);
       } finally {
         await ctx.close();
       }
@@ -540,6 +651,185 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
     }
   });
 
+  test("kept_original pill is concise, omits tokens, and stays <=520px on desktop", async ({
+    page,
+  }) => {
+    const gateway = await startGateway((c) => c, {
+      ZIPTHINK_CLAUDE_BIN: FAKE_CLAUDE,
+      ZIPTHINK_CODEX_BIN: FAKE_CODEX,
+    });
+    try {
+      const shortPrompt = "What is 2 + 2?";
+      writeFakeConfig(gateway, "claude", {
+        logged_in: true,
+        email: "claire@example.test",
+        turns: [
+          {
+            result_text: shortPrompt,
+            model: "claude-haiku-5.5",
+            usage: { input_tokens: 1200, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 8 },
+          },
+          { result_text: "Four.", model: "claude-haiku-5.5" },
+        ],
+      });
+      writeFakeConfig(gateway, "codex", {
+        logged_in: true,
+        email: "cody@example.test",
+        turn: { result_text: "4", model: "gpt-6.3-astra" },
+      });
+
+      await page.setViewportSize({ width: 1280, height: 820 });
+      await signIn(gateway, page);
+      await page.getByLabel("Your prompt").fill(shortPrompt);
+      await page.getByRole("button", { name: "Run" }).click();
+      await expect(
+        page.getByRole("heading", { level: 2, name: "Claude Haiku kept it as it is" }),
+      ).toBeVisible({ timeout: 10_000 });
+
+      const firstPill = page.locator(".taper .did").first();
+      await expect(firstPill).toContainText(/already short · \d+\.\d+ s/);
+      await expect(firstPill).not.toContainText("tokens");
+      const box = (await firstPill.boundingBox())!;
+      expect(box.width).toBeLessThanOrEqual(520);
+      await picture(page, "kept-original");
+    } finally {
+      await gateway.stop();
+    }
+  });
+
+  test("core text meets 4.5:1 contrast in light and dark mode (including Show all and trouble)", async ({
+    browser,
+  }) => {
+    const longShortened = Array.from(
+      { length: 22 },
+      (_, i) => `Shortened line ${i + 1}: checking Show all contrast inside the core.`,
+    ).join("\n");
+    const gateway = await startGateway((c) => c, {
+      ZIPTHINK_CLAUDE_BIN: FAKE_CLAUDE,
+      ZIPTHINK_CODEX_BIN: FAKE_CODEX,
+    });
+    try {
+      writeFakeConfig(gateway, "claude", {
+        logged_in: true,
+        email: "claire@example.test",
+        turn: { result_text: longShortened, model: "claude-haiku-5.5" },
+      });
+      writeFakeConfig(gateway, "codex", {
+        logged_in: true,
+        email: "cody@example.test",
+        turn: {
+          fail_message: "Your ChatGPT plan has reached its usage limit.",
+          fail_code: "usage_limit_exceeded",
+        },
+      });
+
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+      try {
+        const page = await ctx.newPage();
+        await signIn(gateway, page);
+        await page.getByLabel("Your prompt").fill(SAMPLE_PROMPT);
+        await page.getByRole("button", { name: "Run" }).click();
+        await expect(page.locator(".core-bottom .trouble")).toBeVisible({ timeout: 10_000 });
+        await expect(page.locator(".core-top .core-fold-toggle")).toBeVisible();
+
+        for (const scheme of ["light", "dark"] as const) {
+          await page.emulateMedia({ colorScheme: scheme });
+          await page.waitForTimeout(50);
+          const failures = await page.evaluate(() => {
+            function blend(
+              fg: [number, number, number, number],
+              bg: [number, number, number, number],
+            ): [number, number, number, number] {
+              const a = fg[3];
+              return [
+                fg[0] * a + bg[0] * (1 - a),
+                fg[1] * a + bg[1] * (1 - a),
+                fg[2] * a + bg[2] * (1 - a),
+                1,
+              ];
+            }
+            function luminance([r, g, b]: [number, number, number, number]): number {
+              const lin = [r, g, b].map((c) => {
+                const s = c / 255;
+                return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+              });
+              return 0.2126 * lin[0]! + 0.7152 * lin[1]! + 0.0722 * lin[2]!;
+            }
+            function contrast(
+              c1: [number, number, number, number],
+              c2: [number, number, number, number],
+            ): number {
+              const l1 = luminance(c1);
+              const l2 = luminance(c2);
+              return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+            }
+            function resolveToRgb(colorStr: string): [number, number, number, number] {
+              // Force browser to resolve color() / oklch() / color-mix() into rgb/rgba via canvas.
+              const c = document.createElement("canvas");
+              c.width = 1;
+              c.height = 1;
+              const cx = c.getContext("2d")!;
+              cx.clearRect(0, 0, 1, 1);
+              cx.fillStyle = colorStr;
+              cx.fillRect(0, 0, 1, 1);
+              const data = cx.getImageData(0, 0, 1, 1).data;
+              return [data[0]!, data[1]!, data[2]!, data[3]! / 255];
+            }
+            function effectiveBgResolved(el: Element): [number, number, number, number] {
+              const stack: [number, number, number, number][] = [];
+              let cur: Element | null = el;
+              while (cur) {
+                const bg = getComputedStyle(cur).backgroundColor;
+                if (bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)") {
+                  const parsed = resolveToRgb(bg);
+                  if (parsed[3] > 0) {
+                    stack.push(parsed);
+                    if (parsed[3] >= 0.999) break;
+                  }
+                }
+                cur = cur.parentElement;
+              }
+              let acc: [number, number, number, number] = [255, 255, 255, 1];
+              for (let i = stack.length - 1; i >= 0; i--) {
+                acc = blend(stack[i]!, acc);
+              }
+              return acc;
+            }
+            const bad: string[] = [];
+            const els = Array.from(
+              document.querySelectorAll(".core p, .core h2, .core b, .core span, .core button"),
+            );
+            for (const el of els) {
+              const cs = getComputedStyle(el);
+              if (cs.display === "none" || cs.visibility === "hidden") continue;
+              if (el.classList.contains("sr-only")) continue;
+              const r = el.getBoundingClientRect();
+              if (r.width === 0 || r.height === 0) continue;
+              const hasText = Array.from(el.childNodes).some(
+                (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim().length > 0,
+              );
+              if (!hasText) continue;
+              const bg = effectiveBgResolved(el);
+              const fg = blend(resolveToRgb(cs.color), bg);
+              const ratio = contrast(fg, bg);
+              if (ratio < 4.5) {
+                bad.push(
+                  `${el.tagName}.${el.className} ("${el.textContent?.trim().slice(0, 30)}"): ${ratio.toFixed(2)}:1 fg=${cs.color} bg=rgba(${bg.map((v) => v.toFixed(0)).join(",")})`,
+                );
+              }
+            }
+            return bad;
+          });
+          expect(failures, `contrast failures in ${scheme} mode`).toEqual([]);
+        }
+      } finally {
+        await ctx.close();
+      }
+    } finally {
+      await gateway.stop();
+    }
+  });
+
   test("long text folding, 50k prompt, 20k answer, and awkward text at 360px", async ({ page }) => {
     const longPrompt = Array.from(
       { length: 16 },
@@ -624,6 +914,10 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
       await expect(step0Toggle).toHaveText("Show all");
       await expect(page.locator(".sheet.open-above .fold-toggle")).toHaveCount(0);
 
+      const foldedScrollTop = await page
+        .locator("#zt-prompt")
+        .evaluate((el) => (el as HTMLTextAreaElement).scrollTop);
+      expect(foldedScrollTop).toBe(0);
       const foldedPromptHeight = (await page.locator("#zt-prompt").boundingBox())!.height;
       await page.evaluate(() => window.scrollTo(0, 0));
       await picture(page, "long-prompt-folded");
@@ -644,6 +938,10 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
       await expect(step0Toggle).toHaveText("Show less");
       const unfoldedStep0Height = (await page.locator(".core-top p.in").boundingBox())!.height;
       expect(unfoldedStep0Height).toBeGreaterThan(foldedStep0Height + 80);
+
+      // Focusing the folded prompt after the run finishes unfolds it for editing.
+      await page.locator("#zt-prompt").focus();
+      await expect(page.locator("form.sheet .fold-toggle")).toHaveText("Show less");
 
       // Run 2: 50,000-character prompt and 20,000-character answer.
       await page.getByRole("button", { name: "Ask something else" }).click();

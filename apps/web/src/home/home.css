@@ -476,7 +476,7 @@ body:has(.zt-home) {
   font-size: 14px;
 }
 
-.zt-home .core-fold-toggle {
+.zt-home .core .core-fold-toggle {
   color: var(--on-core-soft);
 }
 
@@ -544,6 +544,9 @@ body:has(.zt-home) {
 
 .zt-home select.chip {
   padding-right: 36px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background-image:
     linear-gradient(45deg, transparent 50%, currentColor 50%),
     linear-gradient(-45deg, transparent 50%, currentColor 50%);
@@ -666,6 +669,7 @@ body:has(.zt-home) {
 
 .zt-home .did {
   position: relative;
+  max-width: 520px;
   display: flex;
   align-items: center;
   gap: 6px 12px;
@@ -1079,23 +1083,14 @@ body:has(.zt-home) {
   overflow-x: auto;
 }
 
-/* Motion: transform, opacity, and clip-path only; 250-450ms ease-out. */
+/* Motion: each step pours down whole from above; only transform, opacity, and clip-path. */
 @media (prefers-reduced-motion: no-preference) {
-  .zt-home .taper > svg {
-    animation: zt-taper-grow 320ms ease-out;
+  .zt-home li.flow-step {
+    animation: zt-step-pour 420ms cubic-bezier(.22, .8, .3, 1);
   }
 
   .zt-home .did {
     animation: zt-did-in 280ms ease-out;
-  }
-
-  .zt-home .core.core-top,
-  .zt-home .core.core-bottom {
-    animation: zt-core-rise 350ms ease-out;
-  }
-
-  .zt-home .sheet.open-above {
-    animation: zt-sheet-open-desktop 380ms ease-out;
   }
 
   .zt-home .orb.live {
@@ -1107,12 +1102,12 @@ body:has(.zt-home) {
   }
 }
 
-@keyframes zt-taper-grow {
+@keyframes zt-step-pour {
   from {
-    clip-path: inset(0 0 100% 0);
+    clip-path: inset(0 -80px 100% -80px);
   }
   to {
-    clip-path: inset(0 0 0 0);
+    clip-path: inset(0 -80px 0 -80px);
   }
 }
 
@@ -1123,39 +1118,6 @@ body:has(.zt-home) {
   }
   to {
     opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes zt-core-rise {
-  from {
-    opacity: 0.65;
-    transform: translateY(-16px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes zt-sheet-open-desktop {
-  from {
-    clip-path: inset(0 17.105% 0 17.105% round 0 0 34px 34px);
-    transform: translateY(-10px);
-  }
-  to {
-    clip-path: inset(0 0 0 0 round 0 0 34px 34px);
-    transform: translateY(0);
-  }
-}
-
-@keyframes zt-sheet-open-mobile {
-  from {
-    clip-path: inset(0 9.115% 0 9.115% round 0 0 28px 28px);
-    transform: translateY(-10px);
-  }
-  to {
-    clip-path: inset(0 0 0 0 round 0 0 28px 28px);
     transform: translateY(0);
   }
 }
@@ -1326,8 +1288,8 @@ body:has(.zt-home) {
   .zt-home select.chip {
     flex: 1;
     min-width: 0;
-    padding: 9px 28px 9px 13px;
-    background-position: right 16px top 55%, right 11px top 55%;
+    padding: 9px 26px 9px 10px;
+    background-position: right 14px top 55%, right 9px top 55%;
   }
 
   .zt-home .answer {
@@ -1360,8 +1322,3 @@ body:has(.zt-home) {
   }
 }
 
-@media (max-width: 600px) and (prefers-reduced-motion: no-preference) {
-  .zt-home .sheet.open-above {
-    animation: zt-sheet-open-mobile 380ms ease-out;
-  }
-}

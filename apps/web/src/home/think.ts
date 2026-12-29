@@ -288,7 +288,9 @@ export function stepVerb(step: ThinkStepState): string {
       if (step.key === "think") return step.text.length > 0 ? "is answering" : "is thinking";
       return "is writing it out";
     case "done":
-      if (step.key === "shorten") return "shortened it";
+      if (step.key === "shorten") {
+        return step.note === "kept_original" ? "kept it as it is" : "shortened it";
+      }
       if (step.key === "think") return "answered";
       return "wrote it out";
     case "stopped":
