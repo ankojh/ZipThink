@@ -10,18 +10,24 @@ The three-step screen is available in local mode only.
 
 ## What each model receives
 
-Open **What was sent** under a step to see the instructions and input ZipThink
+Open **What was sent** on a step to see the instructions and input ZipThink
 passed to the CLI. ZipThink trims whitespace from both ends of your prompt.
 
 1. **Shorten.** The cheap model gets your original prompt and the instructions
    in `prompts/simple/shorten.1.md`. If the result is blank or at least as long
-   as the original in UTF-8 bytes, ZipThink shows *Not shorter, so your original
-   prompt was used.*
+   as the original in UTF-8 bytes, ZipThink shows *Already short, so your prompt
+   was sent as it is.*
 2. **Answer.** The smart model gets the shorter prompt (or the original when
    ZipThink kept it) and `prompts/simple/think.1.md`. It writes a brief answer.
 3. **Write out.** The cheap model gets **your original prompt and the short
    answer from step 2**, along with `prompts/simple/expand.1.md`. Use **Copy
-   answer** to copy the finished response.
+   answer** to copy the finished response, or **Ask something else** to start
+   over with an empty prompt.
+
+After a run starts, ZipThink folds a prompt longer than 6 lines, and folds a
+completed shortened prompt or short answer longer than 14 lines, with **Show
+all** and **Show less**. Streaming text stays open while it streams, and the
+final answer is never folded.
 
 ZipThink displays model output as plain text. Codex adds its own instructions
 that ZipThink cannot show. They count toward input tokens.
@@ -46,9 +52,10 @@ question used about 4,100 input tokens with `codex-cli 0.180.0` and about
 
 ## Connect an account
 
-Click **Connect Claude** or **Connect Codex** on the home screen, or **Connect**
-next to the provider in the header. Sign-in uses the provider's CLI on the
-computer running ZipThink. Enter your password only on the provider's page.
+Click **Connect Claude** or **Connect Codex** on the home screen, or open the
+accounts pill (**Claude** / **Codex**) in the header and click **Connect**.
+Sign-in uses the provider's CLI on the computer running ZipThink. Enter your
+password only on the provider's page.
 
 - **Claude** opens Anthropic Console. If Claude shows a code, paste it into
   ZipThink and press **Continue**.
@@ -79,10 +86,11 @@ device codes in its security settings.
 
 ## Disconnect
 
-Click **Disconnect** next to the provider in the header. ZipThink signs out
-through that provider's CLI and leaves its folder in place. These logins are
-separate from your usual `~/.claude` and `~/.codex` logins. **Sign out** under
-**Advanced** ends only your ZipThink browser session.
+Open the accounts pill (**Claude** / **Codex**) in the header and click
+**Disconnect**. ZipThink signs out through that provider's CLI and leaves its
+folder in place. These logins are separate from your usual `~/.claude` and
+`~/.codex` logins. **Sign out** under **Advanced** ends only your ZipThink
+browser session.
 
 To remove the provider's remaining local files, stop `zipthink serve` and
 delete `data/accounts/claude` or `data/accounts/codex` beside your configuration
@@ -111,11 +119,13 @@ Click **Stop** to cancel a run and keep the partial output on screen. Reloading
 or leaving the page also cancels the request. ZipThink kills the Claude process
 group or sends `turn/interrupt` to Codex.
 
-If a step fails, the page shows an error and marks later steps **Not run**.
-Your prompt and finished steps stay on screen. The server reports one of
-these reasons.
+If a step fails, the page keeps your prompt, finished steps, and any partial
+output from the failed step above the message, omits later steps, and offers
+**Ask something else** (plus **Run again** in the top sheet). A partial final
+answer does not show **Copy answer**. On steps 1 and 2 the message ends with
+*The run ended here.* The server reports one of these reasons.
 
-- `not_connected` — Use **Connect Claude** or **Connect Codex** under the
+- `not_connected` — Use **Connect Claude** or **Connect Codex** inside the
   failed step, then run again.
 - `usage_limit` — Wait for the limit to reset or switch accounts.
 - `model_unavailable` — Choose another model available to that account.
