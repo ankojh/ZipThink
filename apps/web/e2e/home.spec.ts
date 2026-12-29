@@ -34,6 +34,12 @@ test("the printed link opens the home page signed in, once", async ({ page, brow
   await expect(page.getByText("Nothing is saved")).toBeVisible();
   await expect(signOutButton(page)).toHaveCount(0);
 
+  // Script-focused heading has no focus ring on load.
+  const headingOutline = await page
+    .getByRole("heading", { level: 1, name: "ZipThink" })
+    .evaluate((el) => getComputedStyle(el).outlineStyle);
+  expect(headingOutline).toBe("none");
+
   // Back leaves the app; it never returns to the code.
   await page.goBack();
   expect(page.url()).not.toContain(code);
@@ -55,6 +61,26 @@ test("the printed link opens the home page signed in, once", async ({ page, brow
   } finally {
     await other.close();
   }
+});
+
+test("opening a new link in an open signed-out tab signs in and cleans the address", async ({
+  page,
+  context,
+}) => {
+  await context.clearCookies();
+  await page.goto(`${gateway.origin}/`);
+  await expect(page.getByLabel("Sign-in code")).toBeVisible();
+
+  const link = await printed();
+  const code = link.split("#code=")[1]!;
+  // Same tab, fragment-only navigation triggers `hashchange` without reload.
+  await page.goto(link);
+
+  await expect(page.getByRole("heading", { level: 1, name: "ZipThink" })).toBeVisible();
+  await expect(page).toHaveURL(`${gateway.origin}/`);
+  expect(page.url()).not.toContain(code);
+  expect(page.url()).not.toContain("#code=");
+  await expect(page.getByText("Nothing is saved")).toBeVisible();
 });
 
 test("advanced lists the old pages, which keep their navigation, and signs out", async ({
@@ -110,6 +136,12 @@ for (const [name, path, ready] of [
     const target =
       name === "sign-in" ? page.getByLabel(ready) : page.getByRole("link", { name: ready });
     await expect(target).toBeVisible();
+
+    // Script-focused heading has no focus ring on load.
+    const headingOutline = await page
+      .getByRole("heading", { level: 1 })
+      .evaluate((el) => getComputedStyle(el).outlineStyle);
+    expect(headingOutline).toBe("none");
 
     // Every focusable control, in turn, shows an outline.
     const stops = await page.evaluate(() => document.querySelectorAll("a, button, input").length);

@@ -157,12 +157,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const check = () => {
       if (document.visibilityState === "visible" && !codeInFlight.current) void refresh();
     };
+    // Opening a new `#code=` link in the same tab fires only `hashchange`.
+    // Strip the code at once, then check the session and sign in if signed out.
+    const onHashChange = () => {
+      const code = takeHashCode();
+      if (!code) return;
+      if (codeInFlight.current) generation.current += 1;
+      void refresh(code);
+    };
     document.addEventListener("visibilitychange", check);
     window.addEventListener("pageshow", check);
+    window.addEventListener("hashchange", onHashChange);
     return () => {
       clearInterval(poll);
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", check);
+      window.removeEventListener("hashchange", onHashChange);
     };
   }, [api, end, refresh]);
 

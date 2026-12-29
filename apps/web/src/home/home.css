@@ -97,7 +97,7 @@ body:has(.zt-home) {
   letter-spacing: -0.01em;
   margin: 0;
 }
-.zt-home h1[tabindex="-1"]:focus:not(:focus-visible) {
+.zt-home h1[tabindex="-1"]:focus {
   outline: none;
 }
 .zt-home h2 {

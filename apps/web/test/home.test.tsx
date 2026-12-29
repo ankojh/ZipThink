@@ -81,6 +81,41 @@ test("a code is ignored when the browser is already signed in", async () => {
   expect(server.calls).toEqual(["GET /zipthink/v1/session"]);
 });
 
+test("hashchange strips a new code and signs in from the signed-out page", async () => {
+  const server = gateway();
+  open("/#code=bad-code");
+  render(<App />);
+
+  await screen.findByRole("alert");
+  expect(screen.getByLabelText("Sign-in code")).toBeTruthy();
+
+  window.location.hash = "#code=good-code";
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+
+  expect(window.location.hash).toBe("");
+  expect(window.location.href).not.toContain("good-code");
+  await screen.findByRole("heading", { level: 1, name: "ZipThink" });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(server.calls).toContain("POST /zipthink/v1/session");
+});
+
+test("hashchange strips a code and ignores it when already signed in", async () => {
+  const server = gateway({ signedIn: true });
+  open("/");
+  render(<App />);
+
+  await screen.findByRole("heading", { level: 1, name: "ZipThink" });
+  server.calls.length = 0;
+
+  window.location.hash = "#code=good-code";
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+
+  expect(window.location.hash).toBe("");
+  expect(window.location.href).not.toContain("good-code");
+  await waitFor(() => expect(server.calls).toEqual(["GET /zipthink/v1/session"]));
+  expect(server.calls).not.toContain("POST /zipthink/v1/session");
+});
+
 test("/advanced lists the old pages, goes back home, and signs out", async () => {
   const server = gateway({ signedIn: true });
   open("/advanced");
