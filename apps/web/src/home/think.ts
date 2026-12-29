@@ -267,6 +267,10 @@ export type ThinkAction =
       nowMs: number;
     }
   | {
+      type: "form_error";
+      message: string;
+    }
+  | {
       type: "request_error";
       message: string;
       nowMs: number;
@@ -504,6 +508,13 @@ export function thinkReducer(state: ThinkRunState, action: ThinkAction): ThinkRu
         announcement: stoppedLabel ? `Stopped during ${stoppedLabel}.` : "Stopped.",
       };
     }
+
+    case "form_error":
+      return {
+        ...state,
+        formError: action.message,
+        announcement: action.message,
+      };
 
     case "request_error": {
       const activeIdx = state.steps.findIndex((s) => s.status === "live");

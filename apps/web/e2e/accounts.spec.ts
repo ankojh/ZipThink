@@ -8,7 +8,13 @@ import { startGateway, type Gateway } from "./gateway";
 const ROOT = resolve(import.meta.dirname, "../../..");
 const FAKE_CLAUDE = join(ROOT, "target/debug/examples/fake_claude");
 const FAKE_CODEX = join(ROOT, "target/debug/examples/fake_codex");
-const SHOTS = "/home/kit/.traycer/worktrees/ankojh__zipthink/shots-ticket2";
+/** Saves a picture of the page into `ZIPTHINK_SCREENSHOTS`, if that is set. */
+async function picture(page: Page, name: string) {
+  const directory = process.env.ZIPTHINK_SCREENSHOTS;
+  if (!directory) return;
+  mkdirSync(directory, { recursive: true });
+  await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true });
+}
 
 function requireFakeBinaries() {
   for (const [name, bin] of [
@@ -58,7 +64,6 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
 
   test.beforeAll(async () => {
     requireFakeBinaries();
-    mkdirSync(SHOTS, { recursive: true });
     gateway = await startGateway((c) => c, {
       ZIPTHINK_CLAUDE_BIN: FAKE_CLAUDE,
       ZIPTHINK_CODEX_BIN: FAKE_CODEX,
@@ -95,7 +100,7 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
       await signIn(gateway, page);
       await expect(page.getByRole("button", { name: "Connect Claude" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Connect Codex" })).toBeVisible();
-      await page.screenshot({ path: join(SHOTS, "connect.png"), fullPage: true });
+      await picture(page, "connect");
 
       await page.setViewportSize({ width: 360, height: 740 });
       const headingOutline = await page
@@ -118,7 +123,7 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
       ).toBeLessThanOrEqual(0);
-      await page.screenshot({ path: join(SHOTS, "connect-360.png"), fullPage: true });
+      await picture(page, "connect-360");
     } finally {
       await lightCtx.close();
     }
@@ -130,7 +135,7 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
     try {
       const page = await darkCtx.newPage();
       await signIn(gateway, page);
-      await page.screenshot({ path: join(SHOTS, "connect-dark.png"), fullPage: true });
+      await picture(page, "connect-dark");
     } finally {
       await darkCtx.close();
     }
@@ -152,7 +157,7 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
     await popup.close();
 
     await expect(page.getByRole("heading", { level: 1, name: "Finish signing in" })).toBeVisible();
-    await page.screenshot({ path: join(SHOTS, "signing-in-claude.png"), fullPage: true });
+    await picture(page, "signing-in-claude");
 
     // Submit wrong code -> safe error alert (session stays valid).
     await page.getByLabel("If Claude shows you a code, paste it here").fill("WRONG-CODE");
@@ -172,7 +177,7 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
     await expect(page.getByText("claire@example.test")).toBeVisible();
     await expect(page.getByText("Connected", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Disconnect" })).toBeVisible();
-    await page.screenshot({ path: join(SHOTS, "connected.png"), fullPage: true });
+    await picture(page, "connected");
 
     await page.getByRole("button", { name: "Disconnect" }).click();
     await expect(
@@ -195,14 +200,14 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
     await popup.close();
 
     await expect(page.getByText("Waiting for ChatGPT…")).toBeVisible();
-    await page.screenshot({ path: join(SHOTS, "signing-in-codex.png"), fullPage: true });
+    await picture(page, "signing-in-codex");
 
     await page.getByRole("button", { name: "Page did not load? Use a code" }).click();
     await expect(page.getByText("WXYZ-5678")).toBeVisible();
     await expect(page.getByRole("button", { name: "Copy code" })).toBeVisible();
     const openLink = page.getByRole("link", { name: "Open ChatGPT" });
     await expect(openLink).toHaveAttribute("href", "https://auth.openai.com/codex/device");
-    await page.screenshot({ path: join(SHOTS, "codex-code.png"), fullPage: true });
+    await picture(page, "codex-code");
 
     // auto_complete_ms (2500ms) + 2s polling completes to connected chip.
     await expect(page.getByText("cody@example.test")).toBeVisible({ timeout: 10_000 });
@@ -219,7 +224,6 @@ test.describe("Ticket 2 not-installed UI", () => {
   let gateway: Gateway;
 
   test.beforeAll(async () => {
-    mkdirSync(SHOTS, { recursive: true });
     gateway = await startGateway((c) => c, {
       ZIPTHINK_CLAUDE_BIN: "/nonexistent/zipthink-e2e-claude",
       ZIPTHINK_CODEX_BIN: "/nonexistent/zipthink-e2e-codex",
@@ -238,7 +242,7 @@ test.describe("Ticket 2 not-installed UI", () => {
     await expect(page.getByText("npm install -g @openai/codex")).toBeVisible();
     const checkButtons = page.getByRole("button", { name: "Check again" });
     await expect(checkButtons).toHaveCount(2);
-    await page.screenshot({ path: join(SHOTS, "not-installed.png"), fullPage: true });
+    await picture(page, "not-installed");
 
     await checkButtons.first().click();
     await expect(page.getByText("npm install -g @anthropic-ai/claude-code")).toBeVisible();

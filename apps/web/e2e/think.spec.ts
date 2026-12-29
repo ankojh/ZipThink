@@ -8,7 +8,13 @@ import { startGateway, type Gateway } from "./gateway";
 const ROOT = resolve(import.meta.dirname, "../../..");
 const FAKE_CLAUDE = join(ROOT, "target/debug/examples/fake_claude");
 const FAKE_CODEX = join(ROOT, "target/debug/examples/fake_codex");
-const SHOTS = "/home/kit/.traycer/worktrees/ankojh__zipthink/shots-ticket4";
+/** Saves a picture of the page into `ZIPTHINK_SCREENSHOTS`, if that is set. */
+async function picture(page: Page, name: string) {
+  const directory = process.env.ZIPTHINK_SCREENSHOTS;
+  if (!directory) return;
+  mkdirSync(directory, { recursive: true });
+  await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true });
+}
 
 function requireFakeBinaries() {
   for (const [name, bin] of [
@@ -72,7 +78,6 @@ const SAMPLE_PROMPT =
 test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
   test.beforeAll(() => {
     requireFakeBinaries();
-    mkdirSync(SHOTS, { recursive: true });
   });
 
   test("connect, ready, running, done, What was sent, phone, and dark mode screenshots", async ({
@@ -137,7 +142,7 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
         await expect(
           page.getByRole("heading", { level: 1, name: "Connect a model to start" }),
         ).toBeVisible();
-        await page.screenshot({ path: join(SHOTS, "connect.png"), fullPage: true });
+        await picture(page, "connect");
 
         // Connect Claude.
         const popup1Promise = ctx.waitForEvent("page");
@@ -159,14 +164,14 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
         await expect(page.getByLabel("Cheap")).toHaveValue("claude:haiku");
         await expect(page.getByLabel("Smart")).toHaveValue("codex:gpt-6.3-astra");
         await page.getByLabel("Your prompt").fill(SAMPLE_PROMPT);
-        await page.screenshot({ path: join(SHOTS, "ready.png"), fullPage: true });
+        await picture(page, "ready");
 
         // 3. Running screen screenshot (capture while step 2 is live).
         await page.getByRole("button", { name: "Run" }).click();
         await expect(
           page.getByRole("heading", { level: 2, name: "GPT-6.3-Astra is answering" }),
         ).toBeVisible({ timeout: 10_000 });
-        await page.screenshot({ path: join(SHOTS, "running.png"), fullPage: true });
+        await picture(page, "running");
 
         // 4. Done screen screenshot.
         await expect(
@@ -174,7 +179,7 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
         ).toBeVisible({ timeout: 10_000 });
         await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible();
         await expect(page.getByText("Smart model: 44 tokens read, 33 written.")).toBeVisible();
-        await page.screenshot({ path: join(SHOTS, "done.png"), fullPage: true });
+        await picture(page, "done");
 
         // Verify "What was sent" opens and shows Codex note only on step 2.
         const items = page.locator("ol.steps > li");
@@ -192,7 +197,7 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
         ).toBeLessThanOrEqual(0);
-        await page.screenshot({ path: join(SHOTS, "phone.png"), fullPage: true });
+        await picture(page, "phone");
 
         await page.setViewportSize({ width: 360, height: 740 });
         expect(
@@ -212,7 +217,7 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
         // Dark mode done screenshot.
         await page.emulateMedia({ colorScheme: "dark" });
         await page.setViewportSize({ width: 1280, height: 820 });
-        await page.screenshot({ path: join(SHOTS, "done-dark.png"), fullPage: true });
+        await picture(page, "done-dark");
       } finally {
         await ctx.close();
       }
@@ -262,7 +267,7 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
       await expect(page.locator("ol.steps script")).toHaveCount(0);
       expect(await page.evaluate(() => (window as unknown as Record<string, unknown>).__zt)).toBeUndefined();
       await expect(page.locator("ol.steps")).toContainText('<img src=x onerror="window.__zt=1">');
-      await page.screenshot({ path: join(SHOTS, "failed.png"), fullPage: true });
+      await picture(page, "failed");
     } finally {
       await gateway.stop();
     }

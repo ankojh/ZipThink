@@ -39,6 +39,7 @@ export function HomePage() {
   const [loginView, setLoginView] = useState<ActiveLoginView | null>(null);
   const [claudeCode, setClaudeCode] = useState("");
   const [copied, setCopied] = useState(false);
+  const [panelEverShown, setPanelEverShown] = useState(false);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -298,6 +299,15 @@ export function HomePage() {
   );
 
   const anyConnected = accounts?.some((a) => a.state === "signed_in") ?? false;
+  const keepPanelMounted = panelEverShown || anyConnected;
+  const panelVisible = !loadError && accounts !== null && !loginView && anyConnected;
+
+  useEffect(() => {
+    if (anyConnected && !panelEverShown) {
+      setPanelEverShown(true);
+    }
+  }, [anyConnected, panelEverShown]);
+
   const activeAccount = loginView
     ? accounts?.find((a) => a.id === loginView.provider)
     : undefined;
@@ -510,13 +520,7 @@ export function HomePage() {
             )}
           </div>
         </Page>
-      ) : anyConnected ? (
-        <ThinkPanel
-          accounts={accounts}
-          accountError={actionError}
-          onConnect={(provider) => void startLogin(provider, "browser")}
-        />
-      ) : (
+      ) : anyConnected ? null : (
         <Page title="Connect a model to start">
           <p className="muted">One is enough. Connect both to mix them.</p>
           {actionError && (
@@ -577,6 +581,16 @@ export function HomePage() {
             ZipThink never sees your password.
           </p>
         </Page>
+      )}
+      {keepPanelMounted && accounts !== null && (
+        <div hidden={!panelVisible}>
+          <ThinkPanel
+            accounts={accounts}
+            accountError={actionError}
+            visible={panelVisible}
+            onConnect={(provider) => void startLogin(provider, "browser")}
+          />
+        </div>
       )}
     </HomeShell>
   );

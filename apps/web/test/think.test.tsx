@@ -809,3 +809,158 @@ test("batches multiple streaming deltas into a single animation frame", async ()
   }
   expect(screen.getByText(/tok0 tok1 .*tok19/)).toBeTruthy();
 });
+
+test("empty prompt after a finished run sets form error and leaves steps untouched", async () => {
+  setupServer({});
+  render(<App />);
+  const textarea = (await screen.findByLabelText("Your prompt")) as HTMLTextAreaElement;
+  fireEvent.change(textarea, { target: { value: "First question" } });
+  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  await screen.findByRole("heading", { level: 2, name: "Written out by Claude Haiku 5.5" });
+  expect(screen.getByText("Full final answer.")).toBeTruthy();
+
+  fireEvent.change(textarea, { target: { value: "   " } });
+  fireEvent.click(screen.getByRole("button", { name: "Run again" }));
+
+  const formErr = await screen.findByRole("alert");
+  expect(formErr.textContent).toBe("Enter a prompt before running.");
+  expect(screen.getByRole("heading", { level: 2, name: "Written out by Claude Haiku 5.5" })).toBeTruthy();
+  expect(screen.getByText("Full final answer.")).toBeTruthy();
+  expect(screen.queryByRole("heading", { level: 2, name: /did not write it out/ })).toBeNull();
+});
+
+test("connecting a second account keeps prompt and active run alive, hides duplicate h1, and restores focus", async () => {
+  let accounts: AccountStatus[] = [CLAUDE_ACCOUNT, SIGNED_OUT_CODEX];
+  const sse = controllableSse();
+  window.history.replaceState(null, "", "/");
+  vi.spyOn(window, "open").mockReturnValue(null);
+
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    const method = init.method ?? "GET";
+    if (path === "/zipthink/v1/session" && method === "GET") {
+      return json(200, {
+        project_id: "project-one",
+        csrf_token: "csrf-token-in-memory",
+        expires_in_seconds: 3600,
+      });
+    }
+    if (path === "/zipthink/v1/accounts" && method === "GET") {
+      return json(200, { accounts });
+    }
+    if (path === "/zipthink/v1/accounts/codex/login" && method === "POST") {
+      accounts = [CLAUDE_ACCOUNT, { id: "codex", state: "signing_in", login_id: "login-2", models: [] }];
+      return json(200, { login_id: "login-2", url: "https://auth.openai.com/oauth/authorize?ok=1" });
+    }
+    if (path === "/zipthink/v1/accounts/codex/login" && method === "DELETE") {
+      accounts = [CLAUDE_ACCOUNT, SIGNED_OUT_CODEX];
+      return json(200, { accounts });
+    }
+    if (path === "/zipthink/v1/think" && method === "POST") {
+      return sse.response;
+    }
+    return json(404);
+  });
+
+  render(<App />);
+  const textarea = (await screen.findByLabelText("Your prompt")) as HTMLTextAreaElement;
+  fireEvent.change(textarea, { target: { value: "Keep this prompt" } });
+  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+
+  await act(async () => {
+    sse.send("step_started", {
+      step: "shorten",
+      account: "claude",
+      model: "haiku",
+      instructions: "Shorten",
+      input: "Keep this prompt",
+    });
+    sse.send("delta", { step: "shorten", text: "Part one " });
+  });
+  await screen.findByText(/Part one/);
+
+  // Open sign-in for Codex while run is active.
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+  await screen.findByRole("heading", { level: 1, name: "Finish signing in" });
+  expect(screen.getAllByRole("heading", { level: 1 }).filter((el) => !el.closest("[hidden]"))).toHaveLength(1);
+
+  // Stream continues while the panel is hidden.
+  await act(async () => {
+    sse.send("delta", { step: "shorten", text: "part two" });
+  });
+
+  // Cancel sign-in and verify prompt, streaming text, and focus return.
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => {
+    expect(screen.getByLabelText("Your prompt").closest("[hidden]")).toBeNull();
+  });
+  expect((screen.getByLabelText("Your prompt") as HTMLTextAreaElement).value).toBe("Keep this prompt");
+  expect(screen.getByText(/Part one part two/)).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Your prompt")));
+});
+
+test("Connect button after not_connected failure keeps prompt and step 1", async () => {
+  let accounts: AccountStatus[] = [CLAUDE_ACCOUNT, SIGNED_OUT_CODEX];
+  window.history.replaceState(null, "", "/");
+  vi.spyOn(window, "open").mockReturnValue(null);
+
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    const method = init.method ?? "GET";
+    if (path === "/zipthink/v1/session" && method === "GET") {
+      return json(200, {
+        project_id: "project-one",
+        csrf_token: "csrf-token-in-memory",
+        expires_in_seconds: 3600,
+      });
+    }
+    if (path === "/zipthink/v1/accounts" && method === "GET") {
+      return json(200, { accounts });
+    }
+    if (path === "/zipthink/v1/accounts/codex/login" && method === "POST") {
+      accounts = [CLAUDE_ACCOUNT, { id: "codex", state: "signing_in", login_id: "login-3", models: [] }];
+      return json(200, { login_id: "login-3", url: "https://auth.openai.com/oauth/authorize?ok=1" });
+    }
+    if (path === "/zipthink/v1/accounts/codex/login" && method === "DELETE") {
+      accounts = [CLAUDE_ACCOUNT, SIGNED_OUT_CODEX];
+      return json(200, { accounts });
+    }
+    if (path === "/zipthink/v1/think" && method === "POST") {
+      return sseResponse([
+        {
+          event: "step_started",
+          data: { step: "shorten", account: "claude", model: "haiku", instructions: "Shorten", input: "Saved" },
+        },
+        {
+          event: "step_done",
+          data: { step: "shorten", text: "Saved short", model: "haiku", usage: null, ms: 200, note: null },
+        },
+        {
+          event: "step_started",
+          data: { step: "think", account: "codex", model: "gpt-6.3-astra", instructions: "Think", input: "Saved short" },
+        },
+        {
+          event: "failed",
+          data: { step: "think", reason: "not_connected", message: "Codex is signed out." },
+        },
+      ]);
+    }
+    return json(404);
+  });
+
+  render(<App />);
+  const textarea = (await screen.findByLabelText("Your prompt")) as HTMLTextAreaElement;
+  fireEvent.change(textarea, { target: { value: "Saved" } });
+  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("button", { name: "Connect Codex" }));
+  await screen.findByRole("heading", { level: 1, name: "Finish signing in" });
+  expect(screen.getAllByRole("heading", { level: 1 }).filter((el) => !el.closest("[hidden]"))).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => {
+    expect(screen.getByLabelText("Your prompt").closest("[hidden]")).toBeNull();
+  });
+  expect((screen.getByLabelText("Your prompt") as HTMLTextAreaElement).value).toBe("Saved");
+  expect(screen.getAllByRole("listitem")[0]?.querySelector(".out")?.textContent).toBe("Saved short");
+  expect(screen.getByRole("alert").textContent).toBe("Codex is signed out.");
+});

@@ -20,6 +20,7 @@ import {
 interface ThinkPanelProps {
   accounts: AccountStatus[];
   accountError: string | null;
+  visible: boolean;
   onConnect: (provider: ProviderId) => void;
 }
 
@@ -51,7 +52,7 @@ function stepClassName(step: ThinkStepState): string {
  * Prompt box, model pickers, and live 3-step run list on `/`.
  * Renders model output strictly as plain text and keeps prompt/answers in memory only.
  */
-export function ThinkPanel({ accounts, accountError, onConnect }: ThinkPanelProps) {
+export function ThinkPanel({ accounts, accountError, visible, onConnect }: ThinkPanelProps) {
   const { api } = useSession();
   const [prompt, setPrompt] = useState("");
   const [storedModels, setStoredModels] = useState<StoredModels>(() => loadStoredModels());
@@ -60,6 +61,8 @@ export function ThinkPanel({ accounts, accountError, onConnect }: ThinkPanelProp
   const [copied, setCopied] = useState(false);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const prevVisibleRef = useRef(visible);
   const errorRefs = useRef<(HTMLParagraphElement | null)[]>([null, null, null]);
   const abortRef = useRef<AbortController | null>(null);
   const runSeqRef = useRef(0);
@@ -101,9 +104,21 @@ export function ThinkPanel({ accounts, accountError, onConnect }: ThinkPanelProp
   // Set page title and focus heading once when the screen first appears.
   // Never re-focus on phase changes so focus stays where it is when a run starts.
   useEffect(() => {
-    document.title = "ZipThink";
-    headingRef.current?.focus();
+    if (visible) {
+      document.title = "ZipThink";
+      headingRef.current?.focus();
+    }
   }, []);
+
+  // When returning to the panel from sign-in or connect, restore focus to the prompt.
+  useEffect(() => {
+    const wasVisible = prevVisibleRef.current;
+    prevVisibleRef.current = visible;
+    if (!wasVisible && visible) {
+      document.title = "ZipThink";
+      textareaRef.current?.focus();
+    }
+  }, [visible]);
 
   // Move focus to the failed step message when a step fails.
   useEffect(() => {
@@ -151,9 +166,9 @@ export function ThinkPanel({ accounts, accountError, onConnect }: ThinkPanelProp
 
   // Follow streaming output only while the reader is already at the bottom.
   useEffect(() => {
-    if (!running || !stickToBottomRef.current) return;
+    if (!running || !visible || !stickToBottomRef.current) return;
     window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "auto" });
-  }, [running, state.steps]);
+  }, [running, visible, state.steps]);
 
   // Tick the elapsed clock while a step is actively running.
   useEffect(() => {
@@ -214,11 +229,11 @@ export function ThinkPanel({ accounts, accountError, onConnect }: ThinkPanelProp
     if (phaseRef.current === "running") return;
     const trimmed = prompt.trim();
     if (!trimmed) {
-      dispatch({ type: "request_error", message: "Enter a prompt before running.", nowMs: Date.now() });
+      dispatch({ type: "form_error", message: "Enter a prompt before running." });
       return;
     }
     if (!cheapOption || !smartOption) {
-      dispatch({ type: "request_error", message: "Connect a model before running.", nowMs: Date.now() });
+      dispatch({ type: "form_error", message: "Connect a model before running." });
       return;
     }
 
@@ -349,6 +364,7 @@ export function ThinkPanel({ accounts, accountError, onConnect }: ThinkPanelProp
           Your prompt
         </label>
         <textarea
+          ref={textareaRef}
           id="zt-prompt"
           rows={5}
           placeholder="Ask anything"
