@@ -287,6 +287,53 @@ test("claude signing-in card handles wrong code and cancel", async () => {
   expect(server.calls).toContain("DELETE /zipthink/v1/accounts/claude/login");
 });
 
+test("reloaded page during claude sign-in shows Start again, Cancel, and keeps code field", async () => {
+  const server = setupGateway({
+    accounts: [
+      { id: "claude", state: "signing_in", login_id: "claude-old", models: [] },
+      { id: "codex", state: "signed_out", models: [] },
+    ],
+  });
+  const tab = mockWindowOpen();
+
+  render(<App />);
+  await screen.findByText("This sign-in was started earlier. Start again to get a new page.");
+  expect(screen.getByLabelText("If Claude shows you a code, paste it here")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Open the page again" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Start again" }));
+  expect(tab.open).toHaveBeenCalledWith("", "_blank");
+  await waitFor(() => expect(server.calls).toContain("POST /zipthink/v1/accounts/claude/login"));
+  await screen.findByText("The sign-in page is open in another tab. This page updates by itself.");
+  expect(tab.replace).toHaveBeenCalledWith(
+    "https://platform.claude.com/oauth/authorize?client_id=test",
+  );
+});
+
+test("reloaded page during codex sign-in shows Start again and Cancel", async () => {
+  const server = setupGateway({
+    accounts: [
+      { id: "claude", state: "signed_out", models: [] },
+      { id: "codex", state: "signing_in", login_id: "codex-old", models: [] },
+    ],
+  });
+  const tab = mockWindowOpen();
+
+  render(<App />);
+  await screen.findByText("This sign-in was started earlier. Start again to get a new page.");
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Open the page again" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Start again" }));
+  expect(tab.open).toHaveBeenCalledWith("", "_blank");
+  await waitFor(() => expect(server.calls).toContain("POST /zipthink/v1/accounts/codex/login"));
+  await screen.findByText("The sign-in page is open in another tab. This page updates by itself.");
+  expect(tab.replace).toHaveBeenCalledWith(
+    "https://auth.openai.com/oauth/authorize?client_id=test",
+  );
+});
+
 test("codex signing-in card switches to device code view with copy button and link", async () => {
   setupGateway();
   mockWindowOpen();

@@ -27,6 +27,8 @@ struct FakeConfig {
     #[serde(default)]
     auto_complete_ms: Option<u64>,
     #[serde(default)]
+    hang_after_code_ms: Option<u64>,
+    #[serde(default)]
     pid_file: bool,
     #[serde(default)]
     spawn_sleeper: bool,
@@ -169,6 +171,9 @@ fn main() -> ExitCode {
             let read = stdin.lock().read_line(&mut line);
             if read.is_err() || read.unwrap_or(0) == 0 {
                 return ExitCode::from(1);
+            }
+            if let Some(delay) = cfg.hang_after_code_ms {
+                thread::sleep(Duration::from_millis(delay));
             }
             if line.trim() == expected {
                 write_state(

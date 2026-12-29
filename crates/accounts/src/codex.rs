@@ -250,7 +250,9 @@ impl CodexManager {
         )?;
         command.arg("app-server");
         let mut child = command.spawn().map_err(map_spawn_error)?;
-        let stdin = child.stdin.take().ok_or(AccountError::ProcessFailed)?;
+        let stdin = Arc::new(Mutex::new(
+            child.stdin.take().ok_or(AccountError::ProcessFailed)?,
+        ));
         let stdout = child.stdout.take().ok_or(AccountError::ProcessFailed)?;
         let stderr_stream = child.stderr.take();
 
@@ -259,11 +261,50 @@ impl CodexManager {
         let login = self.login.clone();
         let reader_pending = pending.clone();
         let reader_alive = alive.clone();
+        let reader_stdin = stdin.clone();
         let reader = tokio::spawn(async move {
             let mut lines = BufReader::new(stdout).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 if let Ok(value) = serde_json::from_str::<Value>(&line) {
-                    if let Some(id) = value.get("id").and_then(Value::as_u64) {
+                    if let Some(method) = value.get("method").and_then(Value::as_str) {
+                        if let Some(id) = value.get("id").filter(|v| !v.is_null()).cloned() {
+                            // Server-initiated request: refuse without touching pending calls.
+                            let reply = json!({
+                                "jsonrpc": "2.0",
+                                "id": id,
+                                "error": {
+                                    "code": -32601,
+                                    "message": "not supported",
+                                },
+                            });
+                            let writer = reader_stdin.clone();
+                            tokio::spawn(async move {
+                                if let Ok(mut encoded) = serde_json::to_vec(&reply) {
+                                    encoded.push(b'\n');
+                                    let mut guard = writer.lock().await;
+                                    let _ = guard.write_all(&encoded).await;
+                                    let _ = guard.flush().await;
+                                }
+                            });
+                        } else if method == "account/login/completed"
+                            && let Some(params) = value.get("params")
+                            && let Ok(done) =
+                                serde_json::from_value::<LoginCompletedParams>(params.clone())
+                        {
+                            let mut state = login.lock().await;
+                            let matches = state.active.as_ref().is_some_and(|a| {
+                                done.login_id.as_deref().is_none_or(|id| id == a.login_id)
+                            });
+                            if matches {
+                                state.active.take();
+                                state.last_error = if done.success {
+                                    None
+                                } else {
+                                    Some(AccountError::ProcessFailed)
+                                };
+                            }
+                        }
+                    } else if let Some(id) = value.get("id").and_then(Value::as_u64) {
                         let sender = {
                             let mut map = reader_pending.lock().await;
                             map.remove(&id)
@@ -275,24 +316,6 @@ impl CodexManager {
                                 let result = value.get("result").cloned().unwrap_or(Value::Null);
                                 let _ = tx.send(Ok(result));
                             }
-                        }
-                    } else if value.get("method").and_then(Value::as_str)
-                        == Some("account/login/completed")
-                        && let Some(params) = value.get("params")
-                        && let Ok(done) =
-                            serde_json::from_value::<LoginCompletedParams>(params.clone())
-                    {
-                        let mut state = login.lock().await;
-                        let matches = state.active.as_ref().is_some_and(|a| {
-                            done.login_id.as_deref().is_none_or(|id| id == a.login_id)
-                        });
-                        if matches {
-                            state.active.take();
-                            state.last_error = if done.success {
-                                None
-                            } else {
-                                Some(AccountError::ProcessFailed)
-                            };
                         }
                     }
                 }
@@ -309,7 +332,7 @@ impl CodexManager {
         });
         let stderr = tokio::spawn(drain_stream(stderr_stream));
         let proc = Arc::new(CodexProcess {
-            stdin: Arc::new(Mutex::new(stdin)),
+            stdin,
             pending,
             next_id: AtomicU64::new(1),
             alive,

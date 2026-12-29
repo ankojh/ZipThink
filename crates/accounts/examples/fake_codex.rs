@@ -33,6 +33,8 @@ struct FakeConfig {
     #[serde(default)]
     crash_once_on: Option<String>,
     #[serde(default)]
+    send_server_request_on: Option<String>,
+    #[serde(default)]
     pid_file: bool,
     #[serde(default)]
     models: Option<Vec<Value>>,
@@ -90,6 +92,16 @@ fn write_state(dir: &Path, state: &FakeState) {
         dir.join("state.json"),
         serde_json::to_vec(state).unwrap_or_default(),
     );
+}
+
+fn append_reply(dir: &Path, msg: &Value) {
+    let path = dir.join("seen_replies.json");
+    let mut list: Vec<Value> = fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    list.push(msg.clone());
+    let _ = fs::write(path, serde_json::to_vec(&list).unwrap_or_default());
 }
 
 fn send(out: &Arc<Mutex<io::Stdout>>, value: &Value) {
@@ -161,8 +173,16 @@ fn main() -> ExitCode {
         let Ok(msg) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
+        let method_opt = msg.get("method").and_then(Value::as_str);
         let id = msg.get("id").cloned();
+
+        // Client reply to a server-initiated request (has id, no method).
+        if method_opt.is_none() && id.is_some() {
+            append_reply(&dir, &msg);
+            continue;
+        }
+
+        let method = method_opt.unwrap_or("");
 
         if let Some(crash_method) = cfg.crash_once_on.as_deref()
             && crash_method == method
@@ -175,6 +195,24 @@ fn main() -> ExitCode {
         let Some(id) = id else {
             continue;
         };
+
+        if let Some(req_method) = cfg.send_server_request_on.as_deref()
+            && req_method == method
+        {
+            // Deliberately reuse the exact pending call `id` to verify the client
+            // checks `method` before `id` and never mistakes this request for a reply.
+            send(
+                &out,
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "method": "item/commandExecution/requestApproval",
+                    "params": {
+                        "reason": "approval probe"
+                    }
+                }),
+            );
+        }
 
         match method {
             "initialize" => {

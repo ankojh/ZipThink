@@ -323,9 +323,11 @@ export function HomePage() {
       ) : loginView ? (
         <Page title="Finish signing in">
           <p className="muted">
-            {loginView.method === "code"
-              ? "Enter the code on ChatGPT's page. This page updates by itself."
-              : "The sign-in page is open in another tab. This page updates by itself."}
+            {!loginView.url
+              ? "This sign-in was started earlier. Start again to get a new page."
+              : loginView.method === "code"
+                ? "Enter the code on ChatGPT's page. This page updates by itself."
+                : "The sign-in page is open in another tab. This page updates by itself."}
           </p>
           {actionError && (
             <p role="alert" className="error small">
@@ -365,7 +367,7 @@ export function HomePage() {
                   >
                     Continue
                   </button>
-                  {loginView.url && (
+                  {loginView.url ? (
                     <a
                       className="link"
                       href={loginView.url}
@@ -374,6 +376,15 @@ export function HomePage() {
                     >
                       Open the page again
                     </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy === "claude"}
+                      onClick={() => void startLogin("claude", "browser")}
+                    >
+                      Start again
+                    </button>
                   )}
                   <button
                     type="button"
@@ -388,7 +399,26 @@ export function HomePage() {
             ) : (
               <div className="box">
                 <h2>Codex</h2>
-                {loginView.method === "code" && loginView.userCode ? (
+                {!loginView.url ? (
+                  <div className="bar">
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={busy === "codex"}
+                      onClick={() => void startLogin("codex", "browser")}
+                    >
+                      Start again
+                    </button>
+                    <button
+                      type="button"
+                      className="link"
+                      disabled={busy === "codex"}
+                      onClick={() => void cancelLogin("codex")}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : loginView.method === "code" && loginView.userCode ? (
                   <>
                     <p className="small muted">
                       Enter this code on ChatGPT&apos;s page. ChatGPT may ask to enable device
@@ -405,16 +435,14 @@ export function HomePage() {
                       </button>
                     </div>
                     <div className="bar">
-                      {loginView.url && (
-                        <a
-                          className="btn primary"
-                          href={loginView.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          Open ChatGPT
-                        </a>
-                      )}
+                      <a
+                        className="btn primary"
+                        href={loginView.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Open ChatGPT
+                      </a>
                       <button
                         type="button"
                         className="link"
@@ -427,7 +455,7 @@ export function HomePage() {
                   </>
                 ) : (
                   <>
-                    {loginView.popupBlocked && loginView.url && (
+                    {loginView.popupBlocked && (
                       <p className="small">
                         Your browser blocked the new tab.{" "}
                         <a
@@ -444,16 +472,14 @@ export function HomePage() {
                       Waiting for ChatGPT…
                     </p>
                     <div className="bar">
-                      {loginView.url && (
-                        <a
-                          className="link"
-                          href={loginView.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          Open the page again
-                        </a>
-                      )}
+                      <a
+                        className="link"
+                        href={loginView.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Open the page again
+                      </a>
                       <button
                         type="button"
                         className="link"

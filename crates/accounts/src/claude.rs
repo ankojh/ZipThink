@@ -381,6 +381,10 @@ impl ClaudeManager {
         payload.push_str(trimmed);
         payload.push('\n');
         if writer.write_all(payload.as_bytes()).await.is_err() || writer.flush().await.is_err() {
+            drop(writer);
+            self.cancel_login().await;
+            let mut guard = self.state.lock().await;
+            guard.last_error = Some(AccountError::ProcessFailed);
             return Err(AccountError::ProcessFailed);
         }
         drop(writer);
@@ -408,7 +412,12 @@ impl ClaudeManager {
             Ok(AttemptOutcome::ExitedErr) => Err(AccountError::CodeRejected),
             Ok(AttemptOutcome::Expired) => Err(AccountError::TimedOut),
             Ok(AttemptOutcome::Cancelled) => Err(AccountError::NoActiveLogin),
-            Err(_) => Err(AccountError::TimedOut),
+            Err(_) => {
+                self.cancel_login().await;
+                let mut guard = self.state.lock().await;
+                guard.last_error = Some(AccountError::TimedOut);
+                Err(AccountError::TimedOut)
+            }
         }
     }
 

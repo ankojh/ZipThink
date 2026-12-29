@@ -259,6 +259,64 @@ async fn claude_wrong_code_rejected_and_exits() {
 }
 
 #[tokio::test]
+async fn claude_submit_code_timeout_kills_process_group_and_allows_retry() {
+    let tmp = TempDir::new().unwrap();
+    let claude_dir = tmp.path().join("accounts/claude");
+    write_fake_cfg(
+        &claude_dir,
+        json!({
+            "logged_in": false,
+            "expected_code": "GOOD-CODE",
+            "hang_after_code_ms": 5000,
+            "pid_file": true,
+            "spawn_sleeper": true,
+        }),
+    );
+    let mut cfg = make_config(
+        tmp.path(),
+        false,
+        Duration::from_secs(30),
+        fake_bin("fake_claude"),
+        tmp.path().join("missing-codex"),
+        &[],
+    );
+    cfg.command_timeout = Duration::from_millis(500);
+    let accounts = Accounts::new(cfg);
+
+    let started = accounts
+        .start_login(ProviderId::Claude, LoginMethod::Browser)
+        .await
+        .unwrap();
+    let child_pid = wait_for_pid_file(&claude_dir.join("login.pid")).await;
+    let sleeper_pid = wait_for_pid_file(&claude_dir.join("sleeper.pid")).await;
+
+    let err = accounts
+        .submit_code(ProviderId::Claude, &started.login_id, "GOOD-CODE")
+        .await
+        .unwrap_err();
+    assert_eq!(err, AccountError::TimedOut);
+
+    wait_for_pid_dead(child_pid).await;
+    wait_for_pid_dead(sleeper_pid).await;
+
+    let list = accounts.list().await;
+    let claude = find_account(&list, ProviderId::Claude);
+    assert_eq!(claude.state, AccountState::SignedOut);
+    assert_eq!(
+        claude.error.as_deref(),
+        Some(AccountError::TimedOut.message())
+    );
+
+    // Connect works again cleanly after timeout cleanup.
+    let retry = accounts
+        .start_login(ProviderId::Claude, LoginMethod::Browser)
+        .await
+        .expect("second login attempt after submit_code timeout");
+    assert_ne!(retry.login_id, started.login_id);
+    accounts.shutdown().await;
+}
+
+#[tokio::test]
 async fn claude_cancel_kills_child_and_grandchild_sleeper() {
     let tmp = TempDir::new().unwrap();
     let claude_dir = tmp.path().join("accounts/claude");
@@ -755,6 +813,46 @@ async fn codex_app_server_crash_and_auto_restart() {
     assert_eq!(codex.state, AccountState::SignedIn);
     assert_eq!(codex.email.as_deref(), Some("restarted@example.test"));
     assert!(codex_dir.join("crashed_once").exists());
+    accounts.shutdown().await;
+}
+
+#[tokio::test]
+async fn codex_server_request_with_colliding_id_is_rejected_without_corrupting_call() {
+    let tmp = TempDir::new().unwrap();
+    let codex_dir = tmp.path().join("accounts/codex");
+    write_fake_cfg(
+        &codex_dir,
+        json!({
+            "logged_in": true,
+            "email": "collision@example.test",
+            "send_server_request_on": "account/read",
+        }),
+    );
+    let accounts = Accounts::new(make_config(
+        tmp.path(),
+        false,
+        Duration::from_secs(30),
+        tmp.path().join("missing-claude"),
+        fake_bin("fake_codex"),
+        &[],
+    ));
+
+    let list = accounts.list().await;
+    let codex = find_account(&list, ProviderId::Codex);
+    assert_eq!(codex.state, AccountState::SignedIn);
+    assert_eq!(codex.email.as_deref(), Some("collision@example.test"));
+
+    let replies_path = codex_dir.join("seen_replies.json");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !replies_path.exists() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let replies = read_json(&replies_path);
+    let arr = replies.as_array().expect("replies array");
+    assert!(!arr.is_empty(), "expected -32601 reply to server request");
+    assert_eq!(arr[0]["error"]["code"], json!(-32601));
+    assert_eq!(arr[0]["id"], json!(2));
+
     accounts.shutdown().await;
 }
 
