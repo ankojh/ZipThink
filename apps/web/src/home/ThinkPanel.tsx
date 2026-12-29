@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 
 import { useSession } from "../app/SessionProvider";
 import { PROVIDER_META, type AccountStatus, type ProviderId } from "./accounts";
@@ -27,6 +37,8 @@ interface ThinkPanelProps {
 }
 
 const BOTTOM_THRESHOLD_PX = 80;
+const PROMPT_FOLD_LINES = 6;
+const STEP_FOLD_LINES = 14;
 
 function isNearBottom(): boolean {
   const doc = document.documentElement;
@@ -35,6 +47,50 @@ function isNearBottom(): boolean {
 
 function isOutsideRect(rect: DOMRect, x: number, y: number): boolean {
   return x < rect.left || x > rect.right || y < rect.top || y > rect.bottom;
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+/** Measures whether an element's content exceeds `maxLines` rendered lines. */
+function useLineOverflow(
+  ref: RefObject<HTMLElement | null>,
+  maxLines: number,
+  active: boolean,
+  contentKey: string,
+): boolean {
+  const [overflowing, setOverflowing] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!active || !el) {
+      setOverflowing(false);
+      return;
+    }
+
+    const measure = () => {
+      const style = window.getComputedStyle(el);
+      const parsedLineHeight = parseFloat(style.lineHeight);
+      const fontSize = parseFloat(style.fontSize) || 17;
+      const lineHeight = Number.isFinite(parsedLineHeight) ? parsedLineHeight : fontSize * 1.5;
+      const threshold = Math.ceil(lineHeight * maxLines) + 2;
+      setOverflowing(el.scrollHeight > threshold);
+    };
+
+    measure();
+
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, maxLines, active, contentKey]);
+
+  return overflowing;
 }
 
 function modelName(step: ThinkStepState): string {
@@ -134,13 +190,20 @@ export function ThinkPanel({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
   const [sentStepIdx, setSentStepIdx] = useState<0 | 1 | 2 | null>(null);
+  const [promptExpanded, setPromptExpanded] = useState(false);
+  const [step0Expanded, setStep0Expanded] = useState(false);
+  const [step1Expanded, setStep1Expanded] = useState(false);
 
   const dialogTitleId = useId();
+  const flowRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const step0TextRef = useRef<HTMLParagraphElement>(null);
+  const step1TextRef = useRef<HTMLParagraphElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const sentTriggerRef = useRef<HTMLButtonElement | null>(null);
   const backdropPressRef = useRef(false);
+  const runStartTopRef = useRef<number | null>(null);
   const prevVisibleRef = useRef(visible);
   const errorRefs = useRef<(HTMLDivElement | null)[]>([null, null, null]);
   const abortRef = useRef<AbortController | null>(null);
@@ -163,9 +226,44 @@ export function ThinkPanel({
   const showStep1 = hasStepStarted(step1);
   const showStep2 = hasStepStarted(step2);
 
-  useEffect(() => {
+  // Measure folding only after a run starts (prompt) or once a step stops streaming.
+  const promptOverflow = useLineOverflow(textareaRef, PROMPT_FOLD_LINES, !isIdle, prompt);
+  const step0Overflow = useLineOverflow(
+    step0TextRef,
+    STEP_FOLD_LINES,
+    showStep0 && step0.status !== "live" && step0.text.length > 0,
+    step0.text,
+  );
+  const step1Overflow = useLineOverflow(
+    step1TextRef,
+    STEP_FOLD_LINES,
+    showStep1 && step1.status !== "live" && step1.text.length > 0,
+    step1.text,
+  );
+
+  const promptFolded = !isIdle && promptOverflow && !promptExpanded;
+  const step0Folded = showStep0 && step0.status !== "live" && step0Overflow && !step0Expanded;
+  const step1Folded = showStep1 && step1.status !== "live" && step1Overflow && !step1Expanded;
+
+  useLayoutEffect(() => {
     onIdleChange?.(isIdle);
   }, [isIdle, onIdleChange]);
+
+  // FLIP glide when the centered idle sheet moves up on Run (transform only).
+  useLayoutEffect(() => {
+    if (isIdle || runStartTopRef.current === null) return;
+    const firstTop = runStartTopRef.current;
+    runStartTopRef.current = null;
+    const flowEl = flowRef.current;
+    if (!flowEl || prefersReducedMotion() || typeof flowEl.animate !== "function") return;
+    const lastTop = flowEl.getBoundingClientRect().top;
+    const deltaY = firstTop - lastTop;
+    if (Math.abs(deltaY) <= 1) return;
+    flowEl.animate(
+      [{ transform: `translateY(${deltaY}px)` }, { transform: "translateY(0)" }],
+      { duration: 360, easing: "ease-out" },
+    );
+  }, [isIdle]);
 
   const options = useMemo(() => buildModelOptions(accounts), [accounts]);
   const resolved = useMemo(
@@ -336,8 +434,12 @@ export function ThinkPanel({
       clearTimeout(copiedTimerRef.current);
       copiedTimerRef.current = null;
     }
+    runStartTopRef.current = null;
     setCopied(false);
     setSentStepIdx(null);
+    setPromptExpanded(false);
+    setStep0Expanded(false);
+    setStep1Expanded(false);
     setPrompt("");
     dispatch({ type: "reset" });
     window.requestAnimationFrame(() => {
@@ -357,6 +459,10 @@ export function ThinkPanel({
       return;
     }
 
+    if (phaseRef.current === "idle" && flowRef.current && !prefersReducedMotion()) {
+      runStartTopRef.current = flowRef.current.getBoundingClientRect().top;
+    }
+
     // Cancel any stale controller before starting a new run.
     abortRef.current?.abort();
     cancelScheduledFlush();
@@ -367,6 +473,9 @@ export function ThinkPanel({
     }
     setCopied(false);
     setSentStepIdx(null);
+    setPromptExpanded(false);
+    setStep0Expanded(false);
+    setStep1Expanded(false);
     stickToBottomRef.current = isNearBottom();
 
     const controller = new AbortController();
@@ -511,6 +620,14 @@ export function ThinkPanel({
   const endedAtStep0 = !showStep1 && (step0.status === "failed" || step0.status === "stopped");
   const endedAtStep1 = !showStep2 && (step1.status === "failed" || step1.status === "stopped");
 
+  const promptTextareaClass = isIdle
+    ? undefined
+    : promptFolded
+      ? "prompt-folded"
+      : promptExpanded
+        ? "prompt-expanded"
+        : undefined;
+
   return (
     <>
       <h1
@@ -538,7 +655,7 @@ export function ThinkPanel({
         </p>
       )}
 
-      <div className="flow">
+      <div className="flow" ref={flowRef}>
         <form
           className={showStep0 ? "sheet open-below" : "sheet"}
           onSubmit={handleSubmit}
@@ -546,17 +663,30 @@ export function ThinkPanel({
           <label className="sr-only" htmlFor="zt-prompt">
             Your prompt
           </label>
-          <textarea
-            ref={textareaRef}
-            id="zt-prompt"
-            rows={4}
-            placeholder="Ask anything"
-            value={prompt}
-            readOnly={running}
-            aria-describedby={state.formError ? "zt-form-error" : undefined}
-            onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={handleTextareaKeyDown}
-          />
+          <div className={promptFolded ? "fold-area fold-sheet is-folded" : "fold-area fold-sheet"}>
+            <textarea
+              ref={textareaRef}
+              id="zt-prompt"
+              className={promptTextareaClass}
+              rows={4}
+              placeholder="Ask anything"
+              value={prompt}
+              readOnly={running}
+              aria-describedby={state.formError ? "zt-form-error" : undefined}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={handleTextareaKeyDown}
+            />
+          </div>
+          {!isIdle && promptOverflow && (
+            <button
+              type="button"
+              className="plain fold-toggle"
+              aria-expanded={promptExpanded}
+              onClick={() => setPromptExpanded((v) => !v)}
+            >
+              {promptExpanded ? "Show less" : "Show all"}
+            </button>
+          )}
           {state.formError && (
             <p id="zt-form-error" role="alert" className="trouble form-trouble">
               {state.formError}
@@ -643,7 +773,25 @@ export function ThinkPanel({
               <section className={showStep1 ? "core core-top" : "core core-top ends"}>
                 {step0.status === "failed" ? (
                   <>
-                    {step0.text && <p className="in">{step0.text}</p>}
+                    {step0.text && (
+                      <div className="fold-block">
+                        <div className={step0Folded ? "fold-area fold-core is-folded" : "fold-area fold-core"}>
+                          <p ref={step0TextRef} className={step0Folded ? "in step-folded" : "in"}>
+                            {step0.text}
+                          </p>
+                        </div>
+                        {step0Overflow && (
+                          <button
+                            type="button"
+                            className="plain fold-toggle core-fold-toggle"
+                            aria-expanded={step0Expanded}
+                            onClick={() => setStep0Expanded((v) => !v)}
+                          >
+                            {step0Expanded ? "Show less" : "Show all"}
+                          </button>
+                        )}
+                      </div>
+                    )}
                     <div
                       className="trouble"
                       role="alert"
@@ -670,10 +818,33 @@ export function ThinkPanel({
                     </div>
                   </>
                 ) : (
-                  <p className={step0.status === "live" ? "in live-text" : "in"}>
-                    {step0.text}
-                    {step0.status === "live" && <span className="caret" aria-hidden="true" />}
-                  </p>
+                  <div className="fold-block">
+                    <div className={step0Folded ? "fold-area fold-core is-folded" : "fold-area fold-core"}>
+                      <p
+                        ref={step0TextRef}
+                        className={
+                          step0.status === "live"
+                            ? "in live-text"
+                            : step0Folded
+                              ? "in step-folded"
+                              : "in"
+                        }
+                      >
+                        {step0.text}
+                        {step0.status === "live" && <span className="caret" aria-hidden="true" />}
+                      </p>
+                    </div>
+                    {step0.status !== "live" && step0Overflow && (
+                      <button
+                        type="button"
+                        className="plain fold-toggle core-fold-toggle"
+                        aria-expanded={step0Expanded}
+                        onClick={() => setStep0Expanded((v) => !v)}
+                      >
+                        {step0Expanded ? "Show less" : "Show all"}
+                      </button>
+                    )}
+                  </div>
                 )}
                 {endedAtStep0 && (
                   <div className="core-actions">
@@ -693,7 +864,25 @@ export function ThinkPanel({
                       <h2 className="sr-only">
                         {modelName(step1)} {stepVerb(step1)}
                       </h2>
-                      {step1.text && <p className="back">{step1.text}</p>}
+                      {step1.text && (
+                        <div className="fold-block">
+                          <div className={step1Folded ? "fold-area fold-core is-folded" : "fold-area fold-core"}>
+                            <p ref={step1TextRef} className={step1Folded ? "back step-folded" : "back"}>
+                              {step1.text}
+                            </p>
+                          </div>
+                          {step1Overflow && (
+                            <button
+                              type="button"
+                              className="plain fold-toggle core-fold-toggle"
+                              aria-expanded={step1Expanded}
+                              onClick={() => setStep1Expanded((v) => !v)}
+                            >
+                              {step1Expanded ? "Show less" : "Show all"}
+                            </button>
+                          )}
+                        </div>
+                      )}
                       <div
                         className="trouble"
                         role="alert"
@@ -766,12 +955,29 @@ export function ThinkPanel({
                         </div>
                       </div>
                       {step1.text && (
-                        <p className="back">
-                          {step1.text}
-                          {step1.status === "live" && (
-                            <span className="caret" aria-hidden="true" />
+                        <div className="fold-block">
+                          <div className={step1Folded ? "fold-area fold-core is-folded" : "fold-area fold-core"}>
+                            <p
+                              ref={step1TextRef}
+                              className={step1Folded ? "back step-folded" : "back"}
+                            >
+                              {step1.text}
+                              {step1.status === "live" && (
+                                <span className="caret" aria-hidden="true" />
+                              )}
+                            </p>
+                          </div>
+                          {step1.status !== "live" && step1Overflow && (
+                            <button
+                              type="button"
+                              className="plain fold-toggle core-fold-toggle"
+                              aria-expanded={step1Expanded}
+                              onClick={() => setStep1Expanded((v) => !v)}
+                            >
+                              {step1Expanded ? "Show less" : "Show all"}
+                            </button>
                           )}
-                        </p>
+                        </div>
                       )}
                     </>
                   )}

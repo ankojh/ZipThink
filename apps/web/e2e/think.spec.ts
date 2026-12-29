@@ -73,6 +73,118 @@ async function signIn(gateway: Gateway, page: Page) {
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
+async function checkOutlineAlignment(page: Page, widths: number[]) {
+  const errors: string[] = [];
+
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(50);
+    const result = await page.evaluate((vw) => {
+      function pathEndpoints(svg: SVGSVGElement) {
+        const path = svg.querySelector("path");
+        if (!path) throw new Error("missing path in taper svg");
+        const d = path.getAttribute("d") ?? "";
+        const ctm = svg.getScreenCTM();
+        if (!ctm) throw new Error("missing screen CTM");
+
+        // Collect actual anchor points (M, H, C end points) in SVG user space.
+        const tokens = d.match(/[A-Za-z]|-?\d*\.?\d+/g) ?? [];
+        const pts: Array<{ x: number; y: number }> = [];
+        let i = 0;
+        let cmd = "";
+        let cx = 0;
+        let cy = 0;
+        while (i < tokens.length) {
+          if (/^[A-Za-z]$/.test(tokens[i]!)) {
+            cmd = tokens[i]!;
+            i++;
+            if (cmd === "Z" || cmd === "z") continue;
+          }
+          if (cmd === "M") {
+            cx = Number(tokens[i++]!);
+            cy = Number(tokens[i++]!);
+            pts.push({ x: cx, y: cy });
+          } else if (cmd === "H") {
+            cx = Number(tokens[i++]!);
+            pts.push({ x: cx, y: cy });
+          } else if (cmd === "V") {
+            cy = Number(tokens[i++]!);
+            pts.push({ x: cx, y: cy });
+          } else if (cmd === "L") {
+            cx = Number(tokens[i++]!);
+            cy = Number(tokens[i++]!);
+            pts.push({ x: cx, y: cy });
+          } else if (cmd === "C") {
+            i += 4; // skip control points
+            cx = Number(tokens[i++]!);
+            cy = Number(tokens[i++]!);
+            pts.push({ x: cx, y: cy });
+          }
+        }
+        const ys = pts.map((p) => p.y);
+        const minY = Math.min(...ys);
+        const maxY = Math.max(...ys);
+        const mapPt = (p: { x: number; y: number }) => {
+          const out = new DOMPoint(p.x, p.y).matrixTransform(ctm);
+          return { x: out.x, y: out.y };
+        };
+        const topPts = pts.filter((p) => Math.abs(p.y - minY) < 0.01).map(mapPt);
+        const botPts = pts.filter((p) => Math.abs(p.y - maxY) < 0.01).map(mapPt);
+        return {
+          topLeft: Math.min(...topPts.map((p) => p.x)),
+          topRight: Math.max(...topPts.map((p) => p.x)),
+          bottomLeft: Math.min(...botPts.map((p) => p.x)),
+          bottomRight: Math.max(...botPts.map((p) => p.x)),
+        };
+      }
+
+      const errs: string[] = [];
+      const topSheet = document.querySelector(".flow > form.sheet")!.getBoundingClientRect();
+      const coreTop = document.querySelector(".core.core-top")!.getBoundingClientRect();
+      const coreBot = document.querySelector(".core.core-bottom")!.getBoundingClientRect();
+      const botSheet = document.querySelector(".sheet.open-above")!.getBoundingClientRect();
+      const tapers = Array.from(document.querySelectorAll(".flow .taper"));
+      if (tapers.length !== 2) {
+        errs.push(`vw=${vw}: expected 2 tapers, got ${tapers.length}`);
+        return errs;
+      }
+
+      const visibleSvgs: SVGSVGElement[] = [];
+      for (let idx = 0; idx < tapers.length; idx++) {
+        const svgs = Array.from(tapers[idx]!.querySelectorAll("svg"));
+        const shown = svgs.filter((s) => getComputedStyle(s).display !== "none");
+        if (shown.length !== 1) {
+          errs.push(`vw=${vw} taper${idx + 1}: expected 1 displayed SVG, got ${shown.length}`);
+        }
+        visibleSvgs.push(shown[0] ?? svgs[0]!);
+      }
+
+      const t1 = pathEndpoints(visibleSvgs[0]!);
+      const t2 = pathEndpoints(visibleSvgs[1]!);
+
+      const check = (label: string, a: number, b: number) => {
+        if (Math.abs(a - b) > 1) {
+          errs.push(`vw=${vw} ${label}: ${a.toFixed(2)} vs ${b.toFixed(2)} (Δ=${(a - b).toFixed(2)})`);
+        }
+      };
+
+      check("sheet/taper1 left", topSheet.left, t1.topLeft);
+      check("sheet/taper1 right", topSheet.right, t1.topRight);
+      check("taper1/core left", t1.bottomLeft, coreTop.left);
+      check("taper1/core right", t1.bottomRight, coreTop.right);
+      check("core/taper2 left", coreBot.left, t2.topLeft);
+      check("core/taper2 right", coreBot.right, t2.topRight);
+      check("taper2/sheet left", t2.bottomLeft, botSheet.left);
+      check("taper2/sheet right", t2.bottomRight, botSheet.right);
+      return errs;
+    }, width);
+
+    errors.push(...result);
+  }
+
+  return errors;
+}
+
 const SAMPLE_PROMPT =
   'Our test job fails with "TypeError: Failed to parse URL from undefined/v1/users". The log shows config/test.ts:17:9 reading API_BASE_URL. It passed yesterday and we only merged a CI cleanup. What is wrong, and what should I check first?';
 
@@ -81,7 +193,7 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
     requireFakeBinaries();
   });
 
-  test("ready, shortening, thinking, writing, done, sent dialog, phone, and dark mode screenshots", async ({
+  test("ready, shortening, thinking, writing, done, sent dialog, phone, tablet, and dark mode screenshots", async ({
     browser,
   }) => {
     const gateway = await startGateway((c) => c, {
@@ -236,7 +348,13 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
         await expect(codexDialog).toBeHidden();
         await expect(sentButtons.nth(1)).toBeFocused();
 
-        // 7. Phone width (390px) done screenshot & 360px overflow check.
+        // 7. Tablet (768px), phone (390px), and 360px done screenshots & overflow checks.
+        await page.setViewportSize({ width: 768, height: 1024 });
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        ).toBeLessThanOrEqual(0);
+        await picture(page, "tablet-done");
+
         await page.setViewportSize({ width: 390, height: 844 });
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
@@ -247,6 +365,7 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
         ).toBeLessThanOrEqual(0);
+        await picture(page, "done-360");
 
         // Prompt must not be in localStorage/sessionStorage/URL.
         const leaked = await page.evaluate(() => ({
@@ -276,7 +395,70 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
     }
   });
 
-  test("flow outline matches taper path endpoints across viewport widths", async ({ page }) => {
+  test("opening animation frames after Run", async ({ browser }) => {
+    const gateway = await startGateway((c) => c, {
+      ZIPTHINK_CLAUDE_BIN: FAKE_CLAUDE,
+      ZIPTHINK_CODEX_BIN: FAKE_CODEX,
+    });
+    try {
+      writeFakeConfig(gateway, "claude", {
+        logged_in: true,
+        email: "claire@example.test",
+        turns: [
+          {
+            deltas: ["Shortened prompt text appearing while the flow opens. "],
+            delay_ms: 80,
+            hang_ms: 0,
+            model: "claude-haiku-5.5",
+          },
+          { result_text: "Final answer.", model: "claude-haiku-5.5" },
+        ],
+      });
+      writeFakeConfig(gateway, "codex", {
+        logged_in: true,
+        email: "cody@example.test",
+        turn: { deltas: ["Brief thought."], delay_ms: 600, model: "gpt-6.3-astra" },
+      });
+
+      const ctx = await browser.newContext({
+        viewport: { width: 1280, height: 820 },
+        colorScheme: "light",
+        reducedMotion: "no-preference",
+      });
+      try {
+        const page = await ctx.newPage();
+        await signIn(gateway, page);
+        await page.getByLabel("Your prompt").fill(SAMPLE_PROMPT);
+        const start = Date.now();
+        await page.getByRole("button", { name: "Run" }).click();
+        await expect(page.locator(".taper").first()).toBeAttached({ timeout: 5_000 });
+
+        const targets = [0, 100, 200, 300, 450];
+        const t0 = Date.now();
+        let sawAnimation = false;
+        for (const offset of targets) {
+          const remaining = offset - (Date.now() - t0);
+          if (remaining > 0) await page.waitForTimeout(remaining);
+          if (offset <= 200) {
+            const count = await page.evaluate(() => document.getAnimations().length);
+            if (count > 0) sawAnimation = true;
+          }
+          await picture(page, `anim-${offset}ms`);
+        }
+        expect(Date.now() - start).toBeGreaterThanOrEqual(450);
+        expect(sawAnimation).toBe(true);
+      } finally {
+        await ctx.close();
+      }
+    } finally {
+      await gateway.stop();
+    }
+  });
+
+  test("flow outline matches taper path endpoints after animations and with reduced motion", async ({
+    browser,
+  }) => {
+    const widths = [320, 360, 390, 480, 599, 600, 601, 700, 768, 800, 1280, 1920];
     const gateway = await startGateway((c) => c, {
       ZIPTHINK_CLAUDE_BIN: FAKE_CLAUDE,
       ZIPTHINK_CODEX_BIN: FAKE_CODEX,
@@ -288,6 +470,8 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
         turns: [
           { result_text: "Short prompt.", model: "claude-haiku-5.5" },
           { result_text: "Full answer.", model: "claude-haiku-5.5" },
+          { result_text: "Short prompt.", model: "claude-haiku-5.5" },
+          { result_text: "Full answer.", model: "claude-haiku-5.5" },
         ],
       });
       writeFakeConfig(gateway, "codex", {
@@ -296,124 +480,216 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
         turn: { result_text: "Brief answer.", model: "gpt-6.3-astra" },
       });
 
-      await page.setViewportSize({ width: 1280, height: 900 });
+      // 1. Default motion: wait for all animations to finish, then check outline.
+      const normalCtx = await browser.newContext({
+        viewport: { width: 1280, height: 900 },
+        reducedMotion: "no-preference",
+      });
+      try {
+        const page = await normalCtx.newPage();
+        await signIn(gateway, page);
+        await page.getByLabel("Your prompt").fill(SAMPLE_PROMPT);
+        await page.getByRole("button", { name: "Run" }).click();
+        await expect(page.getByRole("button", { name: "Ask something else" })).toBeVisible({
+          timeout: 10_000,
+        });
+        await page.evaluate(() =>
+          Promise.all(
+            document
+              .getAnimations()
+              .filter((a) => {
+                const timing = a.effect?.getComputedTiming();
+                return timing && Number.isFinite(timing.endTime);
+              })
+              .map((a) => a.finished.catch(() => undefined)),
+          ),
+        );
+        expect(await checkOutlineAlignment(page, widths)).toEqual([]);
+      } finally {
+        await normalCtx.close();
+      }
+
+      // 2. Reduced motion: no entrance/orb animations and outline matches at once.
+      const reducedCtx = await browser.newContext({
+        viewport: { width: 1280, height: 900 },
+        reducedMotion: "reduce",
+      });
+      try {
+        const page = await reducedCtx.newPage();
+        await signIn(gateway, page);
+        await page.getByLabel("Your prompt").fill(SAMPLE_PROMPT);
+        await page.getByRole("button", { name: "Run" }).click();
+        await expect(page.getByRole("button", { name: "Ask something else" })).toBeVisible({
+          timeout: 10_000,
+        });
+        const activeAnims = await page.evaluate(() => {
+          const selectors = [".taper > svg", ".core", ".sheet.open-above", ".did", ".orb.live", ".flow"];
+          return selectors.flatMap((sel) =>
+            Array.from(document.querySelectorAll(sel)).flatMap((el) =>
+              el.getAnimations().map((a) => `${sel}:${a.playState}`),
+            ),
+          );
+        });
+        expect(activeAnims).toEqual([]);
+        expect(await checkOutlineAlignment(page, widths)).toEqual([]);
+      } finally {
+        await reducedCtx.close();
+      }
+    } finally {
+      await gateway.stop();
+    }
+  });
+
+  test("long text folding, 50k prompt, 20k answer, and awkward text at 360px", async ({ page }) => {
+    const longPrompt = Array.from(
+      { length: 16 },
+      (_, i) => `Prompt line ${i + 1}: checking whether long prompts fold cleanly after Run starts.`,
+    ).join("\n");
+    const longShortened = Array.from(
+      { length: 22 },
+      (_, i) => `Shortened line ${i + 1}: enough text to exceed fourteen rendered lines in the core.`,
+    ).join("\n");
+    const longAnswer = Array.from(
+      { length: 22 },
+      (_, i) => `Answer line ${i + 1}: final answers must never fold behind a Show all button.`,
+    ).join("\n");
+    const prompt50k = "A".repeat(49_990) + " end-50k";
+    const answer20k = "Long answer sentence for smoothness check. ".repeat(488).slice(0, 20_000);
+    const awkwardWord = "x".repeat(2_000);
+    const awkwardText = [
+      "مرحبا بالعالم — هذه فقرة من اليمين إلى اليسار للتحقق من الاتجاه داخل الشكل.",
+      "    function checkIndent(value) {",
+      "        return value.trim().length > 0;",
+      "    }",
+      awkwardWord,
+    ].join("\n\n");
+
+    const gateway = await startGateway((c) => c, {
+      ZIPTHINK_CLAUDE_BIN: FAKE_CLAUDE,
+      ZIPTHINK_CODEX_BIN: FAKE_CODEX,
+    });
+    try {
+      writeFakeConfig(gateway, "claude", {
+        logged_in: true,
+        email: "claire@example.test",
+        turns: [
+          // Run 1: long text folding (16-line prompt, 22-line shortened, 22-line answer).
+          {
+            deltas: [longShortened.slice(0, 300), longShortened.slice(300)],
+            delay_ms: 150,
+            model: "claude-haiku-5.5",
+          },
+          { result_text: longAnswer, model: "claude-haiku-5.5" },
+          // Run 2: 50k prompt -> 20k answer.
+          { result_text: "Short summary of 50k prompt.", model: "claude-haiku-5.5" },
+          {
+            deltas: [answer20k.slice(0, 10_000), answer20k.slice(10_000)],
+            delay_ms: 50,
+            model: "claude-haiku-5.5",
+          },
+          // Run 3: awkward text at 360px.
+          { result_text: awkwardText, model: "claude-haiku-5.5" },
+          { result_text: awkwardText, model: "claude-haiku-5.5" },
+        ],
+      });
+      writeFakeConfig(gateway, "codex", {
+        logged_in: true,
+        email: "cody@example.test",
+        turns: [
+          { result_text: "Brief answer for folding test.", model: "gpt-6.3-astra" },
+          { result_text: "Brief answer for 20k test.", model: "gpt-6.3-astra" },
+          { result_text: awkwardText, model: "gpt-6.3-astra" },
+        ],
+      });
+
+      await page.setViewportSize({ width: 1280, height: 820 });
       await signIn(gateway, page);
-      await page.getByLabel("Your prompt").fill(SAMPLE_PROMPT);
+
+      // Run 1: long text folding & unfolding.
+      await page.getByLabel("Your prompt").fill(longPrompt);
+      await expect(page.getByRole("button", { name: "Show all" })).toHaveCount(0);
       await page.getByRole("button", { name: "Run" }).click();
+
+      // While step 1 is still streaming, step 1 must NOT be folded.
+      await expect(page.locator("p.in.live-text")).toBeVisible({ timeout: 5_000 });
+      await expect(page.locator(".core .fold-toggle")).toHaveCount(0);
+
+      // After run completes: prompt and step 1 are folded; final answer is NEVER folded.
       await expect(page.getByRole("button", { name: "Ask something else" })).toBeVisible({
         timeout: 10_000,
       });
+      const promptToggle = page.locator("form.sheet .fold-toggle");
+      const step0Toggle = page.locator(".core-top .fold-toggle");
+      await expect(promptToggle).toHaveText("Show all");
+      await expect(step0Toggle).toHaveText("Show all");
+      await expect(page.locator(".sheet.open-above .fold-toggle")).toHaveCount(0);
 
-      const widths = [320, 360, 390, 480, 599, 600, 601, 700, 768, 800, 1280, 1920];
-      const errors: string[] = [];
+      const foldedPromptHeight = (await page.locator("#zt-prompt").boundingBox())!.height;
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await picture(page, "long-prompt-folded");
 
-      for (const width of widths) {
-        await page.setViewportSize({ width, height: 900 });
-        await page.waitForTimeout(50);
-        const result = await page.evaluate((vw) => {
-          function pathEndpoints(svg: SVGSVGElement) {
-            const path = svg.querySelector("path");
-            if (!path) throw new Error("missing path in taper svg");
-            const d = path.getAttribute("d") ?? "";
-            const ctm = svg.getScreenCTM();
-            if (!ctm) throw new Error("missing screen CTM");
+      await promptToggle.click();
+      await expect(promptToggle).toHaveText("Show less");
+      const unfoldedPromptHeight = (await page.locator("#zt-prompt").boundingBox())!.height;
+      expect(unfoldedPromptHeight).toBeGreaterThan(foldedPromptHeight + 80);
+      await picture(page, "long-prompt-unfolded");
 
-            // Collect actual anchor points (M, H, C end points) in SVG user space.
-            const tokens = d.match(/[A-Za-z]|-?\d*\.?\d+/g) ?? [];
-            const pts: Array<{ x: number; y: number }> = [];
-            let i = 0;
-            let cmd = "";
-            let cx = 0;
-            let cy = 0;
-            while (i < tokens.length) {
-              if (/^[A-Za-z]$/.test(tokens[i]!)) {
-                cmd = tokens[i]!;
-                i++;
-                if (cmd === "Z" || cmd === "z") continue;
-              }
-              if (cmd === "M") {
-                cx = Number(tokens[i++]!);
-                cy = Number(tokens[i++]!);
-                pts.push({ x: cx, y: cy });
-              } else if (cmd === "H") {
-                cx = Number(tokens[i++]!);
-                pts.push({ x: cx, y: cy });
-              } else if (cmd === "V") {
-                cy = Number(tokens[i++]!);
-                pts.push({ x: cx, y: cy });
-              } else if (cmd === "L") {
-                cx = Number(tokens[i++]!);
-                cy = Number(tokens[i++]!);
-                pts.push({ x: cx, y: cy });
-              } else if (cmd === "C") {
-                i += 4; // skip control points
-                cx = Number(tokens[i++]!);
-                cy = Number(tokens[i++]!);
-                pts.push({ x: cx, y: cy });
-              }
-            }
-            const ys = pts.map((p) => p.y);
-            const minY = Math.min(...ys);
-            const maxY = Math.max(...ys);
-            const mapPt = (p: { x: number; y: number }) => {
-              const out = new DOMPoint(p.x, p.y).matrixTransform(ctm);
-              return { x: out.x, y: out.y };
-            };
-            const topPts = pts.filter((p) => Math.abs(p.y - minY) < 0.01).map(mapPt);
-            const botPts = pts.filter((p) => Math.abs(p.y - maxY) < 0.01).map(mapPt);
-            return {
-              topLeft: Math.min(...topPts.map((p) => p.x)),
-              topRight: Math.max(...topPts.map((p) => p.x)),
-              bottomLeft: Math.min(...botPts.map((p) => p.x)),
-              bottomRight: Math.max(...botPts.map((p) => p.x)),
-            };
-          }
+      await promptToggle.click();
+      await expect(promptToggle).toHaveText("Show all");
+      const foldedStep0Height = (await page.locator(".core-top p.in").boundingBox())!.height;
+      await page.locator(".core-top").scrollIntoViewIfNeeded();
+      await picture(page, "long-shortened-folded");
 
-          const errs: string[] = [];
-          const topSheet = document.querySelector(".flow > form.sheet")!.getBoundingClientRect();
-          const coreTop = document.querySelector(".core.core-top")!.getBoundingClientRect();
-          const coreBot = document.querySelector(".core.core-bottom")!.getBoundingClientRect();
-          const botSheet = document.querySelector(".sheet.open-above")!.getBoundingClientRect();
-          const tapers = Array.from(document.querySelectorAll(".flow .taper"));
-          if (tapers.length !== 2) {
-            errs.push(`vw=${vw}: expected 2 tapers, got ${tapers.length}`);
-            return errs;
-          }
+      await step0Toggle.click();
+      await expect(step0Toggle).toHaveText("Show less");
+      const unfoldedStep0Height = (await page.locator(".core-top p.in").boundingBox())!.height;
+      expect(unfoldedStep0Height).toBeGreaterThan(foldedStep0Height + 80);
 
-          const visibleSvgs: SVGSVGElement[] = [];
-          for (let idx = 0; idx < tapers.length; idx++) {
-            const svgs = Array.from(tapers[idx]!.querySelectorAll("svg"));
-            const shown = svgs.filter((s) => getComputedStyle(s).display !== "none");
-            if (shown.length !== 1) {
-              errs.push(`vw=${vw} taper${idx + 1}: expected 1 displayed SVG, got ${shown.length}`);
-            }
-            visibleSvgs.push(shown[0] ?? svgs[0]!);
-          }
+      // Run 2: 50,000-character prompt and 20,000-character answer.
+      await page.getByRole("button", { name: "Ask something else" }).click();
+      const fillStart = Date.now();
+      await page.getByLabel("Your prompt").fill(prompt50k);
+      const fillMs = Date.now() - fillStart;
+      expect(await page.getByLabel("Your prompt").inputValue()).toHaveLength(prompt50k.length);
+      const runStart = Date.now();
+      await page.getByRole("button", { name: "Run" }).click();
+      await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible({
+        timeout: 15_000,
+      });
+      const runMs = Date.now() - runStart;
+      await expect(page.locator("p.answer")).toContainText(answer20k.slice(-40));
+      await expect(page.locator(".sheet.open-above .fold-toggle")).toHaveCount(0);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0);
+      console.log(`[perf] 50k prompt fill=${fillMs}ms, 20k answer run=${runMs}ms`);
 
-          const t1 = pathEndpoints(visibleSvgs[0]!);
-          const t2 = pathEndpoints(visibleSvgs[1]!);
-
-          const check = (label: string, a: number, b: number) => {
-            if (Math.abs(a - b) > 1) {
-              errs.push(`vw=${vw} ${label}: ${a.toFixed(2)} vs ${b.toFixed(2)} (Δ=${(a - b).toFixed(2)})`);
-            }
-          };
-
-          check("sheet/taper1 left", topSheet.left, t1.topLeft);
-          check("sheet/taper1 right", topSheet.right, t1.topRight);
-          check("taper1/core left", t1.bottomLeft, coreTop.left);
-          check("taper1/core right", t1.bottomRight, coreTop.right);
-          check("core/taper2 left", coreBot.left, t2.topLeft);
-          check("core/taper2 right", coreBot.right, t2.topRight);
-          check("taper2/sheet left", t2.bottomLeft, botSheet.left);
-          check("taper2/sheet right", t2.bottomRight, botSheet.right);
-          return errs;
-        }, width);
-
-        errors.push(...result);
+      // Run 3: awkward text (2,000-char word, indented code, RTL) at 360px.
+      await page.getByRole("button", { name: "Ask something else" }).click();
+      await page.setViewportSize({ width: 360, height: 740 });
+      await page.getByLabel("Your prompt").fill(awkwardText);
+      await page.getByRole("button", { name: "Run" }).click();
+      await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible({
+        timeout: 10_000,
+      });
+      const overflowInfo = await page.evaluate(() => {
+        const vw = window.innerWidth;
+        const boxes = [".flow", ".core.core-top", ".core.core-bottom", ".sheet.open-above", "p.answer"];
+        return {
+          scrollOverflow: document.documentElement.scrollWidth - vw,
+          rects: boxes.map((sel) => {
+            const el = document.querySelector(sel);
+            const r = el?.getBoundingClientRect();
+            return { sel, right: r ? r.right : 0, vw };
+          }),
+        };
+      });
+      expect(overflowInfo.scrollOverflow).toBeLessThanOrEqual(0);
+      for (const rect of overflowInfo.rects) {
+        expect(rect.right, `${rect.sel} overflows ${rect.vw}px`).toBeLessThanOrEqual(rect.vw + 1);
       }
-
-      expect(errors).toEqual([]);
+      await page.locator(".sheet.open-above").scrollIntoViewIfNeeded();
+      await picture(page, "awkward-360");
     } finally {
       await gateway.stop();
     }
@@ -457,6 +733,7 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
       await expect(page.getByRole("heading", { level: 2, name: "Not run" })).toHaveCount(0);
       await expect(page.locator("li.flow-step")).toHaveCount(2);
       await expect(page.getByRole("alert").first()).toContainText("The run ended here.");
+      await expect(page.getByRole("button", { name: "Ask something else" })).toBeVisible();
       await expect(page.locator("ol.flow-steps img")).toHaveCount(0);
       await expect(page.locator("ol.flow-steps script")).toHaveCount(0);
       expect(await page.evaluate(() => (window as unknown as Record<string, unknown>).__zt)).toBeUndefined();
@@ -467,61 +744,232 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
     }
   });
 
-  test("Stop mid-claude kills process; Stop mid-codex sends turn/interrupt", async ({ page }) => {
-    const gateway = await startGateway((c) => c, {
+  test("failures in steps 1, 2, and 3 keep partial text and omit Copy on partial answer", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 820 });
+
+    // Step 1 failure (Codex as cheap crashes after partial delta).
+    const gw1 = await startGateway((c) => c, {
       ZIPTHINK_CLAUDE_BIN: FAKE_CLAUDE,
       ZIPTHINK_CODEX_BIN: FAKE_CODEX,
     });
     try {
-      writeFakeConfig(gateway, "claude", {
+      writeFakeConfig(gw1, "claude", { logged_in: true, email: "claire@example.test" });
+      writeFakeConfig(gw1, "codex", {
+        logged_in: true,
+        email: "cody@example.test",
+        turns: [
+          {
+            deltas: ["Partial shortened text that arrived before step 1 failed."],
+            crash_on_turn: true,
+            model: "gpt-6-luna",
+          },
+        ],
+      });
+      await signIn(gw1, page);
+      await page.getByLabel("Cheap model").selectOption("codex:gpt-6-luna");
+      await page.getByLabel("Smart model").selectOption("codex:gpt-6.3-astra");
+      await page.getByLabel("Your prompt").fill(SAMPLE_PROMPT);
+      await page.getByRole("button", { name: "Run" }).click();
+      await expect(page.locator(".core-top .trouble")).toBeVisible({ timeout: 10_000 });
+      await expect(page.locator(".core-top p.in")).toContainText("Partial shortened text");
+      await expect(page.getByRole("button", { name: "Ask something else" })).toBeVisible();
+      await picture(page, "failed-step1");
+    } finally {
+      await gw1.stop();
+    }
+
+    // Step 2 failure (Claude step 1 ok, Codex step 2 crashes after partial delta).
+    const gw2 = await startGateway((c) => c, {
+      ZIPTHINK_CLAUDE_BIN: FAKE_CLAUDE,
+      ZIPTHINK_CODEX_BIN: FAKE_CODEX,
+    });
+    try {
+      writeFakeConfig(gw2, "claude", {
+        logged_in: true,
+        email: "claire@example.test",
+        turn: { result_text: "Shortened prompt ok.", model: "claude-haiku-5.5" },
+      });
+      writeFakeConfig(gw2, "codex", {
+        logged_in: true,
+        email: "cody@example.test",
+        turns: [
+          {
+            deltas: ["Partial brief answer that arrived before step 2 failed."],
+            crash_on_turn: true,
+            model: "gpt-6.3-astra",
+          },
+        ],
+      });
+      await signIn(gw2, page);
+      await page.getByLabel("Cheap model").selectOption("claude:haiku");
+      await page.getByLabel("Smart model").selectOption("codex:gpt-6.3-astra");
+      await page.getByLabel("Your prompt").fill(SAMPLE_PROMPT);
+      await page.getByRole("button", { name: "Run" }).click();
+      await expect(page.locator(".core-bottom .trouble")).toBeVisible({ timeout: 10_000 });
+      await expect(page.locator(".core-bottom p.back")).toContainText("Partial brief answer");
+      await expect(page.getByRole("button", { name: "Ask something else" })).toBeVisible();
+      await picture(page, "failed-step2");
+    } finally {
+      await gw2.stop();
+    }
+
+    // Step 3 failure (Codex cheap+smart: steps 1 & 2 ok, step 3 crashes after partial delta).
+    const gw3 = await startGateway((c) => c, {
+      ZIPTHINK_CLAUDE_BIN: FAKE_CLAUDE,
+      ZIPTHINK_CODEX_BIN: FAKE_CODEX,
+    });
+    try {
+      writeFakeConfig(gw3, "claude", { logged_in: true, email: "claire@example.test" });
+      writeFakeConfig(gw3, "codex", {
+        logged_in: true,
+        email: "cody@example.test",
+        turns: [
+          { result_text: "Shortened prompt ok.", model: "gpt-6-luna" },
+          { result_text: "Brief answer ok.", model: "gpt-6.3-astra" },
+          {
+            deltas: ["Partial expanded answer that arrived before step 3 failed."],
+            crash_on_turn: true,
+            model: "gpt-6-luna",
+          },
+        ],
+      });
+      await signIn(gw3, page);
+      await page.getByLabel("Cheap model").selectOption("codex:gpt-6-luna");
+      await page.getByLabel("Smart model").selectOption("codex:gpt-6.3-astra");
+      await page.getByLabel("Your prompt").fill(SAMPLE_PROMPT);
+      await page.getByRole("button", { name: "Run" }).click();
+      await expect(page.locator(".sheet.open-above .trouble")).toBeVisible({ timeout: 10_000 });
+      await expect(page.locator("p.answer")).toContainText("Partial expanded answer");
+      await expect(page.getByRole("button", { name: "Copy answer" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Ask something else" })).toBeVisible();
+      await picture(page, "failed-step3");
+    } finally {
+      await gw3.stop();
+    }
+  });
+
+  test("Stop in steps 1, 2, and 3 keeps partial text, kills Claude / interrupts Codex", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 820 });
+
+    // Stop in step 1 (Claude).
+    const gw1 = await startGateway((c) => c, {
+      ZIPTHINK_CLAUDE_BIN: FAKE_CLAUDE,
+      ZIPTHINK_CODEX_BIN: FAKE_CODEX,
+    });
+    try {
+      writeFakeConfig(gw1, "claude", {
         logged_in: true,
         email: "claire@example.test",
         pid_file: true,
-        turn: {
-          deltas: ["Working on shortening... "],
-          delay_ms: 50,
-          hang_ms: 20_000,
-        },
+        turns: [
+          {
+            deltas: ["Working on shortening... ", ...Array.from({ length: 80 }, () => "… ")],
+            delay_ms: 250,
+          },
+        ],
       });
-      writeFakeConfig(gateway, "codex", {
-        logged_in: true,
-        email: "cody@example.test",
-        turn: {
-          hang_until_interrupt: true,
-        },
-      });
+      writeFakeConfig(gw1, "codex", { logged_in: true, email: "cody@example.test" });
 
-      await signIn(gateway, page);
+      await signIn(gw1, page);
       await page.getByLabel("Your prompt").fill("Stop test");
       await page.getByRole("button", { name: "Run" }).click();
 
       await expect(
         page.getByRole("heading", { level: 2, name: "Claude Haiku is shortening it" }),
       ).toBeVisible();
-      await expect.poll(() => readFakeFile(gateway, "claude", "turn.pid")).toBeTruthy();
-      const claudePid = Number(readFakeFile(gateway, "claude", "turn.pid")!.trim());
+      await expect(page.locator("p.in")).toContainText("Working on shortening...");
+      await expect.poll(() => readFakeFile(gw1, "claude", "turn.pid")).toBeTruthy();
+      const claudePid = Number(readFakeFile(gw1, "claude", "turn.pid")!.trim());
 
       await page.getByRole("button", { name: "Stop" }).click();
       await expect(
         page.getByRole("heading", { level: 2, name: "Claude Haiku stopped" }),
       ).toBeVisible();
+      await expect(page.getByRole("button", { name: "Ask something else" })).toBeVisible();
       await expect.poll(() => isPidAlive(claudePid), { timeout: 5_000 }).toBe(false);
+      await picture(page, "stopped-step1");
+    } finally {
+      await gw1.stop();
+    }
 
-      // Now pick Codex for both cheap & smart, run, and stop to verify turn/interrupt.
-      await page.getByLabel("Cheap model").selectOption("codex:gpt-6-luna");
-      await page.getByLabel("Smart model").selectOption("codex:gpt-6.3-astra");
-      await page.getByRole("button", { name: "Run again" }).click();
+    // Stop in step 2 (Claude step 1 ok, Codex step 2 hangs until interrupt).
+    const gw2 = await startGateway((c) => c, {
+      ZIPTHINK_CLAUDE_BIN: FAKE_CLAUDE,
+      ZIPTHINK_CODEX_BIN: FAKE_CODEX,
+    });
+    try {
+      writeFakeConfig(gw2, "claude", {
+        logged_in: true,
+        email: "claire@example.test",
+        turn: { result_text: "Short prompt for step 2 stop.", model: "claude-haiku-5.5" },
+      });
+      writeFakeConfig(gw2, "codex", {
+        logged_in: true,
+        email: "cody@example.test",
+        turn: { hang_until_interrupt: true },
+      });
 
-      await expect(page.getByText("working...")).toBeVisible({ timeout: 10_000 });
+      await signIn(gw2, page);
+      await page.getByLabel("Your prompt").fill("Stop test step 2");
+      await page.getByRole("button", { name: "Run" }).click();
+      await expect(page.locator(".core-bottom p.back")).toContainText("working...", {
+        timeout: 10_000,
+      });
       await page.getByRole("button", { name: "Stop" }).click();
       await expect(
-        page.getByRole("heading", { level: 2, name: "GPT-6-Luna stopped" }),
+        page.getByRole("heading", { level: 2, name: "GPT-6.3-Astra stopped" }),
       ).toBeVisible();
+      await expect(page.getByRole("button", { name: "Ask something else" })).toBeVisible();
       await expect
-        .poll(() => readFakeFile(gateway, "codex", "interrupted_turns.json"), { timeout: 5_000 })
+        .poll(() => readFakeFile(gw2, "codex", "interrupted_turns.json"), { timeout: 5_000 })
         .toContain("turn_");
+      await picture(page, "stopped-step2");
     } finally {
-      await gateway.stop();
+      await gw2.stop();
+    }
+
+    // Stop in step 3 (Claude step 1 ok, Codex step 2 ok, Claude step 3 hangs after partial delta).
+    const gw3 = await startGateway((c) => c, {
+      ZIPTHINK_CLAUDE_BIN: FAKE_CLAUDE,
+      ZIPTHINK_CODEX_BIN: FAKE_CODEX,
+    });
+    try {
+      writeFakeConfig(gw3, "claude", {
+        logged_in: true,
+        email: "claire@example.test",
+        turns: [
+          { result_text: "Short prompt for step 3 stop.", model: "claude-haiku-5.5" },
+          {
+            deltas: ["Partial expanded answer before stop... ", ...Array.from({ length: 80 }, () => "… ")],
+            delay_ms: 250,
+          },
+        ],
+      });
+      writeFakeConfig(gw3, "codex", {
+        logged_in: true,
+        email: "cody@example.test",
+        turn: { result_text: "Brief answer for step 3 stop.", model: "gpt-6.3-astra" },
+      });
+
+      await signIn(gw3, page);
+      await page.getByLabel("Your prompt").fill("Stop test step 3");
+      await page.getByRole("button", { name: "Run" }).click();
+      await expect(page.locator("p.answer")).toContainText("Partial expanded answer before stop...", {
+        timeout: 10_000,
+      });
+      await page.getByRole("button", { name: "Stop" }).click();
+      await expect(
+        page.getByRole("heading", { level: 2, name: "Claude Haiku stopped" }),
+      ).toBeVisible();
+      await expect(page.getByRole("button", { name: "Copy answer" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Ask something else" })).toBeVisible();
+      await picture(page, "stopped-step3");
+    } finally {
+      await gw3.stop();
     }
   });
 

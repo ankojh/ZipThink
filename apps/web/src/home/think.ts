@@ -69,8 +69,6 @@ export interface ThinkRunState {
 
 export const MODELS_STORAGE_KEY = "zipthink.models.v1";
 
-export const STEP_KEYS: readonly ThinkStepKey[] = ["shorten", "think", "expand"] as const;
-
 type StepIdx = 0 | 1 | 2;
 
 export function stepIndex(key: ThinkStepKey): StepIdx {
@@ -106,15 +104,6 @@ export function buildModelOptions(accounts: AccountStatus[]): ModelOption[] {
     }
   }
   return options;
-}
-
-export function parseModelValue(value: string): { account: ProviderId; model: string } | null {
-  const sep = value.indexOf(":");
-  if (sep <= 0) return null;
-  const account = value.slice(0, sep);
-  const model = value.slice(sep + 1);
-  if ((account !== "claude" && account !== "codex") || !model) return null;
-  return { account, model };
 }
 
 function defaultChoice(
@@ -315,12 +304,6 @@ export function stepVerb(step: ThinkStepState): string {
     case "not_run":
       return "did not run";
   }
-}
-
-export function stepHeading(step: ThinkStepState): string {
-  const model = step.modelLabel ?? step.model ?? "Model";
-  if (step.status === "not_run") return "Not run";
-  return `${model} ${stepVerb(step)}`;
 }
 
 export function thinkReducer(state: ThinkRunState, action: ThinkAction): ThinkRunState {
@@ -589,30 +572,6 @@ export function thinkReducer(state: ThinkRunState, action: ThinkAction): ThinkRu
 
 export function formatDurationMs(ms: number): string {
   return `${(ms / 1000).toFixed(1)} s`;
-}
-
-export function formatStepFacts(step: ThinkStepState, nowMs: number): string {
-  const parts: string[] = [];
-  if (step.status === "done") {
-    if (step.usage) {
-      parts.push(
-        `${step.usage.input_tokens.toLocaleString()} → ${step.usage.output_tokens.toLocaleString()} tokens`,
-      );
-    }
-    if (step.ms !== null) {
-      parts.push(formatDurationMs(step.ms));
-    }
-  } else if (step.status === "live") {
-    if (step.startedAtMs !== null) {
-      parts.push(formatDurationMs(Math.max(0, nowMs - step.startedAtMs)));
-    }
-  } else if (step.status === "stopped") {
-    parts.push("Stopped");
-    if (step.ms !== null) {
-      parts.push(formatDurationMs(step.ms));
-    }
-  }
-  return parts.join(" · ");
 }
 
 /** Compact metrics for flow pills, omitting "Stopped" since the heading already says it. */

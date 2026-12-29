@@ -5,7 +5,6 @@ import { App } from "../src/App";
 import {
   buildModelOptions,
   createInitialRunState,
-  formatStepFacts,
   formatStepMeta,
   MODELS_STORAGE_KEY,
   resolveModelSelection,
@@ -325,9 +324,8 @@ test("thinkReducer handles full lifecycle, kept_original, failure, stop, and omi
   });
   expect(state.steps[0].note).toBe("kept_original");
   expect(state.steps[0].usage).toBeNull();
-  expect(formatStepFacts(state.steps[0], 1500)).toBe("0.5 s");
   expect(formatStepMeta(state.steps[0], 1500)).toBe("0.5 s");
-  expect(formatStepFacts(state.steps[0], 1500)).not.toContain("token");
+  expect(formatStepMeta(state.steps[0], 1500)).not.toContain("token");
 
   state = thinkReducer(state, {
     type: "event",
@@ -1167,4 +1165,120 @@ test("Connect button after not_connected failure keeps prompt and step 1", async
   expect((screen.getByLabelText("Your prompt") as HTMLTextAreaElement).value).toBe("Saved");
   expect(screen.getByText("Saved short")).toBeTruthy();
   expect(screen.getByRole("alert").textContent).toContain("Codex is signed out.");
+});
+
+test("reduced motion skips the Run glide animation", async () => {
+  const animateSpy = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, "animate", {
+    configurable: true,
+    value: animateSpy,
+  });
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: vi.fn().mockImplementation((q: string) => ({
+      matches: q.includes("prefers-reduced-motion: reduce"),
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })),
+  });
+
+  setupServer({});
+  render(<App />);
+  const textarea = await screen.findByLabelText("Your prompt");
+  fireEvent.change(textarea, { target: { value: "Quiet motion" } });
+  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  await screen.findByRole("heading", { level: 2, name: "Claude Haiku 5.5 wrote it out" });
+  expect(animateSpy).not.toHaveBeenCalled();
+});
+
+test("long prompt and completed steps fold with Show all / Show less; streaming steps and final answer never fold", async () => {
+  const scrollHeightSpy = vi
+    .spyOn(HTMLElement.prototype, "scrollHeight", "get")
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.id === "zt-prompt") return 400;
+      if (this.classList.contains("in")) return 800;
+      if (this.classList.contains("back")) return 800;
+      if (this.classList.contains("answer")) return 1200;
+      return 0;
+    });
+
+  const sse = controllableSse();
+  setupServer({ onThink: () => sse.response });
+
+  render(<App />);
+  const textarea = await screen.findByLabelText("Your prompt");
+  fireEvent.change(textarea, { target: { value: "Line\n".repeat(12) } });
+  expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  // Prompt folds once run starts.
+  const promptToggle = await screen.findByRole("button", { name: "Show all" });
+  expect(promptToggle.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(promptToggle);
+  expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+  expect(screen.getByRole("button", { name: "Show all" })).toBeTruthy();
+
+  // Streaming step 0 must not fold yet.
+  await act(async () => {
+    sse.send("step_started", {
+      step: "shorten",
+      account: "claude",
+      model: "haiku",
+      instructions: "S",
+      input: "p",
+    });
+    sse.send("delta", { step: "shorten", text: "Line\n".repeat(20) });
+  });
+  expect(screen.getAllByRole("button", { name: "Show all" })).toHaveLength(1);
+
+  // Once step 0 finishes, it folds too.
+  await act(async () => {
+    sse.send("step_done", {
+      step: "shorten",
+      text: "Line\n".repeat(20),
+      model: "haiku",
+      usage: null,
+      ms: 300,
+      note: null,
+    });
+    sse.send("step_started", {
+      step: "think",
+      account: "codex",
+      model: "gpt-6.3-astra",
+      instructions: "T",
+      input: "s",
+    });
+    sse.send("step_done", {
+      step: "think",
+      text: "Back\n".repeat(20),
+      model: "gpt-6.3-astra",
+      usage: null,
+      ms: 400,
+      note: null,
+    });
+    sse.send("step_started", {
+      step: "expand",
+      account: "claude",
+      model: "haiku",
+      instructions: "E",
+      input: "b",
+    });
+    sse.send("step_done", {
+      step: "expand",
+      text: "Answer\n".repeat(30),
+      model: "haiku",
+      usage: null,
+      ms: 500,
+      note: null,
+    });
+    sse.send("done", {});
+  });
+
+  // Exactly 3 Show all buttons: prompt, shortened prompt, short answer. NEVER final answer!
+  await waitFor(() => {
+    expect(screen.getAllByRole("button", { name: "Show all" })).toHaveLength(3);
+  });
+  scrollHeightSpy.mockRestore();
 });

@@ -314,6 +314,7 @@ body:has(.zt-home) {
   flex-direction: column;
   align-items: center;
   width: 100%;
+  min-width: 0;
   filter: drop-shadow(0 18px 34px light-dark(rgb(18 55 67 / 0.13), rgb(0 0 0 / 0.45)));
 }
 
@@ -330,6 +331,7 @@ body:has(.zt-home) {
   margin: 0;
   padding: 0;
   width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -337,15 +339,18 @@ body:has(.zt-home) {
 
 .zt-home .flow-step {
   width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 
 .zt-home .sheet {
+  position: relative;
   display: block;
   width: 100%;
   max-width: var(--wide);
+  min-width: 0;
   background: var(--sheet);
   border-radius: 34px;
   padding: 28px 32px 22px;
@@ -354,11 +359,13 @@ body:has(.zt-home) {
 }
 
 .zt-home .sheet.open-below {
+  z-index: 3;
   border-radius: 34px 34px 0 0;
   padding-bottom: 10px;
 }
 
 .zt-home .sheet.open-above {
+  z-index: 1;
   border-radius: 0 0 34px 34px;
   padding: 6px 40px 30px;
 }
@@ -377,6 +384,7 @@ body:has(.zt-home) {
 .zt-home .sheet textarea {
   display: block;
   width: 100%;
+  min-width: 0;
   border: 0;
   outline: 0;
   background: none;
@@ -387,10 +395,23 @@ body:has(.zt-home) {
   min-height: 120px;
   field-sizing: content;
   max-height: 300px;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  text-align: start;
 }
 
 .zt-home .sheet.open-below textarea {
   min-height: 0;
+}
+
+.zt-home .sheet textarea.prompt-folded {
+  max-height: calc(6 * 1.5em);
+  overflow: hidden;
+}
+
+.zt-home .sheet textarea.prompt-expanded {
+  max-height: none;
+  overflow-y: visible;
 }
 
 .zt-home .sheet textarea::placeholder {
@@ -404,6 +425,59 @@ body:has(.zt-home) {
 
 .zt-home .sheet textarea:focus-visible {
   outline: none;
+}
+
+/* Folded long text with soft bottom fade */
+.zt-home .fold-block {
+  width: 100%;
+  min-width: 0;
+}
+
+.zt-home .fold-area {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.zt-home .fold-area.is-folded::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3.2em;
+  pointer-events: none;
+}
+
+.zt-home .fold-sheet.is-folded::after {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--sheet) 0%, transparent),
+    var(--sheet)
+  );
+}
+
+.zt-home .fold-core.is-folded::after {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--core) 0%, transparent),
+    var(--core)
+  );
+}
+
+.zt-home .step-folded {
+  max-height: calc(14 * 1.6em);
+  overflow: hidden;
+}
+
+.zt-home .fold-toggle {
+  margin-top: 6px;
+  padding: 2px 4px;
+  font-size: 14px;
+}
+
+.zt-home .core-fold-toggle {
+  color: var(--on-core-soft);
 }
 
 .zt-home .row {
@@ -553,6 +627,7 @@ body:has(.zt-home) {
 /* Tapers */
 .zt-home .taper {
   position: relative;
+  z-index: 2;
   width: 100%;
   max-width: var(--wide);
   height: 132px;
@@ -625,14 +700,20 @@ body:has(.zt-home) {
 /* The narrow part: matches the desktop SVG's narrow end (500 / 760). */
 .zt-home .core {
   position: relative;
+  z-index: 1;
   width: calc(100% * 500 / 760);
   max-width: var(--narrow);
+  min-width: 0;
   background: var(--core);
   color: var(--on-core);
   padding: 10px 36px 12px;
   display: grid;
   gap: 24px;
   justify-items: center;
+}
+
+.zt-home .core > * {
+  min-width: 0;
 }
 
 .zt-home .core.core-top {
@@ -651,8 +732,11 @@ body:has(.zt-home) {
 
 .zt-home .core p {
   width: 100%;
+  min-width: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  text-align: start;
 }
 
 .zt-home .core .in {
@@ -740,15 +824,19 @@ body:has(.zt-home) {
 
 /* The answer */
 .zt-home .answer {
+  min-width: 0;
   font-size: 19px;
   line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  text-align: start;
 }
 
 /* Trouble */
 .zt-home .trouble {
   width: 100%;
+  min-width: 0;
   background: var(--bad-tint);
   color: var(--bad);
   border-radius: 22px;
@@ -756,6 +844,7 @@ body:has(.zt-home) {
   display: grid;
   gap: 12px;
   font-size: 17px;
+  overflow-wrap: anywhere;
 }
 
 .zt-home .trouble p {
@@ -982,19 +1071,92 @@ body:has(.zt-home) {
   font-size: 16px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  text-align: start;
   background: var(--tint);
   border-radius: 20px;
   padding: 16px 20px;
   overflow-x: auto;
 }
 
+/* Motion: transform, opacity, and clip-path only; 250-450ms ease-out. */
 @media (prefers-reduced-motion: no-preference) {
+  .zt-home .taper > svg {
+    animation: zt-taper-grow 320ms ease-out;
+  }
+
+  .zt-home .did {
+    animation: zt-did-in 280ms ease-out;
+  }
+
+  .zt-home .core.core-top,
+  .zt-home .core.core-bottom {
+    animation: zt-core-rise 350ms ease-out;
+  }
+
+  .zt-home .sheet.open-above {
+    animation: zt-sheet-open-desktop 380ms ease-out;
+  }
+
   .zt-home .orb.live {
     animation: zt-home-breathe 2.4s ease-in-out infinite;
   }
 
   .zt-home .caret {
     animation: zt-home-pulse 1.1s ease-in-out infinite;
+  }
+}
+
+@keyframes zt-taper-grow {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes zt-did-in {
+  from {
+    opacity: 0.7;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes zt-core-rise {
+  from {
+    opacity: 0.65;
+    transform: translateY(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes zt-sheet-open-desktop {
+  from {
+    clip-path: inset(0 17.105% 0 17.105% round 0 0 34px 34px);
+    transform: translateY(-10px);
+  }
+  to {
+    clip-path: inset(0 0 0 0 round 0 0 34px 34px);
+    transform: translateY(0);
+  }
+}
+
+@keyframes zt-sheet-open-mobile {
+  from {
+    clip-path: inset(0 9.115% 0 9.115% round 0 0 28px 28px);
+    transform: translateY(-10px);
+  }
+  to {
+    clip-path: inset(0 0 0 0 round 0 0 28px 28px);
+    transform: translateY(0);
   }
 }
 
@@ -1195,5 +1357,11 @@ body:has(.zt-home) {
     margin: auto 0 0;
     border-radius: 28px 28px 0 0;
     padding: 26px 22px 30px;
+  }
+}
+
+@media (max-width: 600px) and (prefers-reduced-motion: no-preference) {
+  .zt-home .sheet.open-above {
+    animation: zt-sheet-open-mobile 380ms ease-out;
   }
 }
