@@ -1,3 +1,6 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+
 import { expect, test, type Page } from "@playwright/test";
 
 import { startGateway, type Gateway } from "./gateway";
@@ -13,6 +16,13 @@ test.afterAll(async () => {
   await gateway?.stop();
 });
 
+async function picture(page: Page, name: string) {
+  const directory = process.env.ZIPTHINK_SCREENSHOTS;
+  if (!directory) return;
+  mkdirSync(directory, { recursive: true });
+  await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true });
+}
+
 /** The link `serve` printed after a new sign-in code, read from its output as a person would. */
 async function printed() {
   const code = await gateway.code();
@@ -23,7 +33,42 @@ async function printed() {
 
 const signOutButton = (page: Page) => page.getByRole("button", { name: "Sign out" });
 
-test("the printed link opens the home page signed in, once", async ({ page, browser }) => {
+test("the printed link opens the home page signed in, once, with no external requests or CSP errors", async ({
+  page,
+  browser,
+}) => {
+  const external: string[] = [];
+  const consoleErrors: string[] = [];
+  const session401s: string[] = [];
+  await page.addInitScript(() => {
+    const violations: string[] = [];
+    (window as unknown as { __cspViolations: string[] }).__cspViolations = violations;
+    document.addEventListener("securitypolicyviolation", (event) => {
+      violations.push(`${event.violatedDirective}: ${event.blockedURI}`);
+    });
+  });
+  page.on("request", (req) => {
+    const url = req.url();
+    if (url.startsWith("http://") || url.startsWith("https://")) {
+      if (new URL(url).origin !== gateway.origin) external.push(url);
+    }
+  });
+  page.on("response", (res) => {
+    if (res.status() === 401 && new URL(res.url()).pathname.endsWith("/session")) {
+      session401s.push(res.url());
+    }
+  });
+  page.on("console", (msg) => {
+    if (msg.type() !== "error") return;
+    const text = msg.text();
+    const isExpectedSession401 =
+      text === "Failed to load resource: the server responded with a status of 401 (Unauthorized)" &&
+      msg.location().url.endsWith("/session");
+    if (!isExpectedSession401) {
+      consoleErrors.push(`${text} (${msg.location().url})`);
+    }
+  });
+
   const link = await printed();
   const code = link.split("#code=")[1]!;
   await page.goto("about:blank");
@@ -37,6 +82,27 @@ test("the printed link opens the home page signed in, once", async ({ page, brow
   await expect(page.getByRole("link", { name: "Advanced" })).toBeVisible();
   await expect(page.getByText("Nothing is saved")).toBeVisible();
   await expect(signOutButton(page)).toHaveCount(0);
+
+  // Confirm Figtree font loaded from the same origin and license is served.
+  const fontLoaded = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return Array.from(document.fonts).some(
+      (f) => f.family.replace(/["']/g, "") === "Figtree" && f.status === "loaded",
+    );
+  });
+  expect(fontLoaded).toBe(true);
+  const licenseResp = await page.request.get(`${gateway.origin}/figtree-LICENSE.txt`);
+  expect(licenseResp.status()).toBe(200);
+  expect(await licenseResp.text()).toContain("SIL OPEN FONT LICENSE");
+
+  const cspViolations = await page.evaluate(
+    () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+  );
+  expect(cspViolations).toEqual([]);
+  expect(external).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+  // At most the single expected signed-out session probe before code sign-in.
+  expect(session401s.length).toBeLessThanOrEqual(1);
 
   // Script-focused heading has no focus ring on load.
   const headingOutline = await page
@@ -64,6 +130,10 @@ test("the printed link opens the home page signed in, once", async ({ page, brow
     await expect(second.getByLabel("Sign-in code")).toBeVisible();
     expect(second.url()).not.toContain("#code=");
     expect(second.url()).not.toContain(code);
+    await second.setViewportSize({ width: 1280, height: 820 });
+    await picture(second, "login");
+    await second.emulateMedia({ colorScheme: "dark" });
+    await picture(second, "login-dark");
   } finally {
     await other.close();
   }
@@ -94,11 +164,16 @@ test("opening a new link in an open signed-out tab signs in and cleans the addre
 test("advanced lists the old pages, which keep their navigation, and signs out", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto(await printed());
   await expect(page.getByText("Nothing is saved")).toBeVisible();
   await page.getByRole("link", { name: "Advanced" }).click();
   await expect(page).toHaveURL(`${gateway.origin}/advanced`);
   await expect(page.getByRole("heading", { level: 1, name: "Advanced" })).toBeVisible();
+  await picture(page, "advanced");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await picture(page, "advanced-dark");
+  await page.emulateMedia({ colorScheme: "light" });
   for (const href of [
     "/setup",
     "/playground",
@@ -127,7 +202,7 @@ for (const [name, path, ready] of [
   ["home", "/", "Advanced"],
   ["advanced", "/advanced", "Back to ZipThink"],
 ] as const) {
-  test(`keyboard focus is visible and 360 px does not scroll sideways: ${name}`, async ({
+  test(`keyboard focus is visible and 360 px / 200% zoom do not scroll sideways: ${name}`, async ({
     page,
     context,
   }) => {
@@ -166,6 +241,12 @@ for (const [name, path, ready] of [
       });
       expect(visible).toBe(true);
     }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+
+    // Simulate 200% zoom on a 1280px desktop viewport (640px CSS width).
+    await page.setViewportSize({ width: 640, height: 400 });
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
     ).toBeLessThanOrEqual(0);

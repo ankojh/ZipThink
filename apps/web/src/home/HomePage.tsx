@@ -3,12 +3,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Page } from "../app/Page";
 import { Link } from "../app/router";
 import { useSession } from "../app/SessionProvider";
+import { AccountsMenu } from "./AccountsMenu";
 import { HomeShell } from "./HomeShell";
 import { ThinkPanel } from "./ThinkPanel";
 import {
+  CONNECT_ORDER,
   describeAccountError,
+  formatAccountRowError,
   isSafeLoginUrl,
   PROVIDER_META,
+  sortAccounts,
   type AccountLoginStart,
   type AccountStatus,
   type ProviderId,
@@ -27,7 +31,7 @@ const POLL_INTERVAL_MS = 2000;
 
 /**
  * Local home screen: connects Claude and Codex via their official CLIs, shows
- * live sign-in progress, renders account chips in the header, and hosts the
+ * live sign-in progress, renders the accounts pill in the header, and hosts the
  * prompt and live 3-step run screen once an account is connected.
  */
 export function HomePage() {
@@ -248,52 +252,18 @@ export function HomePage() {
   }, []);
 
   const headerRight = accounts ? (
-    <div className="account-chips" aria-label="Accounts">
-      {accounts.map((account) => {
-        const meta = PROVIDER_META[account.id];
-        const connected = account.state === "signed_in";
-        return (
-          <span className="account" key={account.id}>
-            <span className={connected ? "dot" : "dot off"} aria-hidden="true" />
-            <b>{meta.name}</b>
-            {connected ? (
-              <>
-                <span className="chip-status">Connected</span>
-                {account.email && <span className="email">{account.email}</span>}
-                <button
-                  type="button"
-                  className="link"
-                  disabled={busy === account.id}
-                  onClick={() => void disconnect(account.id)}
-                >
-                  Disconnect
-                </button>
-              </>
-            ) : account.state === "signed_out" ? (
-              <button
-                type="button"
-                className="link"
-                disabled={busy === account.id}
-                onClick={() => void startLogin(account.id, "browser")}
-              >
-                Connect
-              </button>
-            ) : account.state === "signing_in" ? (
-              <span className="chip-status">Signing in…</span>
-            ) : account.state === "not_installed" ? (
-              <span className="chip-status">Not installed</span>
-            ) : (
-              <span className="chip-status">Blocked</span>
-            )}
-          </span>
-        );
-      })}
-    </div>
+    <AccountsMenu
+      accounts={accounts}
+      busy={busy}
+      onConnect={(provider) => void startLogin(provider, "browser")}
+      onDisconnect={(provider) => void disconnect(provider)}
+      onCheckAgain={() => void checkAgain()}
+    />
   ) : null;
 
   const footer = (
     <>
-      <span>Nothing is saved. Close the tab and it is gone.</span>
+      <span>Nothing is saved</span>
       <Link href="/advanced">Advanced</Link>
     </>
   );
@@ -311,47 +281,54 @@ export function HomePage() {
   const activeAccount = loginView
     ? accounts?.find((a) => a.id === loginView.provider)
     : undefined;
+  const connectAccounts = accounts ? sortAccounts(accounts, CONNECT_ORDER) : [];
 
   return (
-    <HomeShell headerRight={headerRight} footer={footer}>
+    <HomeShell headerRight={headerRight} footer={footer} centered={!panelVisible}>
       {loadError ? (
         <Page title="ZipThink">
-          <p role="alert" className="error">
-            {loadError}
-          </p>
-          <div>
-            <button type="button" className="btn" onClick={() => void checkAgain()}>
-              Check again
-            </button>
+          <div className="flow">
+            <section className="sheet sheet-signin">
+              <p role="alert" className="trouble">
+                {loadError}
+              </p>
+              <div className="row signin-actions">
+                <button type="button" className="go" onClick={() => void checkAgain()}>
+                  Check again
+                </button>
+              </div>
+            </section>
           </div>
         </Page>
       ) : accounts === null ? (
         <>
-          <h1>ZipThink</h1>
-          <p role="status" className="muted">
+          <h1 className="title">ZipThink</h1>
+          <p role="status" className="lede">
             Checking accounts…
           </p>
         </>
       ) : loginView ? (
-        <Page title="Finish signing in">
-          <p className="muted">
+        <Page title={`Finish signing in to ${PROVIDER_META[loginView.provider].name}`}>
+          <p className="lede">
             {!loginView.url
               ? "This sign-in was started earlier. Start again to get a new page."
               : loginView.method === "code"
-                ? "Enter the code on ChatGPT's page. This page updates by itself."
-                : "The sign-in page is open in another tab. This page updates by itself."}
+                ? "Enter the code on ChatGPT's page. This page updates by itself. The sign-in page stays valid for 10 minutes."
+                : "The page is open in another tab. This page updates by itself. The sign-in page stays valid for 10 minutes."}
           </p>
-          {actionError && (
-            <p role="alert" className="error small">
-              {actionError}
-            </p>
-          )}
-          <div className="connect">
+          <div className="flow">
             {loginView.provider === "claude" ? (
-              <form className="box" onSubmit={(e) => void submitClaudeCode(e)}>
-                <h2>Claude</h2>
+              <form
+                className="sheet sheet-signin"
+                onSubmit={(e) => void submitClaudeCode(e)}
+              >
+                {actionError && (
+                  <p role="alert" className="trouble">
+                    {actionError}
+                  </p>
+                )}
                 {loginView.popupBlocked && loginView.url && (
-                  <p className="small">
+                  <p className="notice-tint">
                     Your browser blocked the new tab.{" "}
                     <a
                       href={loginView.url}
@@ -363,7 +340,7 @@ export function HomePage() {
                     .
                   </p>
                 )}
-                <label className="field small">
+                <label className="field">
                   <span>If Claude shows you a code, paste it here</span>
                   <input
                     autoComplete="off"
@@ -371,17 +348,17 @@ export function HomePage() {
                     onChange={(e) => setClaudeCode(e.target.value)}
                   />
                 </label>
-                <div className="bar">
+                <div className="row signin-actions">
                   <button
                     type="submit"
-                    className="btn primary"
+                    className="go"
                     disabled={busy === "claude"}
                   >
                     Continue
                   </button>
                   {loginView.url ? (
                     <a
-                      className="link"
+                      className="plain"
                       href={loginView.url}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -391,7 +368,7 @@ export function HomePage() {
                   ) : (
                     <button
                       type="button"
-                      className="btn"
+                      className="go quiet"
                       disabled={busy === "claude"}
                       onClick={() => void startLogin("claude", "browser")}
                     >
@@ -400,7 +377,7 @@ export function HomePage() {
                   )}
                   <button
                     type="button"
-                    className="link"
+                    className="plain end"
                     disabled={busy === "claude"}
                     onClick={() => void cancelLogin("claude")}
                   >
@@ -409,13 +386,17 @@ export function HomePage() {
                 </div>
               </form>
             ) : (
-              <div className="box">
-                <h2>Codex</h2>
+              <section className="sheet sheet-signin">
+                {actionError && (
+                  <p role="alert" className="trouble">
+                    {actionError}
+                  </p>
+                )}
                 {!loginView.url ? (
-                  <div className="bar">
+                  <div className="row signin-actions">
                     <button
                       type="button"
-                      className="btn primary"
+                      className="go"
                       disabled={busy === "codex"}
                       onClick={() => void startLogin("codex", "browser")}
                     >
@@ -423,7 +404,7 @@ export function HomePage() {
                     </button>
                     <button
                       type="button"
-                      className="link"
+                      className="plain end"
                       disabled={busy === "codex"}
                       onClick={() => void cancelLogin("codex")}
                     >
@@ -432,7 +413,7 @@ export function HomePage() {
                   </div>
                 ) : loginView.method === "code" && loginView.userCode ? (
                   <>
-                    <p className="small muted">
+                    <p className="muted">
                       Enter this code on ChatGPT&apos;s page. ChatGPT may ask to enable device
                       codes in its security settings.
                     </p>
@@ -440,15 +421,15 @@ export function HomePage() {
                       <code className="device-code">{loginView.userCode}</code>
                       <button
                         type="button"
-                        className="btn"
+                        className="go quiet"
                         onClick={() => void copyCode(loginView.userCode!)}
                       >
                         {copied ? "Copied" : "Copy code"}
                       </button>
                     </div>
-                    <div className="bar">
+                    <div className="row signin-actions">
                       <a
-                        className="btn primary"
+                        className="go"
                         href={loginView.url}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -457,7 +438,7 @@ export function HomePage() {
                       </a>
                       <button
                         type="button"
-                        className="link"
+                        className="plain end"
                         disabled={busy === "codex"}
                         onClick={() => void cancelLogin("codex")}
                       >
@@ -468,7 +449,7 @@ export function HomePage() {
                 ) : (
                   <>
                     {loginView.popupBlocked && (
-                      <p className="small">
+                      <p className="notice-tint">
                         Your browser blocked the new tab.{" "}
                         <a
                           href={loginView.url}
@@ -480,12 +461,12 @@ export function HomePage() {
                         .
                       </p>
                     )}
-                    <p className="small" role="status">
+                    <p className="waiting-status" role="status">
                       Waiting for ChatGPT…
                     </p>
-                    <div className="bar">
+                    <div className="row signin-actions">
                       <a
-                        className="link"
+                        className="go"
                         href={loginView.url}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -494,7 +475,7 @@ export function HomePage() {
                       </a>
                       <button
                         type="button"
-                        className="link"
+                        className="go quiet"
                         disabled={busy === "codex"}
                         onClick={() => void startLogin("codex", "code")}
                       >
@@ -502,7 +483,7 @@ export function HomePage() {
                       </button>
                       <button
                         type="button"
-                        className="link"
+                        className="plain end"
                         disabled={busy === "codex"}
                         onClick={() => void cancelLogin("codex")}
                       >
@@ -512,73 +493,76 @@ export function HomePage() {
                   </>
                 )}
                 {activeAccount?.error && (
-                  <p role="alert" className="error small">
-                    {activeAccount.error}
+                  <p role="alert" className="trouble">
+                    {formatAccountRowError(activeAccount.id, activeAccount.error)}
                   </p>
                 )}
-              </div>
+              </section>
             )}
           </div>
         </Page>
       ) : anyConnected ? null : (
         <Page title="Connect a model to start">
-          <p className="muted">One is enough. Connect both to mix them.</p>
-          {actionError && (
-            <p role="alert" className="error small">
-              {actionError}
-            </p>
-          )}
-          <div className="connect">
-            {accounts.map((account) => {
-              const meta = PROVIDER_META[account.id];
-              return (
-                <div className="row" key={account.id}>
-                  <div>
-                    <h2>{meta.name}</h2>
-                    {account.state === "not_installed" ? (
-                      <>
-                        <p className="small muted">Not installed on this computer. Install it with:</p>
-                        <code className="install-cmd">{meta.installCmd}</code>
-                      </>
-                    ) : account.state === "blocked" ? (
-                      <p className="small muted">
-                        Blocked because <code>privacy.local_only</code> is enabled.
-                      </p>
-                    ) : (
-                      <p className="small muted">{meta.subtitle}</p>
-                    )}
-                    {account.error && (
-                      <p role="alert" className="error small row-error">
-                        {account.error}
-                      </p>
-                    )}
-                  </div>
-                  {account.state === "not_installed" ? (
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={busy === "check"}
-                      onClick={() => void checkAgain()}
-                    >
-                      Check again
-                    </button>
-                  ) : account.state === "blocked" ? null : (
-                    <button
-                      type="button"
-                      className="btn primary"
-                      disabled={busy === account.id}
-                      onClick={() => void startLogin(account.id, "browser")}
-                    >
-                      {meta.connectLabel}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+          <p className="lede">One is enough. With both, they work together.</p>
+          <div className="flow">
+            <section className="sheet sheet-ways">
+              {actionError && (
+                <p role="alert" className="trouble ways-error">
+                  {actionError}
+                </p>
+              )}
+              <div className="ways">
+                {connectAccounts.map((account) => {
+                  const meta = PROVIDER_META[account.id];
+                  return (
+                    <div className="way" key={account.id}>
+                      <div>
+                        <h2>{meta.name}</h2>
+                        {account.state === "not_installed" ? (
+                          <>
+                            <p>Not installed on this computer. Install it with:</p>
+                            <code className="install-cmd">{meta.installCmd}</code>
+                          </>
+                        ) : account.state === "blocked" ? (
+                          <p>
+                            Blocked because <code>privacy.local_only</code> is enabled.
+                          </p>
+                        ) : (
+                          <p>{meta.subtitle}</p>
+                        )}
+                        {account.error && (
+                          <p role="alert" className="row-error">
+                            {formatAccountRowError(account.id, account.error)}
+                          </p>
+                        )}
+                      </div>
+                      {account.state === "not_installed" ? (
+                        <button
+                          type="button"
+                          className="go quiet"
+                          disabled={busy === "check"}
+                          onClick={() => void checkAgain()}
+                        >
+                          Check again
+                        </button>
+                      ) : account.state === "blocked" ? null : (
+                        <button
+                          type="button"
+                          className="go"
+                          disabled={busy === account.id}
+                          onClick={() => void startLogin(account.id, "browser")}
+                        >
+                          {meta.connectLabel}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
           </div>
-          <p className="small muted">
-            You sign in on their page, through their own command-line app on this computer.
-            ZipThink never sees your password.
+          <p className="lede note">
+            You sign in on their page. ZipThink never sees your password.
           </p>
         </Page>
       )}

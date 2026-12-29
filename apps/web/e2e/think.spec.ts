@@ -153,12 +153,17 @@ test.describe("Ticket 4 prompt and live steps UI with fake CLIs", () => {
         await page.getByRole("button", { name: "Continue" }).click();
         await expect(page.getByRole("heading", { level: 1, name: "What do you want to know?" })).toBeVisible();
 
-        // Connect Codex via header chip.
+        // Connect Codex via header accounts pill.
         const popup2Promise = ctx.waitForEvent("page");
-        await page.getByRole("button", { name: "Connect", exact: true }).click();
+        await page
+          .getByRole("button", { name: "Accounts: Claude connected, Codex not connected" })
+          .click();
+        await page.getByRole("button", { name: "Connect Codex" }).click();
         const popup2 = await popup2Promise;
         await popup2.close();
-        await expect(page.getByText("cody@example.test")).toBeVisible({ timeout: 10_000 });
+        await expect(
+          page.getByRole("button", { name: "Accounts: Claude connected, Codex connected" }),
+        ).toBeVisible({ timeout: 10_000 });
 
         // 2. Ready screen screenshot.
         await expect(page.getByLabel("Cheap")).toHaveValue("claude:haiku");

@@ -878,9 +878,12 @@ test("connecting a second account keeps prompt and active run alive, hides dupli
   });
   await screen.findByText(/Part one/);
 
-  // Open sign-in for Codex while run is active.
-  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-  await screen.findByRole("heading", { level: 1, name: "Finish signing in" });
+  // Open sign-in for Codex via the accounts pill while run is active.
+  fireEvent.click(
+    screen.getByRole("button", { name: "Accounts: Claude connected, Codex not connected" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Connect Codex" }));
+  await screen.findByRole("heading", { level: 1, name: "Finish signing in to Codex" });
   expect(screen.getAllByRole("heading", { level: 1 }).filter((el) => !el.closest("[hidden]"))).toHaveLength(1);
 
   // Stream continues while the panel is hidden.
@@ -953,7 +956,7 @@ test("Connect button after not_connected failure keeps prompt and step 1", async
 
   await screen.findByRole("alert");
   fireEvent.click(screen.getByRole("button", { name: "Connect Codex" }));
-  await screen.findByRole("heading", { level: 1, name: "Finish signing in" });
+  await screen.findByRole("heading", { level: 1, name: "Finish signing in to Codex" });
   expect(screen.getAllByRole("heading", { level: 1 }).filter((el) => !el.closest("[hidden]"))).toHaveLength(1);
 
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));

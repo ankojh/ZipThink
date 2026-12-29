@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { App } from "../src/App";
@@ -148,15 +148,23 @@ function mockWindowOpen() {
   return { events, fakeTab, open, replace, close };
 }
 
-test("connect screen shows both providers and billing copy", async () => {
+test("connect screen shows Codex first, then Claude, with billing copy and pill states", async () => {
   setupGateway();
   render(<App />);
 
   await screen.findByRole("heading", { level: 1, name: "Connect a model to start" });
+  const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+  expect(headings).toEqual(["Codex", "Claude"]);
   expect(screen.getByRole("button", { name: "Connect Claude" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Connect Codex" })).toBeTruthy();
   expect(screen.getByText(/Billed to your Console account/)).toBeTruthy();
   expect(screen.getByText(/Uses your ChatGPT plan/)).toBeTruthy();
+  expect(screen.getByText("You sign in on their page. ZipThink never sees your password.")).toBeTruthy();
+
+  const pill = screen.getByRole("button", {
+    name: "Accounts: Claude not connected, Codex not connected",
+  });
+  expect(pill.getAttribute("aria-expanded")).toBe("false");
 });
 
 test("opens tab synchronously before awaiting login, nulls opener, and redirects on success", async () => {
@@ -190,7 +198,12 @@ test("opens tab synchronously before awaiting login, nulls opener, and redirects
     );
   });
 
-  await screen.findByRole("heading", { level: 1, name: "Finish signing in" });
+  await screen.findByRole("heading", { level: 1, name: "Finish signing in to Claude" });
+  expect(
+    screen.getByText(
+      "The page is open in another tab. This page updates by itself. The sign-in page stays valid for 10 minutes.",
+    ),
+  ).toBeTruthy();
   expect(server.calls).toContain("POST /zipthink/v1/accounts/claude/login");
   expect(tab.replace).toHaveBeenCalledWith("https://platform.claude.com/oauth/authorize?ok=1");
   expect(tab.close).not.toHaveBeenCalled();
@@ -269,8 +282,8 @@ test("claude signing-in card handles wrong code and cancel", async () => {
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "Connect Claude" }));
 
-  await screen.findByRole("heading", { level: 1, name: "Finish signing in" });
-  expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
+  await screen.findByRole("heading", { level: 1, name: "Finish signing in to Claude" });
+  expect(screen.queryAllByRole("heading", { level: 2 })).toHaveLength(0);
   const input = screen.getByLabelText("If Claude shows you a code, paste it here");
   fireEvent.change(input, { target: { value: "WRONG-123" } });
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -281,7 +294,7 @@ test("claude signing-in card handles wrong code and cancel", async () => {
 
   // Start again and cancel.
   fireEvent.click(screen.getByRole("button", { name: "Connect Claude" }));
-  await screen.findByRole("heading", { level: 1, name: "Finish signing in" });
+  await screen.findByRole("heading", { level: 1, name: "Finish signing in to Claude" });
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await screen.findByRole("heading", { level: 1, name: "Connect a model to start" });
   expect(server.calls).toContain("DELETE /zipthink/v1/accounts/claude/login");
@@ -297,7 +310,8 @@ test("reloaded page during claude sign-in shows Start again, Cancel, and keeps c
   const tab = mockWindowOpen();
 
   render(<App />);
-  await screen.findByText("This sign-in was started earlier. Start again to get a new page.");
+  await screen.findByRole("heading", { level: 1, name: "Finish signing in to Claude" });
+  expect(screen.getByText("This sign-in was started earlier. Start again to get a new page.")).toBeTruthy();
   expect(screen.getByLabelText("If Claude shows you a code, paste it here")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Open the page again" })).toBeNull();
@@ -305,7 +319,9 @@ test("reloaded page during claude sign-in shows Start again, Cancel, and keeps c
   fireEvent.click(screen.getByRole("button", { name: "Start again" }));
   expect(tab.open).toHaveBeenCalledWith("", "_blank");
   await waitFor(() => expect(server.calls).toContain("POST /zipthink/v1/accounts/claude/login"));
-  await screen.findByText("The sign-in page is open in another tab. This page updates by itself.");
+  await screen.findByText(
+    "The page is open in another tab. This page updates by itself. The sign-in page stays valid for 10 minutes.",
+  );
   expect(tab.replace).toHaveBeenCalledWith(
     "https://platform.claude.com/oauth/authorize?client_id=test",
   );
@@ -321,20 +337,23 @@ test("reloaded page during codex sign-in shows Start again and Cancel", async ()
   const tab = mockWindowOpen();
 
   render(<App />);
-  await screen.findByText("This sign-in was started earlier. Start again to get a new page.");
+  await screen.findByRole("heading", { level: 1, name: "Finish signing in to Codex" });
+  expect(screen.getByText("This sign-in was started earlier. Start again to get a new page.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Open the page again" })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "Start again" }));
   expect(tab.open).toHaveBeenCalledWith("", "_blank");
   await waitFor(() => expect(server.calls).toContain("POST /zipthink/v1/accounts/codex/login"));
-  await screen.findByText("The sign-in page is open in another tab. This page updates by itself.");
+  await screen.findByText(
+    "The page is open in another tab. This page updates by itself. The sign-in page stays valid for 10 minutes.",
+  );
   expect(tab.replace).toHaveBeenCalledWith(
     "https://auth.openai.com/oauth/authorize?client_id=test",
   );
 });
 
-test("codex signing-in card switches to device code view with copy button and link", async () => {
+test("codex signing-in card keeps clear second button and switches to device code view", async () => {
   setupGateway();
   mockWindowOpen();
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -346,13 +365,26 @@ test("codex signing-in card switches to device code view with copy button and li
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "Connect Codex" }));
 
-  await screen.findByRole("heading", { level: 1, name: "Finish signing in" });
-  expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
+  await screen.findByRole("heading", { level: 1, name: "Finish signing in to Codex" });
+  expect(screen.queryAllByRole("heading", { level: 2 })).toHaveLength(0);
   expect(screen.getByText("Waiting for ChatGPT…")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "The page is open in another tab. This page updates by itself. The sign-in page stays valid for 10 minutes.",
+    ),
+  ).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button", { name: "Page did not load? Use a code" }));
+  const useCodeBtn = screen.getByRole("button", { name: "Page did not load? Use a code" });
+  expect(useCodeBtn.className).toContain("go");
+  expect(useCodeBtn.className).toContain("quiet");
+  fireEvent.click(useCodeBtn);
 
   await screen.findByText("ABCD-1234");
+  expect(
+    screen.getByText(
+      "Enter the code on ChatGPT's page. This page updates by itself. The sign-in page stays valid for 10 minutes.",
+    ),
+  ).toBeTruthy();
   expect(screen.getByText(/enable device codes in its security settings/i)).toBeTruthy();
   const openLink = screen.getByRole("link", { name: "Open ChatGPT" });
   expect(openLink.getAttribute("href")).toBe("https://auth.openai.com/codex/device");
@@ -360,6 +392,34 @@ test("codex signing-in card switches to device code view with copy button and li
   fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("ABCD-1234"));
   await screen.findByRole("button", { name: "Copied" });
+});
+
+test("expired sign-in explains which provider timed out and that Connect starts again", async () => {
+  setupGateway({
+    accounts: [
+      {
+        id: "claude",
+        state: "signed_out",
+        models: [],
+        error: "Sign-in did not finish in time. Try again.",
+      },
+      {
+        id: "codex",
+        state: "signed_out",
+        models: [],
+        error: "Sign-in did not finish in time. Try again.",
+      },
+    ],
+  });
+
+  render(<App />);
+  await screen.findByRole("heading", { level: 1, name: "Connect a model to start" });
+  expect(
+    screen.getByText("Codex sign-in timed out. Select Connect Codex to start again."),
+  ).toBeTruthy();
+  expect(
+    screen.getByText("Claude sign-in timed out. Select Connect Claude to start again."),
+  ).toBeTruthy();
 });
 
 test("not installed shows exact npm commands and Check again", async () => {
@@ -384,7 +444,7 @@ test("not installed shows exact npm commands and Check again", async () => {
   );
 });
 
-test("connected account shows header chip with email and Disconnect", async () => {
+test("accounts panel opens from header pill, keeps email only inside panel, closes on Escape/outside/Tab, and shows all states", async () => {
   const server = setupGateway({
     accounts: [
       {
@@ -403,14 +463,70 @@ test("connected account shows header chip with email and Disconnect", async () =
   });
 
   render(<App />);
-  await screen.findByText("dev@example.test");
-  expect(screen.getByText("Connected")).toBeTruthy();
+  const pill = await screen.findByRole("button", {
+    name: "Accounts: Claude connected, Codex not connected",
+  });
+  // Email must NOT appear anywhere on the page while the panel is closed.
+  expect(screen.queryByText("dev@example.test")).toBeNull();
   expect(screen.getByLabelText("Your prompt")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Run" })).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+  // Open panel.
+  fireEvent.click(pill);
+  expect(pill.getAttribute("aria-expanded")).toBe("true");
+  const panel = screen.getByRole("region", { name: "Accounts" });
+  expect(within(panel).getByText("dev@example.test")).toBeTruthy();
+  expect(within(panel).getByText("Connected")).toBeTruthy();
+  expect(within(panel).getByText("Not connected")).toBeTruthy();
+  expect(within(panel).getByRole("button", { name: "Disconnect Claude" })).toBeTruthy();
+  expect(within(panel).getByRole("button", { name: "Connect Codex" })).toBeTruthy();
+
+  // Escape closes and returns focus to the pill.
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("region", { name: "Accounts" })).toBeNull();
+  expect(pill.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(pill);
+
+  // Click outside closes and returns focus to the pill.
+  fireEvent.click(pill);
+  expect(screen.getByRole("region", { name: "Accounts" })).toBeTruthy();
+  fireEvent.mouseDown(document.body);
+  expect(screen.queryByRole("region", { name: "Accounts" })).toBeNull();
+  expect(document.activeElement).toBe(pill);
+
+  // Tab past the end closes and returns focus to the pill.
+  fireEvent.click(pill);
+  const lastBtn = screen.getByRole("button", { name: "Connect Codex" });
+  lastBtn.focus();
+  fireEvent.keyDown(lastBtn, { key: "Tab" });
+  expect(screen.queryByRole("region", { name: "Accounts" })).toBeNull();
+  expect(document.activeElement).toBe(pill);
+
+  // Disconnect from the panel returns to Connect screen.
+  fireEvent.click(pill);
+  fireEvent.click(screen.getByRole("button", { name: "Disconnect Claude" }));
   await waitFor(() => expect(server.calls).toContain("DELETE /zipthink/v1/accounts/claude"));
   await screen.findByRole("heading", { level: 1, name: "Connect a model to start" });
+});
+
+test("accounts panel renders signing_in, not_installed, and blocked states", async () => {
+  setupGateway({
+    accounts: [
+      { id: "claude", state: "not_installed", models: [] },
+      { id: "codex", state: "blocked", models: [] },
+    ],
+  });
+
+  render(<App />);
+  const pill = await screen.findByRole("button", {
+    name: "Accounts: Claude not installed, Codex blocked",
+  });
+  fireEvent.click(pill);
+  const panel = screen.getByRole("region", { name: "Accounts" });
+  expect(within(panel).getByText("Not installed")).toBeTruthy();
+  expect(within(panel).getByText("npm install -g @anthropic-ai/claude-code")).toBeTruthy();
+  expect(within(panel).getByRole("button", { name: "Check again" })).toBeTruthy();
+  expect(within(panel).getByText("Blocked")).toBeTruthy();
+  expect(within(panel).queryByRole("button", { name: /Connect Codex/ })).toBeNull();
 });
 
 test("blocked local_only state hides Connect buttons", async () => {
@@ -480,5 +596,9 @@ test("polls every 2 seconds while signing_in and stops when leaving signing_in",
     await vi.advanceTimersByTimeAsync(10_000);
   });
   expect(polls).toBe(3);
+  const pill = screen.getByRole("button", {
+    name: "Accounts: Claude not connected, Codex connected",
+  });
+  fireEvent.click(pill);
   expect(screen.getByText("done@example.test")).toBeTruthy();
 });

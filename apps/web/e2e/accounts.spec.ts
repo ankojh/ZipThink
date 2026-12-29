@@ -92,7 +92,7 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
     browser,
   }) => {
     const lightCtx = await browser.newContext({
-      viewport: { width: 1280, height: 720 },
+      viewport: { width: 1280, height: 820 },
       colorScheme: "light",
     });
     try {
@@ -100,6 +100,8 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
       await signIn(gateway, page);
       await expect(page.getByRole("button", { name: "Connect Claude" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Connect Codex" })).toBeVisible();
+      const rowHeadings = await page.getByRole("heading", { level: 2 }).allTextContents();
+      expect(rowHeadings).toEqual(["Codex", "Claude"]);
       await picture(page, "connect");
 
       await page.setViewportSize({ width: 360, height: 740 });
@@ -129,7 +131,7 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
     }
 
     const darkCtx = await browser.newContext({
-      viewport: { width: 1280, height: 720 },
+      viewport: { width: 1280, height: 820 },
       colorScheme: "dark",
     });
     try {
@@ -141,11 +143,11 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
     }
   });
 
-  test("claude popup tab, wrong code error, good code connected chip, and disconnect", async ({
+  test("claude popup tab, wrong code error, accounts panel email/disconnect", async ({
     page,
     context,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.setViewportSize({ width: 1280, height: 820 });
     await mockProviderPages(context);
     await signIn(gateway, page);
 
@@ -156,7 +158,10 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
     await expect(popup).toHaveURL(/^https:\/\/platform\.claude\.com\//);
     await popup.close();
 
-    await expect(page.getByRole("heading", { level: 1, name: "Finish signing in" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Finish signing in to Claude" }),
+    ).toBeVisible();
+    await expect(page.getByText(/valid for 10 minutes/)).toBeVisible();
     await picture(page, "signing-in-claude");
 
     // Submit wrong code -> safe error alert (session stays valid).
@@ -174,12 +179,32 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
     await page.getByLabel("If Claude shows you a code, paste it here").fill("GOOD-CODE-1234");
     await page.getByRole("button", { name: "Continue" }).click();
 
-    await expect(page.getByText("claire@example.test")).toBeVisible();
-    await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Disconnect" })).toBeVisible();
-    await picture(page, "connected");
+    const pill = page.getByRole("button", {
+      name: "Accounts: Claude connected, Codex not connected",
+    });
+    await expect(pill).toBeVisible();
+    // Email must not appear outside the accounts panel.
+    await expect(page.getByText("claire@example.test")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Disconnect" }).click();
+    await pill.click();
+    const panel = page.getByRole("region", { name: "Accounts" });
+    await expect(panel.getByText("claire@example.test")).toBeVisible();
+    await expect(panel.getByText("Connected", { exact: true })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Disconnect Claude" })).toBeVisible();
+    await picture(page, "accounts-open");
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    await picture(page, "accounts-open-dark");
+    await page.emulateMedia({ colorScheme: "light" });
+
+    // Escape closes and returns focus to the pill.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("region", { name: "Accounts" })).toHaveCount(0);
+    await expect(pill).toBeFocused();
+
+    // Open again and disconnect.
+    await pill.click();
+    await page.getByRole("button", { name: "Disconnect Claude" }).click();
     await expect(
       page.getByRole("heading", { level: 1, name: "Connect a model to start" }),
     ).toBeVisible();
@@ -189,7 +214,7 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
     page,
     context,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.setViewportSize({ width: 1280, height: 820 });
     await mockProviderPages(context);
     await signIn(gateway, page);
 
@@ -199,7 +224,11 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
     await expect(popup).toHaveURL(/^https:\/\/auth\.openai\.com\//);
     await popup.close();
 
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Finish signing in to Codex" }),
+    ).toBeVisible();
     await expect(page.getByText("Waiting for ChatGPT…")).toBeVisible();
+    await expect(page.getByText(/valid for 10 minutes/)).toBeVisible();
     await picture(page, "signing-in-codex");
 
     await page.getByRole("button", { name: "Page did not load? Use a code" }).click();
@@ -209,11 +238,17 @@ test.describe("Ticket 2 accounts UI with fake CLIs", () => {
     await expect(openLink).toHaveAttribute("href", "https://auth.openai.com/codex/device");
     await picture(page, "codex-code");
 
-    // auto_complete_ms (2500ms) + 2s polling completes to connected chip.
-    await expect(page.getByText("cody@example.test")).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+    // auto_complete_ms (2500ms) + 2s polling completes to connected pill.
+    const pill = page.getByRole("button", {
+      name: "Accounts: Claude not connected, Codex connected",
+    });
+    await expect(pill).toBeVisible({ timeout: 10_000 });
+    await pill.click();
+    const panel = page.getByRole("region", { name: "Accounts" });
+    await expect(panel.getByText("cody@example.test")).toBeVisible();
+    await expect(panel.getByText("Connected", { exact: true })).toBeVisible();
 
-    await page.getByRole("button", { name: "Disconnect" }).click();
+    await panel.getByRole("button", { name: "Disconnect Codex" }).click();
     await expect(
       page.getByRole("heading", { level: 1, name: "Connect a model to start" }),
     ).toBeVisible();
@@ -235,7 +270,7 @@ test.describe("Ticket 2 not-installed UI", () => {
   });
 
   test("shows npm install commands and Check again", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.setViewportSize({ width: 1280, height: 820 });
     await signIn(gateway, page);
 
     await expect(page.getByText("npm install -g @anthropic-ai/claude-code")).toBeVisible();

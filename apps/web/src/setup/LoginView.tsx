@@ -42,19 +42,21 @@ export function LoginView({
 
   if (location.protocol === "https:") {
     return (
-      <HomeShell>
+      <HomeShell centered>
         <Page title="Sign in to ZipThink">
           {notice && (
-            <p role="status" className="muted">
+            <p role="status" className="lede">
               {notice === "expired" ? "Your session ended." : NOTICES[notice]}
             </p>
           )}
-          <div className="box">
-            <div>
-              <a className="btn primary" href="/zipthink/v1/oidc/login">
-                Sign in with your organization
-              </a>
-            </div>
+          <div className="flow">
+            <section className="sheet sheet-signin">
+              <div className="row signin-actions">
+                <a className="go" href="/zipthink/v1/oidc/login">
+                  Sign in with your organization
+                </a>
+              </div>
+            </section>
           </div>
         </Page>
       </HomeShell>
@@ -78,45 +80,45 @@ export function LoginView({
   };
 
   return (
-    <HomeShell>
+    <HomeShell centered>
       <Page title="Sign in to ZipThink">
         {notice && (
-          <p role="status" className="muted">
+          <p role="status" className="lede">
             {NOTICES[notice]}
           </p>
         )}
-        <p className="muted">
+        <p className="lede">
           Open the link printed by <code>zipthink serve</code>, or enter its one-time code below.
         </p>
-        <form className="box" onSubmit={submit} method="post">
-          <div className="field">
-            <label className="small" htmlFor="code">
-              Sign-in code
-            </label>
-            <input
-              id="code"
-              ref={input}
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-              aria-invalid={error !== null}
-              aria-describedby={error ? "code-error" : undefined}
-              required
-            />
-          </div>
-          {error && (
-            <p id="code-error" role="alert" className="small error">
-              {error}
-            </p>
-          )}
-          <div className="bar">
-            <button className="btn primary" type="submit" disabled={busy}>
-              Sign in
-            </button>
-          </div>
-        </form>
+        <div className="flow">
+          <form className="sheet sheet-signin" onSubmit={submit} method="post">
+            <div className="field">
+              <label htmlFor="code">Sign-in code</label>
+              <input
+                id="code"
+                ref={input}
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                aria-invalid={error !== null}
+                aria-describedby={error ? "code-error" : undefined}
+                required
+              />
+            </div>
+            {error && (
+              <p id="code-error" role="alert" className="trouble">
+                {error}
+              </p>
+            )}
+            <div className="row signin-actions">
+              <button className="go" type="submit" disabled={busy}>
+                Sign in
+              </button>
+            </div>
+          </form>
+        </div>
       </Page>
     </HomeShell>
   );

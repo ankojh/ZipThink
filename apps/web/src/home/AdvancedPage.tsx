@@ -28,35 +28,39 @@ export function AdvancedPage() {
 
   return (
     <Page title="Advanced">
-      <p className="muted">The existing gateway pages stay at their addresses below.</p>
-      <ul className="advanced-list">
-        {PAGES.filter(([href]) => href !== "/operations" || operates).map(
-          ([href, label, description]) => (
-            <li key={href}>
-              <Link href={href}>{label}</Link>
-              <span className="small muted">{description}</span>
-            </li>
-          ),
-        )}
-        {role === "admin" && (
-          <li>
-            <Link href="/access">Access</Link>
-            <span className="small muted">Manage remote workspace members and project keys.</span>
-          </li>
-        )}
-      </ul>
-      {failed && (
-        <p role="alert" className="small error">
-          Sign-out failed and the session is still open. Check the gateway and try again.
-        </p>
-      )}
-      <div className="bar">
-        <Link className="btn" href="/">
-          Back to ZipThink
-        </Link>
-        <button className="btn" type="button" onClick={leave}>
-          Sign out
-        </button>
+      <p className="lede">The existing gateway pages stay at their addresses below.</p>
+      <div className="flow">
+        <section className="sheet sheet-ways">
+          <ul className="advanced-list">
+            {PAGES.filter(([href]) => href !== "/operations" || operates).map(
+              ([href, label, description]) => (
+                <li key={href}>
+                  <Link href={href}>{label}</Link>
+                  <span>{description}</span>
+                </li>
+              ),
+            )}
+            {role === "admin" && (
+              <li>
+                <Link href="/access">Access</Link>
+                <span>Manage remote workspace members and project keys.</span>
+              </li>
+            )}
+          </ul>
+          {failed && (
+            <p role="alert" className="trouble ways-error">
+              Sign-out failed and the session is still open. Check the gateway and try again.
+            </p>
+          )}
+          <div className="row after">
+            <Link className="go" href="/">
+              Back to ZipThink
+            </Link>
+            <button className="go quiet end" type="button" onClick={leave}>
+              Sign out
+            </button>
+          </div>
+        </section>
       </div>
     </Page>
   );

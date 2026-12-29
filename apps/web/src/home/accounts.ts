@@ -4,6 +4,12 @@ export type ProviderId = Schemas["AccountProviderId"];
 export type AccountStatus = Schemas["AccountStatus"];
 export type AccountLoginStart = Schemas["AccountLoginStart"];
 
+/** Order shown in the header accounts pill and disclosure panel. */
+export const ACCOUNT_PILL_ORDER: readonly ProviderId[] = ["claude", "codex"];
+
+/** Order shown on the Connect sheet (Codex first, then Claude). */
+export const CONNECT_ORDER: readonly ProviderId[] = ["codex", "claude"];
+
 export const PROVIDER_META: Record<
   ProviderId,
   { name: string; subtitle: string; installCmd: string; connectLabel: string }
@@ -21,6 +27,73 @@ export const PROVIDER_META: Record<
     connectLabel: "Connect Codex",
   },
 };
+
+/** Returns a list of accounts sorted according to `order`. */
+export function sortAccounts(
+  accounts: readonly AccountStatus[],
+  order: readonly ProviderId[],
+): AccountStatus[] {
+  return [...accounts].sort((a, b) => {
+    const ai = order.indexOf(a.id);
+    const bi = order.indexOf(b.id);
+    return (ai === -1 ? order.length : ai) - (bi === -1 ? order.length : bi);
+  });
+}
+
+/** Lowercase state phrase for the accounts pill accessible name. */
+export function accountStateWords(state: AccountStatus["state"]): string {
+  switch (state) {
+    case "signed_in":
+      return "connected";
+    case "signed_out":
+      return "not connected";
+    case "signing_in":
+      return "signing in";
+    case "not_installed":
+      return "not installed";
+    case "blocked":
+      return "blocked";
+  }
+}
+
+/** Human-readable state label inside the accounts panel. */
+export function accountStateLabel(state: AccountStatus["state"]): string {
+  switch (state) {
+    case "signed_in":
+      return "Connected";
+    case "signed_out":
+      return "Not connected";
+    case "signing_in":
+      return "Signing in…";
+    case "not_installed":
+      return "Not installed";
+    case "blocked":
+      return "Blocked";
+  }
+}
+
+/** Accessible name for the header accounts pill button. */
+export function accountsPillLabel(accounts: readonly AccountStatus[]): string {
+  const ordered = sortAccounts(accounts, ACCOUNT_PILL_ORDER);
+  const parts = ordered.map(
+    (account) => `${PROVIDER_META[account.id].name} ${accountStateWords(account.state)}`,
+  );
+  return `Accounts: ${parts.join(", ")}`;
+}
+
+/** True when a provider error message indicates an expired sign-in attempt. */
+export function isTimedOutAccountError(error?: string | null): boolean {
+  return Boolean(error && /did not finish in time|timed out/i.test(error));
+}
+
+/** Formats a provider row error, naming the provider and Connect action on timeout. */
+export function formatAccountRowError(provider: ProviderId, error: string): string {
+  if (isTimedOutAccountError(error)) {
+    const meta = PROVIDER_META[provider];
+    return `${meta.name} sign-in timed out. Select ${meta.connectLabel} to start again.`;
+  }
+  return error;
+}
 
 /** Maps safe gateway error reasons to plain user-facing text. */
 export function describeAccountError(error: unknown): string {
