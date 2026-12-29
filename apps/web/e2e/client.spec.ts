@@ -57,9 +57,11 @@ test.afterAll(async () => {
   provider.close();
 });
 
-async function signIn(page: Page) {
+async function signIn(page: Page, section?: string) {
   await page.getByLabel("Sign-in code").fill(await gateway.code());
   await page.getByLabel("Sign-in code").press("Enter");
+  await expect(page).toHaveURL(`${gateway.origin}/`);
+  if (section) await page.goto(`${gateway.origin}${section}`);
 }
 
 /** Throws unless `body` is what the contract says this route answers. */
@@ -170,7 +172,7 @@ test("test_i04_3 the web app and the packaged client work against the gateway", 
 
   // Login, preview and run.
   await page.goto(`${gateway.origin}/setup`);
-  await signIn(page);
+  await signIn(page, "/setup");
   await page.getByRole("link", { name: "Try the built-in example in the playground" }).click();
   const result = page.getByRole("region", { name: "Result" });
   const prepare = async () => {
@@ -230,7 +232,7 @@ test("test_i04_3 the web app and the packaged client work against the gateway", 
   // The code shares the terminal with the request log: let that line finish first.
   await expect.poll(() => gateway.output()).toContain("DELETE /zipthink/v1/session 204");
   await expect(page.getByLabel("Your message")).toHaveCount(0);
-  await signIn(page);
+  await signIn(page, "/playground");
   await expect(page.getByLabel("Your message")).toHaveValue("");
   await expect(result).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);

@@ -161,6 +161,8 @@ test("test_h02_3: a failed turn's attempts by keyboard, with the CLI's totals", 
   await page.goto(`${gateway.origin}/sessions?model=mock-small`);
   await page.getByLabel("Sign-in code").fill(await gateway.code());
   await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(`${gateway.origin}/`);
+  await page.goto(`${gateway.origin}/sessions?model=mock-small`);
 
   await tabTo(page, page.getByRole("link", { name: "Older runs" }));
   await page.keyboard.press("Enter");

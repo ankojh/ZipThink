@@ -4,6 +4,35 @@ import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from
 
 const CHANGE = "zipthink:navigate";
 
+const SECTION_ROOTS = new Set([
+  "/playground",
+  "/setup",
+  "/sessions",
+  "/experiments",
+  "/policies",
+  "/operations",
+  "/settings",
+  "/advanced",
+]);
+
+/** True when `pathname` is the root of a section (not a single-item address). */
+export function isSectionRoot(pathname: string): boolean {
+  return SECTION_ROOTS.has(pathname.replace(/(.)\/$/, "$1"));
+}
+
+/**
+ * In local mode, signing in with a code from a section root replaces the
+ * address with `/` so the user lands on the new home screen.
+ */
+export function shouldLandOnHome(
+  pathname: string,
+  session: { remote_role?: unknown },
+  protocol: string = window.location.protocol,
+): boolean {
+  if (protocol === "https:" || session.remote_role !== undefined) return false;
+  return isSectionRoot(pathname);
+}
+
 /**
  * `target` as a path on this origin, else `/`. Use it for every return path
  * that comes from a URL or other input.
@@ -21,7 +50,7 @@ export function localPath(target: string): string {
 
 export function navigate(target: string, options: { replace?: boolean } = {}): void {
   const path = localPath(target);
-  if (options.replace) window.history.replaceState(null, "", path);
+  if (options.replace) window.history.replaceState(window.history.state, "", path);
   else window.history.pushState(null, "", path);
   window.dispatchEvent(new Event(CHANGE));
 }

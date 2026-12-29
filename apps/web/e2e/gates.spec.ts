@@ -165,6 +165,8 @@ test("test_j05_3: an approval fits one workload, and a critical event stops it",
   await page.goto(`${gateway.origin}/policies`);
   await page.getByLabel("Sign-in code").fill(await gateway.code());
   await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(`${gateway.origin}/`);
+  await page.goto(`${gateway.origin}/policies`);
   await expect(page.getByLabel(/New policy name/)).toBeVisible();
 
   await save(page, "build");

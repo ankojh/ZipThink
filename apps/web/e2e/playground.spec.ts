@@ -21,9 +21,11 @@ async function picture(page: Page, name: string) {
   if (directory) await page.screenshot({ path: `${directory}/${name}.png`, fullPage: true });
 }
 
-async function signIn(page: Page, to = gateway) {
+async function signIn(page: Page, to = gateway, section?: string) {
   await page.getByLabel("Sign-in code").fill(await to.code());
   await page.getByLabel("Sign-in code").press("Enter");
+  await expect(page).toHaveURL(`${to.origin}/`);
+  if (section) await page.goto(`${to.origin}${section}`);
 }
 
 async function runs(page: Page): Promise<number> {
@@ -35,7 +37,7 @@ test("test_h07_3 run the sample, open its trace, cancel another and keep nothing
   page,
 }) => {
   await page.goto(`${gateway.origin}/setup`);
-  await signIn(page);
+  await signIn(page, gateway, "/setup");
   await page.getByRole("link", { name: "Try the built-in example in the playground" }).click();
 
   const message = page.getByLabel("Your message");
@@ -95,8 +97,7 @@ test("test_h07_3 run the sample, open its trace, cancel another and keep nothing
   await page.getByRole("button", { name: "Sign out" }).click();
   // The code shares the terminal with the request log: let that line finish first.
   await expect.poll(() => gateway.output()).toContain("DELETE /zipthink/v1/session 204");
-  await signIn(page);
-  await page.getByRole("link", { name: "Playground" }).click();
+  await signIn(page, gateway, "/playground");
   await expect(message).toHaveValue("");
   const stored = await page.evaluate(() => localStorage.length + sessionStorage.length);
   expect(stored).toBe(0);
@@ -126,7 +127,7 @@ test("the selected connection needs a limit, and a broken stream has no settled 
   );
   try {
     await page.goto(`${priced.origin}/playground`);
-    await signIn(page, priced);
+    await signIn(page, priced, "/playground");
     await page.getByLabel("Your message").fill("Why did CI fail?");
     await page.getByRole("radio", { name: /Selected connection/ }).check();
     const preview = page.getByRole("button", { name: "Preview" });

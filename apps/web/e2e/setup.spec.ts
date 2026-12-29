@@ -48,13 +48,15 @@ for (const [name, viewport] of [
     page.on("console", (message) => (logged += `${message.text()}\n`));
     page.on("pageerror", (error) => (logged += `${error.message}\n`));
 
-    // A deep link while signed out shows the login, then the page asked for.
+    // Signing in at a section root lands on home, then we open the section.
     await page.goto(`${origin}/sessions`);
     const input = page.getByLabel("Sign-in code");
     await tabTo(page, input);
     const code = await gateway.code();
     await page.keyboard.type(code);
     await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(`${origin}/`);
+    await page.goto(`${origin}/sessions`);
     const sessions = page.getByRole("heading", { level: 1, name: "Sessions" });
     await expect(sessions).toBeFocused();
     await page.reload();

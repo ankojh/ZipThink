@@ -222,6 +222,12 @@ function Desk({ setup }: { setup: Targets }) {
 
   return (
     <>
+      {draft.target === "example" && (
+        <p className="notice">
+          This is a test page. It answers with a built-in example and calls no model. To ask Claude
+          or Codex, go to <Link href="/">ZipThink home</Link>.
+        </p>
+      )}
       <p>
         Draft a request, preview what it would do, then run it. No tools are sent, so nothing can act
         on your files. The draft lives in this tab only: leaving the page or reloading forgets it.

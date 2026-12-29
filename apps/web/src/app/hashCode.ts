@@ -11,6 +11,6 @@ export function takeHashCode(): string | null {
   params.delete("code");
   const rest = params.toString();
   const next = window.location.pathname + window.location.search + (rest ? `#${rest}` : "");
-  window.history.replaceState(null, "", next);
+  window.history.replaceState(window.history.state, "", next);
   return window.location.protocol === "https:" ? null : code;
 }

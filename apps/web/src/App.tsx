@@ -5,6 +5,7 @@ import { AppShell } from "./app/AppShell";
 import { BypassProvider } from "./app/bypass";
 import { Page } from "./app/Page";
 import { Link, usePath } from "./app/router";
+import { UpdatePill } from "./app/UpdatePill";
 import { AdvancedPage } from "./home/AdvancedPage";
 import { HomePage } from "./home/HomePage";
 import { HomeShell } from "./home/HomeShell";
@@ -28,6 +29,7 @@ export function App() {
   return (
     <SessionProvider>
       <Root />
+      <UpdatePill />
     </SessionProvider>
   );
 }
