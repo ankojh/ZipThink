@@ -5,6 +5,9 @@ import { AppShell } from "./app/AppShell";
 import { BypassProvider } from "./app/bypass";
 import { Page } from "./app/Page";
 import { Link, usePath } from "./app/router";
+import { AdvancedPage } from "./home/AdvancedPage";
+import { HomePage } from "./home/HomePage";
+import { HomeShell } from "./home/HomeShell";
 import { Playground } from "./playground/Playground";
 import { JobProgress } from "./experiments/JobProgress";
 import { NewExperiment } from "./experiments/NewExperiment";
@@ -39,11 +42,27 @@ function Root() {
   const { state, refresh } = useSession();
   const path = usePath().replace(/(.)\/$/, "$1");
   if (state.phase === "signed_in") {
+    const remote = location.protocol === "https:" || state.role !== undefined;
     return (
       <SignedIn project={state.project}>
         {/* Blind review has a layout of its own, with nothing about any experiment. */}
         {path === "/review" ? (
           <ReviewPage />
+        ) : !remote && path === "/" ? (
+          <HomeShell
+            footer={
+              <>
+                <span>Nothing is saved. Close the tab and it is gone.</span>
+                <Link href="/advanced">Advanced</Link>
+              </>
+            }
+          >
+            <HomePage />
+          </HomeShell>
+        ) : path === "/advanced" ? (
+          <HomeShell>
+            <AdvancedPage />
+          </HomeShell>
         ) : (
           <AppShell project={state.project}>
             {path === "/access" && state.role === "admin" ? <Access /> : <Routes />}
@@ -52,25 +71,31 @@ function Root() {
       </SignedIn>
     );
   }
-  if (state.phase === "signed_out") return <LoginView notice={state.notice} />;
+  if (state.phase === "signed_out") {
+    return <LoginView notice={state.notice} initialError={state.loginError} />;
+  }
   return (
-    <main>
+    <HomeShell>
       {state.phase === "loading" ? (
         <>
           <h1>ZipThink</h1>
-          <p role="status">Loading…</p>
+          <p role="status" className="muted">
+            Loading…
+          </p>
         </>
       ) : (
         <Page title="ZipThink is unavailable">
-          <p role="alert" className="notice error">
+          <p role="alert" className="error">
             {PROBLEMS[state.phase]}
           </p>
-          <button type="button" onClick={() => void refresh()}>
-            Try again
-          </button>
+          <div>
+            <button className="btn" type="button" onClick={() => void refresh()}>
+              Try again
+            </button>
+          </div>
         </Page>
       )}
-    </main>
+    </HomeShell>
   );
 }
 

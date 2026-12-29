@@ -226,10 +226,16 @@ async fn test_b01_2() {
 
     // A session ends by time, too.
     let (cookie, _) = server.sign_in().await;
-    server.clock.advance_to(9 * 60 * 60 * 1000);
     let signed = [("cookie", cookie.as_str())];
+    // Still valid after 6 days.
+    server.clock.advance_to(6 * 24 * 60 * 60 * 1000);
+    let live = server.send("GET", "/zipthink/v1/probe", &signed, "").await;
+    assert_eq!((live.status, server.calls()), (200, 2));
+    server
+        .clock
+        .advance_to(7 * 24 * 60 * 60 * 1000 + 5 * 60 * 1000);
     let stale = server.send("GET", "/zipthink/v1/probe", &signed, "").await;
-    assert_eq!((stale.status, server.calls()), (401, 1));
+    assert_eq!((stale.status, server.calls()), (401, 2));
 
     let log = server.log.lock().unwrap();
     assert!(log.contains("/zipthink/v1/session"));
@@ -349,7 +355,7 @@ async fn session_read_is_for_the_cookie_holder() {
         assert!(reply.body.get("csrf_token").is_none(), "{headers:?}");
     }
 
-    server.clock.advance_to(24 * 60 * 60 * 1000);
+    server.clock.advance_to(8 * 24 * 60 * 60 * 1000);
     assert_eq!(server.send("GET", path, &own, "").await.status, 401);
     server.shutdown.trigger();
 }

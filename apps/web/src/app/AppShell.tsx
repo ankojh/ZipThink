@@ -51,6 +51,7 @@ export function AppShell({ project, children }: { project: string; children: Rea
           )}
         </nav>
         <ProjectPicker projects={[project]} />
+        <Link href="/">Back to ZipThink</Link>
         <button type="button" onClick={leave}>
           Sign out
         </button>

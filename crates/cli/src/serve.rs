@@ -18,9 +18,9 @@ use zipthink_core::{
     config::{Endpoint, LOCAL_PROVIDER, stays_local},
 };
 use zipthink_server::{
-    Access, Authenticator, CHAT_PATH, Gateway, NATIVE_BODY_LIMIT, Operations, RESPONSES_PATH,
-    Shutdown, SystemClock, asset_routes, connection_routes, embedded_asset_routes, metrics_routes,
-    operations_routes,
+    Access, Authenticator, CHAT_PATH, Gateway, LoginCode, NATIVE_BODY_LIMIT, Operations,
+    RESPONSES_PATH, Shutdown, SystemClock, asset_routes, connection_routes, embedded_asset_routes,
+    metrics_routes, operations_routes,
 };
 
 use crate::{
@@ -211,7 +211,7 @@ async fn serve(
     let origin = format!("http://{}", listener.addr());
     println!("zipthink serving {origin} (mode observe)");
     if web.is_none_or(|web| web.join("index.html").is_file()) {
-        println!("web app: {origin}/setup");
+        println!("web app: {origin}/");
     } else {
         println!("web app not built: run npm --prefix apps/web run build, then restart");
     }
@@ -221,7 +221,7 @@ async fn serve(
                 "native API routes are closed: set the variable named by server.api_key_env to open them"
             );
         }
-        offer_codes(auth);
+        offer_codes(auth, origin);
     }
 
     let shutdown = Shutdown::new();
@@ -271,9 +271,9 @@ fn log(access: &Access<'_>) {
     );
 }
 
-/// Writes a sign-in code to the controlling terminal. In the foreground, each
-/// Enter replaces it with a new one.
-fn offer_codes(auth: Arc<Authenticator>) {
+/// Writes a sign-in code and one-click link to the controlling terminal. In the
+/// foreground, each Enter replaces it with a new one.
+fn offer_codes(auth: Arc<Authenticator>, origin: String) {
     let terminal = OpenOptions::new().read(true).write(true).open("/dev/tty");
     let Ok(mut terminal) = terminal else {
         eprintln!("no terminal: browser sign-in is unavailable; run serve from a terminal");
@@ -282,7 +282,7 @@ fn offer_codes(auth: Arc<Authenticator>) {
     // Reading from a background job would suspend the whole process.
     let foreground = rustix::termios::tcgetpgrp(&terminal)
         .is_ok_and(|group| group == rustix::process::getpgrp());
-    show_code(&mut terminal, &auth, foreground);
+    show_code(&mut terminal, &auth, &origin, foreground);
     let (true, Ok(input)) = (foreground, terminal.try_clone()) else {
         return;
     };
@@ -292,27 +292,31 @@ fn offer_codes(auth: Arc<Authenticator>) {
             if line.is_err() {
                 break;
             }
-            show_code(&mut terminal, &auth, true);
+            show_code(&mut terminal, &auth, &origin, true);
         }
     });
 }
 
-fn show_code(terminal: &mut File, auth: &Authenticator, foreground: bool) {
-    let Some(code) = auth.issue_code() else {
-        eprintln!("cannot create a sign-in code");
-        return;
-    };
+fn format_code_lines(code: &LoginCode, origin: &str, foreground: bool) -> String {
     let again = if foreground {
         "; press Enter for a new one"
     } else {
         ""
     };
-    let written = writeln!(
-        terminal,
-        "sign-in code (one use, {} minutes{again}): {}",
+    format!(
+        "sign-in code (one use, {} minutes{again}): {}\nopen: {origin}/#code={}\n",
         code.ttl().as_secs() / 60,
         code.expose(),
-    );
+        code.expose(),
+    )
+}
+
+fn show_code(terminal: &mut File, auth: &Authenticator, origin: &str, foreground: bool) {
+    let Some(code) = auth.issue_code() else {
+        eprintln!("cannot create a sign-in code");
+        return;
+    };
+    let written = terminal.write_all(format_code_lines(&code, origin, foreground).as_bytes());
     if written.is_err() {
         eprintln!("cannot write the sign-in code to the terminal");
     }

@@ -29,7 +29,7 @@ const API_KEY_HEADER: &str = "x-api-key";
 /// How long a login code can be exchanged.
 pub(crate) const CODE_TTL: Duration = Duration::from_secs(5 * 60);
 /// How long a browser session lasts. Use does not extend it.
-pub const SESSION_TTL: Duration = Duration::from_secs(8 * 60 * 60);
+pub const SESSION_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// Wrong guesses that burn the outstanding code.
 const MAX_FAILED_CODES: u32 = 5;
 /// A new sign-in beyond this ends the oldest session.

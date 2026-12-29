@@ -128,6 +128,7 @@ async fn test_h01_1() {
         "/setup",
         "/setup",
         "/",
+        "/advanced",
         "/sessions?cursor=1",
         "/experiments/x",
     ] {
@@ -191,4 +192,41 @@ async fn test_h01_1() {
     let reply = get(&bare.host, "/zipthink/v1/connections", &signed_in).await;
     assert_eq!(reply.status, 200);
     bare.shutdown.trigger();
+}
+
+#[tokio::test]
+async fn session_lasts_seven_days() {
+    let directory = tempfile::tempdir().unwrap();
+    let build = directory.path().join("dist");
+    fs::create_dir_all(&build).unwrap();
+    fs::write(build.join("index.html"), "<!doctype html>").unwrap();
+    let server = start(&build).await;
+
+    let code = server.auth.issue_code().unwrap();
+    let origin = format!("http://{}", server.host);
+    let body = json!({ "code": code.expose() }).to_string();
+    let headers = [("origin", origin.as_str())];
+    let mut client = within(LoopbackClient::send_with(
+        &server.host,
+        "POST",
+        "/zipthink/v1/session",
+        &headers,
+        body.as_bytes(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(client.status(), 200);
+    assert!(
+        client
+            .header("set-cookie")
+            .unwrap()
+            .contains("Max-Age=604800")
+    );
+    let mut bytes = Vec::new();
+    while let Some(chunk) = within(client.chunk()).await.unwrap() {
+        bytes.extend(chunk);
+    }
+    let answer: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(answer["expires_in_seconds"], 7 * 24 * 60 * 60);
+    server.shutdown.trigger();
 }

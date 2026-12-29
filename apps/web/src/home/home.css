@@ -1,0 +1,389 @@
+/* Design tokens and components for the new ZipThink screen, scoped under .zt-home
+ * so the existing pages keep their styles. */
+body:has(.zt-home) {
+  background: light-dark(#faf9f6, #151614);
+}
+.zt-home {
+  --bg: light-dark(#faf9f6, #151614);
+  --panel: light-dark(#ffffff, #1d1f1c);
+  --ink: light-dark(#1c1e1a, #ecede8);
+  --muted: light-dark(#5b6057, #a5aa9f);
+  --line: light-dark(#dddcd4, #363932);
+  --accent: light-dark(#1f5f3f, #8fd3ae);
+  --on-accent: light-dark(#ffffff, #10241a);
+  --bad: light-dark(#a3261b, #f3aaa2);
+  --radius: 10px;
+  color-scheme: light dark;
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.55 system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+}
+.zt-home *,
+.zt-home *::before,
+.zt-home *::after {
+  box-sizing: border-box;
+}
+.zt-home a {
+  color: inherit;
+}
+.zt-home button,
+.zt-home select,
+.zt-home textarea,
+.zt-home input {
+  font: inherit;
+  color: inherit;
+}
+.zt-home .frame {
+  width: 100%;
+  min-height: 100%;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.zt-home header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: 16px 28px;
+  font-size: 14px;
+  border-bottom: 0;
+}
+.zt-home header .brand {
+  font-weight: 650;
+  font-size: 16px;
+  margin-right: auto;
+  text-decoration: none;
+}
+.zt-home .account {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+}
+.zt-home .account b {
+  color: var(--ink);
+  font-weight: 550;
+}
+.zt-home .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.zt-home .dot.off {
+  background: none;
+  border: 1.5px solid var(--muted);
+}
+.zt-home main {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 36px 20px 28px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.zt-home h1 {
+  font-size: 28px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.zt-home h1[tabindex="-1"]:focus:not(:focus-visible) {
+  outline: none;
+}
+.zt-home h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+.zt-home p {
+  margin: 0;
+}
+.zt-home .muted {
+  color: var(--muted);
+}
+.zt-home .small {
+  font-size: 14px;
+}
+.zt-home .btn {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: var(--radius);
+  padding: 10px 16px;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+  text-align: center;
+}
+.zt-home .btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.zt-home .btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.zt-home .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  color: var(--muted);
+}
+.zt-home .connect {
+  display: grid;
+  gap: 12px;
+}
+.zt-home .connect .row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 18px;
+}
+.zt-home .connect .row > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.zt-home .box {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  align-items: stretch;
+}
+.zt-home textarea {
+  width: 100%;
+  border: 0;
+  background: none;
+  resize: none;
+  padding: 0;
+  outline: 0;
+  min-height: 120px;
+}
+.zt-home .bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: center;
+}
+.zt-home .bar .push {
+  margin-left: auto;
+}
+.zt-home .pick {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  color: var(--muted);
+}
+.zt-home .pick select {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 7px;
+  padding: 5px 8px;
+  color: var(--ink);
+}
+.zt-home .field {
+  display: grid;
+  gap: 6px;
+  max-width: 100%;
+}
+.zt-home .field input {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 7px;
+  padding: 9px 11px;
+  width: 100%;
+}
+.zt-home .field input[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+.zt-home .steps {
+  display: grid;
+  gap: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.zt-home .step {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 0 14px;
+  padding-bottom: 24px;
+  position: relative;
+}
+.zt-home .step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 30px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--line);
+}
+.zt-home .n {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 600;
+}
+.zt-home .step.live .n {
+  border-color: var(--accent);
+  color: var(--accent);
+  border-width: 2px;
+}
+.zt-home .step.failed .n {
+  border-color: var(--bad);
+  color: var(--bad);
+  border-width: 2px;
+}
+.zt-home .step.wait {
+  color: var(--muted);
+}
+.zt-home .head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: baseline;
+  min-height: 28px;
+  padding-top: 2px;
+}
+.zt-home .head .facts {
+  margin-left: auto;
+  font-size: 14px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.zt-home .out {
+  margin-top: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.zt-home .step.minor .out {
+  font-size: 15px;
+  color: var(--muted);
+}
+.zt-home .answer .out {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+.zt-home details {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.zt-home summary {
+  cursor: pointer;
+}
+.zt-home pre {
+  font: 13px/1.5 ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 12px;
+  margin: 8px 0 0;
+}
+.zt-home .error {
+  color: var(--bad);
+  border: 0;
+  padding: 0;
+}
+.zt-home .caret {
+  display: inline-block;
+  width: 8px;
+  height: 1.05em;
+  background: var(--accent);
+  vertical-align: -2px;
+}
+.zt-home .advanced-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.zt-home .advanced-list li {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  display: grid;
+  gap: 4px;
+}
+.zt-home .advanced-list a {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  justify-self: start;
+}
+.zt-home footer {
+  max-width: none;
+  margin: 0;
+  padding: 16px 28px;
+  font-size: 14px;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.zt-home :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 520px) {
+  .zt-home header {
+    padding: 14px 16px;
+    gap: 12px;
+  }
+  .zt-home header .email {
+    display: none;
+  }
+  .zt-home main {
+    padding: 20px 16px;
+  }
+  .zt-home h1 {
+    font-size: 24px;
+  }
+  .zt-home .head .facts {
+    margin-left: 0;
+    width: 100%;
+  }
+  .zt-home .connect .row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .zt-home .bar .push {
+    margin-left: 0;
+    width: 100%;
+  }
+  .zt-home footer {
+    padding: 14px 16px;
+  }
+}

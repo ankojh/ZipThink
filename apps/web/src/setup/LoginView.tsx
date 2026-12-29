@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ZipThinkError } from "@zipthink/client";
 import { Page } from "../app/Page";
 import { useSession } from "../app/SessionProvider";
+import { HomeShell } from "../home/HomeShell";
 
 const NOTICES = {
   expired: "Your session expired. Sign in again with a new code.",
@@ -19,10 +20,18 @@ function explain(error: unknown): string {
   return "Sign-in failed. Try again with a new code.";
 }
 
-export function LoginView({ notice }: { notice?: keyof typeof NOTICES }) {
+export function LoginView({
+  notice,
+  initialError,
+}: {
+  notice?: keyof typeof NOTICES;
+  initialError?: unknown;
+}) {
   const { signIn } = useSession();
   const [code, setCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() =>
+    initialError === undefined ? null : explain(initialError),
+  );
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   // After the heading has taken focus, a failed code brings it back here.
@@ -32,10 +41,24 @@ export function LoginView({ notice }: { notice?: keyof typeof NOTICES }) {
   }, [failures]);
 
   if (location.protocol === "https:") {
-    return <main><Page title="Sign in to ZipThink">
-      {notice && <p role="status">{notice === "expired" ? "Your session ended." : NOTICES[notice]}</p>}
-      <a href="/zipthink/v1/oidc/login">Sign in with your organization</a>
-    </Page></main>;
+    return (
+      <HomeShell>
+        <Page title="Sign in to ZipThink">
+          {notice && (
+            <p role="status" className="muted">
+              {notice === "expired" ? "Your session ended." : NOTICES[notice]}
+            </p>
+          )}
+          <div className="box">
+            <div>
+              <a className="btn primary" href="/zipthink/v1/oidc/login">
+                Sign in with your organization
+              </a>
+            </div>
+          </div>
+        </Page>
+      </HomeShell>
+    );
   }
 
   const submit = async (event: FormEvent) => {
@@ -55,34 +78,46 @@ export function LoginView({ notice }: { notice?: keyof typeof NOTICES }) {
   };
 
   return (
-    <main>
+    <HomeShell>
       <Page title="Sign in to ZipThink">
-        {notice && <p role="status">{NOTICES[notice]}</p>}
-        <p>
-          Enter the one-time code that <code>zipthink serve</code> printed in your terminal.
+        {notice && (
+          <p role="status" className="muted">
+            {NOTICES[notice]}
+          </p>
+        )}
+        <p className="muted">
+          Open the link printed by <code>zipthink serve</code>, or enter its one-time code below.
         </p>
-        <form onSubmit={submit} method="post">
-          <label htmlFor="code">Sign-in code</label>
-          <input
-            id="code"
-            ref={input}
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            aria-invalid={error !== null}
-            aria-describedby={error ? "code-error" : undefined}
-            required
-          />
+        <form className="box" onSubmit={submit} method="post">
+          <div className="field">
+            <label className="small" htmlFor="code">
+              Sign-in code
+            </label>
+            <input
+              id="code"
+              ref={input}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              aria-invalid={error !== null}
+              aria-describedby={error ? "code-error" : undefined}
+              required
+            />
+          </div>
           {error && (
-            <p id="code-error" role="alert" className="notice error">
+            <p id="code-error" role="alert" className="small error">
               {error}
             </p>
           )}
-          <button type="submit">Sign in</button>
+          <div className="bar">
+            <button className="btn primary" type="submit" disabled={busy}>
+              Sign in
+            </button>
+          </div>
         </form>
       </Page>
-    </main>
+    </HomeShell>
   );
 }

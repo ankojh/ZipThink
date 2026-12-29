@@ -1,14 +1,14 @@
 # Tested clients
 
-Mock results for LoopbackClient / hyper 1.13.1 on 2026-12-28 UTC. Local runtime and live providers are unverified.
+Mock results for LoopbackClient / hyper 1.13.1 on 2026-12-29 UTC. Local runtime and live providers are unverified.
 
 Only the linked single-request examples are certified. Other combinations are unsupported. Observe mode preserves the original request. No edits are certified.
 
 | Provider | Endpoint | API | Model revision | Features | Delivery | Adapter¹ | Mock evidence |
 |---|---|---|---|---|---|---|---|
-| mock | `/v1/responses` | v1 | mock-small-2026-01-01 | text | whole JSON | `82c831cb11c8` | [mock-text](../config/capabilities/fixtures/mock-text.json) · [native_only](../examples/clients/evidence.json) |
-| mock | `/v1/responses` | v1 | mock-small-2026-01-01 | text, tool_use, tool_result, tools | whole JSON | `82c831cb11c8` | [mock-tool-loop](../config/capabilities/fixtures/mock-tool-loop.json) · [native_only](../examples/clients/evidence.json) |
-| mock | `/v1/chat/completions` | v1 | mock-small-2026-01-01 | text | whole JSON | `58d393ea299e` | [mock-chat-text](../config/capabilities/fixtures/mock-chat-text.json) · [native_only](../examples/clients/evidence.json) |
+| mock | `/v1/responses` | v1 | mock-small-2026-01-01 | text | whole JSON | `7d29480b355b` | [mock-text](../config/capabilities/fixtures/mock-text.json) · [native_only](../examples/clients/evidence.json) |
+| mock | `/v1/responses` | v1 | mock-small-2026-01-01 | text, tool_use, tool_result, tools | whole JSON | `7d29480b355b` | [mock-tool-loop](../config/capabilities/fixtures/mock-tool-loop.json) · [native_only](../examples/clients/evidence.json) |
+| mock | `/v1/chat/completions` | v1 | mock-small-2026-01-01 | text | whole JSON | `47b53df51fb1` | [mock-chat-text](../config/capabilities/fixtures/mock-chat-text.json) · [native_only](../examples/clients/evidence.json) |
 
 ¹ Adapter SHA-256 prefix. The [report](../examples/clients/evidence.json) includes full client, fixture, adapter, dependency and test digests.
 

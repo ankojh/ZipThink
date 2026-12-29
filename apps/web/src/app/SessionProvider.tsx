@@ -16,6 +16,7 @@ import { ZipThinkError, type Schemas } from "@zipthink/client";
 import type { BrowserClient } from "@zipthink/client/browser";
 
 import { api } from "../api";
+import { takeHashCode } from "./hashCode";
 import { QueryCache, QueryContext } from "./query";
 
 export type SessionState =
@@ -23,8 +24,14 @@ export type SessionState =
   | { phase: "offline" }
   | { phase: "denied" }
   | { phase: "failed" }
-  | { phase: "signed_out"; notice?: "expired" | "signed_out" }
-  | { phase: "signed_in"; project: string; expiresIn: number; role?: Schemas["Session"]["remote_role"]; epoch?: number };
+  | { phase: "signed_out"; notice?: "expired" | "signed_out"; loginError?: unknown }
+  | {
+      phase: "signed_in";
+      project: string;
+      expiresIn: number;
+      role?: Schemas["Session"]["remote_role"];
+      epoch?: number;
+    };
 
 export interface Session {
   state: SessionState;
@@ -51,6 +58,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // Grows on every change of who is signed in, so that a late answer is ignored.
   const current = useRef<string | null>(null);
   const generation = useRef(0);
+  // Read and strip `#code=` before anything renders.
+  const pendingCode = useRef<string | null | undefined>(undefined);
+  if (pendingCode.current === undefined) {
+    pendingCode.current = takeHashCode();
+  }
+  const booted = useRef(false);
+  const codeInFlight = useRef(false);
 
   const end = useCallback(
     (notice?: "expired" | "signed_out") => {
@@ -81,38 +95,67 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [api],
   );
 
-  const refresh = useCallback(async () => {
-    const asked = generation.current;
-    try {
-      const answer = await api.getSession();
-      if (asked === generation.current) open(answer);
-    } catch (error) {
-      if (asked !== generation.current || !(error instanceof ZipThinkError)) return;
-      const kind = error.kind;
-      if (kind === "unauthenticated") {
-        current.current = null;
-        generation.current += 1;
-        api.reset();
-        setState((old) => {
-          if (old.phase === "signed_in") return { phase: "signed_out", notice: "expired" };
-          return old.phase === "signed_out" ? old : { phase: "signed_out" };
-        });
-      } else {
-        // A signed-in page keeps what it shows until the gateway answers again.
-        const phase = kind === "offline" || kind === "denied" ? kind : "failed";
-        setState((old) => (old.phase === "signed_in" ? old : { phase }));
+  const refresh = useCallback(
+    async (initialCode?: string) => {
+      const asked = generation.current;
+      try {
+        const answer = await api.getSession();
+        if (asked === generation.current) open(answer);
+      } catch (error) {
+        if (asked !== generation.current || !(error instanceof ZipThinkError)) return;
+        const kind = error.kind;
+        if (kind === "unauthenticated") {
+          if (initialCode) {
+            codeInFlight.current = true;
+            try {
+              const answer = await api.signIn(initialCode);
+              if (asked === generation.current) {
+                generation.current += 1;
+                open(answer);
+              }
+            } catch (failure) {
+              if (asked === generation.current) {
+                current.current = null;
+                generation.current += 1;
+                api.reset();
+                setState({ phase: "signed_out", loginError: failure });
+              }
+            } finally {
+              codeInFlight.current = false;
+            }
+            return;
+          }
+          current.current = null;
+          generation.current += 1;
+          api.reset();
+          setState((old) => {
+            if (old.phase === "signed_in") return { phase: "signed_out", notice: "expired" };
+            return old.phase === "signed_out" ? old : { phase: "signed_out" };
+          });
+        } else {
+          // A signed-in page keeps what it shows until the gateway answers again.
+          const phase = kind === "offline" || kind === "denied" ? kind : "failed";
+          setState((old) => (old.phase === "signed_in" ? old : { phase }));
+        }
       }
-    }
-  }, [api, open]);
+    },
+    [api, open],
+  );
 
   useEffect(() => {
-    const poll = location.protocol === "https:" ? setInterval(() => void refresh(), 3000) : undefined;
+    const poll =
+      location.protocol === "https:" ? setInterval(() => void refresh(), 3000) : undefined;
     api.onUnauthorized = () => end("expired");
-    void refresh();
+    if (!booted.current) {
+      booted.current = true;
+      const code = pendingCode.current;
+      pendingCode.current = null;
+      void refresh(code ?? undefined);
+    }
     // Another tab may have signed out, or the page may return from the
     // back/forward cache.
     const check = () => {
-      if (document.visibilityState === "visible") void refresh();
+      if (document.visibilityState === "visible" && !codeInFlight.current) void refresh();
     };
     document.addEventListener("visibilitychange", check);
     window.addEventListener("pageshow", check);
@@ -152,13 +195,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const session = useMemo(
-    () => ({ state, api, signIn, signOut, refresh, selectProject }),
+    () => ({ state, api, signIn, signOut, refresh: () => refresh(), selectProject }),
     [state, api, signIn, signOut, refresh, selectProject],
   );
   const project = state.phase === "signed_in" ? state.project : null;
   return (
     <SessionContext value={session}>
-      {project === null ? children : <ProjectScope key={JSON.stringify([project, state.phase === "signed_in" && state.epoch])}>{children}</ProjectScope>}
+      {project === null ? (
+        children
+      ) : (
+        <ProjectScope key={JSON.stringify([project, state.phase === "signed_in" && state.epoch])}>
+          {children}
+        </ProjectScope>
+      )}
     </SessionContext>
   );
 }
