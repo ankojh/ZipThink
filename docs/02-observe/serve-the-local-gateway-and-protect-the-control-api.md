@@ -8,7 +8,7 @@ The gateway listens on loopback only (default `server.listen`, `127.0.0.1:8787`)
 
 **Address.** `Host` must be exactly the printed address, port included. `localhost` is refused: use `127.0.0.1`. A browser `Origin`, when sent, must match too. No CORS header is ever sent.
 
-**Browser.** `serve` writes a sign-in code to your terminal (never to standard output or logs). It works once, for 5 minutes; five wrong guesses burn it. Press Enter for a new one (foreground only). Without a terminal there is no browser sign-in. The session lasts 8 hours; at most 8 are live. Writes need `Origin` and `X-ZipThink-CSRF`. `GET /zipthink/v1/session` returns the project, seconds left and CSRF token to the cookie holder only, so a reloaded page can continue.
+**Browser.** `serve` writes a sign-in code and an `open: http://127.0.0.1:<port>/#code=<code>` link to your terminal (never to standard output or logs). It works once, for 5 minutes; five wrong guesses burn it. Press Enter for a new one (foreground only). Without a terminal there is no browser sign-in. The session lasts 7 days (use does not extend it); at most 8 are live. Writes need `Origin` and `X-ZipThink-CSRF`. `GET /zipthink/v1/session` returns the project, seconds left and CSRF token to the cookie holder only, so a reloaded page can continue.
 
 **Native clients.** Set the variable named by `server.api_key_env` (in the example, `ZIPTHINK_API_KEY`) to at least 16 characters, for instance `openssl rand -hex 32`. Send it as `x-api-key` or `Authorization: Bearer`. While it is unset, native routes refuse everyone. It must differ from every provider credential.
 

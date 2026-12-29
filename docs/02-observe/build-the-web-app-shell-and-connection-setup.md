@@ -5,7 +5,7 @@ npm --prefix apps/web ci && npm --prefix apps/web run build
 ZIPTHINK_API_KEY=$(openssl rand -hex 32) zipthink serve
 ```
 
-Open the printed `.../setup` address and enter the sign-in code. `serve` reads the build in `apps/web/dist` of the checkout it was compiled from, or the directory given with `--web DIR`. It reads it once, so restart after a rebuild. Without a build the API still works and the pages answer 503.
+Open the printed `open: http://127.0.0.1:<port>/#code=<code>` link (or open `/` and enter the sign-in code). The home page lets you connect Claude or Codex and run a prompt; the gateway setup screens live under **Advanced** (`/advanced` or `/setup`). `serve` reads the build in `apps/web/dist` of the checkout it was compiled from, or the directory given with `--web DIR`. It reads it once, so restart after a rebuild. Without a build the API still works and the pages answer 503.
 
 **Setup.** The page shows each connection as ready, missing credential or disabled, with the reason. `ready` means the local settings are complete; no provider is contacted. A missing key shows the variable to export before you restart. The page never asks for a key. Your choice only changes the help shown: requests go to `selected` in the configuration. Chat Completions requests go to `openai` instead, if that is set.
 
