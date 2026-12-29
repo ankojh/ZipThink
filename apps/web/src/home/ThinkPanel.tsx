@@ -28,6 +28,7 @@ import {
   type ThinkStepKey,
   type ThinkStepState,
 } from "./think";
+import { RestingFlow, TaperSvg } from "./Taper";
 
 interface ThinkPanelProps {
   accounts: AccountStatus[];
@@ -103,73 +104,6 @@ function ArrowSvg() {
     <svg viewBox="0 0 16 16" aria-hidden="true">
       <path d="M2 8h12M9.500 3.500 14 8l-4.500 4.500" />
     </svg>
-  );
-}
-
-/** Exact SVG taper geometry and gradient stops ported from the flow boards. */
-function TaperSvg({ direction }: { direction: "in" | "out" }) {
-  const idBase = useId();
-  const desktopGradId = `${idBase}-d`;
-  const mobileGradId = `${idBase}-m`;
-
-  const stops =
-    direction === "in" ? (
-      <>
-        <stop className="a" offset="0.00" />
-        <stop className="a" offset="0.10" />
-        <stop className="m1" offset="0.36" />
-        <stop className="m2" offset="0.68" />
-        <stop className="b" offset="0.97" />
-      </>
-    ) : (
-      <>
-        <stop className="b" offset="0.03" />
-        <stop className="m2" offset="0.32" />
-        <stop className="m1" offset="0.64" />
-        <stop className="a" offset="0.90" />
-        <stop className="a" offset="1.00" />
-      </>
-    );
-
-  const desktopPath =
-    direction === "in"
-      ? "M0 0H760C760 82 630 50 630 132H130C130 50 0 82 0 0Z"
-      : "M130 0H630C630 82 760 50 760 132H0C0 50 130 82 130 0Z";
-
-  const mobilePath =
-    direction === "in"
-      ? "M0 0H362C362 87 329 53 329 140H33C33 53 0 87 0 0Z"
-      : "M33 0H329C329 87 362 53 362 140H0C0 53 33 87 33 0Z";
-
-  return (
-    <>
-      <svg
-        className="taper-svg taper-desktop"
-        viewBox="0 0 760 132"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id={desktopGradId} x1="0" y1="0" x2="0" y2="1">
-            {stops}
-          </linearGradient>
-        </defs>
-        <path d={desktopPath} fill={`url(#${desktopGradId})`} />
-      </svg>
-      <svg
-        className="taper-svg taper-mobile"
-        viewBox="0 0 362 140"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id={mobileGradId} x1="0" y1="0" x2="0" y2="1">
-            {stops}
-          </linearGradient>
-        </defs>
-        <path d={mobilePath} fill={`url(#${mobileGradId})`} />
-      </svg>
-    </>
   );
 }
 
@@ -665,7 +599,7 @@ export function ThinkPanel({
 
       <div className="flow" ref={flowRef}>
         <form
-          className={showStep0 ? "sheet open-below" : "sheet"}
+          className="sheet open-below"
           onSubmit={handleSubmit}
         >
           <label className="sr-only" htmlFor="zt-prompt">
@@ -759,10 +693,12 @@ export function ThinkPanel({
           </div>
         </form>
 
+        {!showStep0 && <RestingFlow model={smartOption?.label} />}
+
         {showStep0 && (
           <ol className="flow-steps">
             <li className="flow-step">
-              <div className="taper">
+              <div className={step0.status === "live" ? "taper live" : "taper"}>
                 <TaperSvg direction="in" />
                 <div className="did">
                   <h2>
@@ -1012,7 +948,7 @@ export function ThinkPanel({
 
             {showStep2 && (
               <li className="flow-step">
-                <div className="taper">
+                <div className={step2.status === "live" ? "taper live" : "taper"}>
                   <TaperSvg direction="out" />
                   <div className="did">
                     <h2>

@@ -28,6 +28,18 @@ async function waitForFiniteAnimations(page: Page) {
 }
 
 /** Saves a picture of the page into `ZIPTHINK_SCREENSHOTS`, if that is set. */
+/** How many stream lines move while a step is live. */
+async function movingStreams(page: Page) {
+  return page.evaluate(() => {
+    const taper = document.querySelector(".taper")!;
+    taper.classList.add("live");
+    const lines = [...taper.querySelectorAll(".streams path")];
+    const moving = lines.filter((line) => line.getAnimations().length > 0).length;
+    taper.classList.remove("live");
+    return moving;
+  });
+}
+
 async function picture(page: Page, name: string) {
   const directory = process.env.ZIPTHINK_SCREENSHOTS;
   if (!directory) return;
@@ -615,6 +627,7 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
               .map((a) => a.finished.catch(() => undefined)),
           ),
         );
+        expect(await movingStreams(page)).toBeGreaterThan(0);
         expect(await checkOutlineAlignment(page, widths)).toEqual([]);
       } finally {
         await normalCtx.close();
@@ -642,6 +655,7 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
           );
         });
         expect(activeAnims).toEqual([]);
+        expect(await movingStreams(page)).toBe(0);
         expect(await checkOutlineAlignment(page, widths)).toEqual([]);
       } finally {
         await reducedCtx.close();

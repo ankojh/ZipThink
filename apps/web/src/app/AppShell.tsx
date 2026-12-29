@@ -1,10 +1,13 @@
 import { useState, type ReactNode } from "react";
 
+import { Mark } from "../home/Mark";
 import { ObserveBanner } from "../setup/ObserveBanner";
 import { ProjectPicker } from "../setup/ProjectPicker";
 import { BypassLine } from "./bypass";
 import { Link, usePath } from "./router";
 import { useSession } from "./SessionProvider";
+import "../home/home.css";
+import "./desk.css";
 
 const SECTIONS = [
   ["/setup", "Setup"],
@@ -30,9 +33,12 @@ export function AppShell({ project, children }: { project: string; children: Rea
     signOut().catch(() => setFailed(true));
   };
   return (
-    <>
+    <div className="zt-desk">
       <header>
-        <span className="brand">ZipThink</span>
+        <span className="brand">
+          <Mark />
+          ZipThink
+        </span>
         <nav aria-label="Main">
           {SECTIONS.filter(([href]) => href !== "/operations" || operates).map(([href, label]) => {
             // A trace is reached from the sessions view.
@@ -51,7 +57,9 @@ export function AppShell({ project, children }: { project: string; children: Rea
           )}
         </nav>
         <ProjectPicker projects={[project]} />
-        <Link href="/">Back to ZipThink</Link>
+        <Link className="home" href="/">
+          Back to ZipThink
+        </Link>
         <button type="button" onClick={leave}>
           Sign out
         </button>
@@ -64,6 +72,6 @@ export function AppShell({ project, children }: { project: string; children: Rea
         </p>
       )}
       <main>{children}</main>
-    </>
+    </div>
   );
 }

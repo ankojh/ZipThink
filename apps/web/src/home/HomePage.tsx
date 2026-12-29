@@ -5,6 +5,7 @@ import { Link } from "../app/router";
 import { useSession } from "../app/SessionProvider";
 import { AccountsMenu } from "./AccountsMenu";
 import { HomeShell } from "./HomeShell";
+import { RestingFlow } from "./Taper";
 import { ThinkPanel } from "./ThinkPanel";
 import {
   CONNECT_ORDER,
@@ -540,7 +541,7 @@ export function HomePage() {
         <Page title="Connect a model to start">
           <p className="lede">One is enough. With both, they work together.</p>
           <div className="flow">
-            <section className="sheet sheet-ways">
+            <section className="sheet open-below sheet-ways">
               {actionError && (
                 <p role="alert" className="trouble ways-error">
                   {actionError}
@@ -594,11 +595,12 @@ export function HomePage() {
                   );
                 })}
               </div>
+              <p className="ways-note">
+                You sign in on their page. ZipThink never sees your password.
+              </p>
             </section>
+            <RestingFlow />
           </div>
-          <p className="lede note">
-            You sign in on their page. ZipThink never sees your password.
-          </p>
         </Page>
       )}
       {keepPanelMounted && accounts !== null && (

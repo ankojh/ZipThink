@@ -28,9 +28,9 @@ export function AdvancedPage() {
 
   return (
     <Page title="Advanced">
-      <p className="lede">The existing gateway pages stay at their addresses below.</p>
+      <p className="lede">Gateway tools, for when you need to look under the hood.</p>
       <div className="flow advanced-flow">
-        <section className="sheet sheet-ways">
+        <section className="sheet">
           <ul className="advanced-list">
             {PAGES.filter(([href]) => href !== "/operations" || operates).map(
               ([href, label, description]) => (

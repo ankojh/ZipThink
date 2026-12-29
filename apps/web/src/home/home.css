@@ -1,5 +1,5 @@
 /* One flow: tokens and components for ZipThink's home, sign-in, and advanced screens.
- * Scoped under .zt-home so the existing pages under Advanced keep their styles. */
+ * The tokens and ground are shared with .zt-desk, which styles the pages under Advanced. */
 @font-face {
   font-family: "Figtree";
   src: url("./figtree.woff2") format("woff2");
@@ -7,34 +7,50 @@
   font-display: swap;
 }
 
-body:has(.zt-home) {
-  background: light-dark(#f3f1ec, #12201f);
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("./bricolage.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+body:has(.zt-home, .zt-desk) {
+  background: light-dark(#f7f0e8, #0c1719);
   color-scheme: light dark;
 }
 
-.zt-home {
-  --ground: light-dark(#e3ecee, #0a161b);
-  --ground-2: light-dark(#f3f1ec, #12201f);
-  --sheet: light-dark(#fdfefe, #16272e);
-  --ink: light-dark(#12262d, #e9f1f2);
-  --soft: light-dark(#4c636b, #a3b8be);
-  --core: light-dark(#123743, #f3c3a2);
-  --on-core: light-dark(#f2f8f9, #2b1509);
-  --on-core-soft: light-dark(#b3cbd2, #67402a);
-  --ember: light-dark(#ff8f5e, #c2430f);
-  --ring: light-dark(#c4511f, #ff8c5a);
-  --mid-1: light-dark(#b9dcdd, #5a4a43);
-  --mid-2: light-dark(#3f818c, #b98263);
-  --tint: light-dark(#e6eff1, #22383f);
-  --bad: light-dark(#b0301c, #ffb3a3);
-  --bad-tint: light-dark(#fdebe6, #43201a);
+.zt-home,
+.zt-desk {
+  --ground: light-dark(#d6e8ea, #07151a);
+  --ground-2: light-dark(#f7f0e8, #0c1719);
+  --sheet: light-dark(#ffffff, #193038);
+  --ink: light-dark(#0f252c, #eef5f4);
+  --soft: light-dark(#47606a, #a9c0c4);
+  --core: light-dark(#0f3641, #3b1a17);
+  --on-core: light-dark(#f4fafa, #fff0e6);
+  --on-core-soft: light-dark(#b0ccd2, #e0b8a5);
+  --ember: #ff8f5e;
+  --cta-top: light-dark(#1a5866, #ffbe92);
+  --cta: light-dark(#0f3641, #ff9661);
+  --on-cta: light-dark(#f4fafa, #2a0f07);
+  --ring: light-dark(#c4511f, #ff9f6e);
+  --mid-1: light-dark(#a9d6d8, #35555b);
+  --mid-2: light-dark(#357f8b, #7a3b2c);
+  --tint: light-dark(#e4eff1, #264650);
+  --stream: light-dark(#ffffff, #ffd3b8);
+  --bad: light-dark(#a92c18, #ffb8a8);
+  --bad-tint: light-dark(#fdebe6, #4a211b);
+  --display: "Bricolage Grotesque", "Figtree", system-ui, sans-serif;
   --wide: 760px;
   --narrow: 500px;
   color-scheme: light dark;
   min-height: 100vh;
   min-height: 100dvh;
   width: 100%;
-  background: linear-gradient(180deg, var(--ground), var(--ground-2) 900px);
+  background:
+    radial-gradient(900px 560px at 50% -160px, light-dark(rgb(255 255 255 / 0.85), rgb(38 104 116 / 0.55)), transparent 72%),
+    radial-gradient(760px 620px at 50% 640px, light-dark(rgb(255 171 128 / 0.28), rgb(255 104 48 / 0.17)), transparent 72%),
+    linear-gradient(180deg, var(--ground), var(--ground-2) 900px);
   color: var(--ink);
   font: 17px/1.6 "Figtree", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -131,7 +147,7 @@ body:has(.zt-home) {
 .zt-home .brand svg {
   width: 20px;
   height: 26px;
-  fill: var(--core);
+  fill: var(--cta);
   flex: none;
 }
 
@@ -183,9 +199,8 @@ body:has(.zt-home) {
   width: min(350px, calc(100vw - 28px));
   background: var(--sheet);
   border-radius: 26px;
-  padding: 14px;
+  padding: 4px 20px;
   display: grid;
-  gap: 10px;
   box-shadow: 0 18px 40px light-dark(rgb(18 55 67 / 0.18), rgb(0 0 0 / 0.52));
 }
 
@@ -194,9 +209,11 @@ body:has(.zt-home) {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  background: var(--tint);
-  border-radius: 18px;
-  padding: 14px 16px;
+  padding: 16px 0;
+}
+
+.zt-home .accounts-row + .accounts-row {
+  border-top: 1px solid color-mix(in srgb, var(--soft) 24%, transparent);
 }
 
 .zt-home .accounts-info {
@@ -279,16 +296,18 @@ body:has(.zt-home) {
 
 .zt-home h1,
 .zt-home .title {
-  font-size: 46px;
-  line-height: 1.1;
-  font-weight: 600;
-  letter-spacing: -0.03em;
+  font-family: var(--display);
+  font-size: 58px;
+  line-height: 1.02;
+  font-weight: 700;
+  letter-spacing: -0.035em;
   text-align: center;
   text-wrap: balance;
 }
 
 .zt-home .lede {
-  margin-top: 12px;
+  max-width: 30em;
+  margin: 12px auto 0;
   text-align: center;
   color: var(--soft);
   font-size: 18px;
@@ -315,7 +334,7 @@ body:has(.zt-home) {
   align-items: center;
   width: 100%;
   min-width: 0;
-  filter: drop-shadow(0 18px 34px light-dark(rgb(18 55 67 / 0.13), rgb(0 0 0 / 0.45)));
+  filter: drop-shadow(0 18px 34px light-dark(rgb(18 55 67 / 0.16), rgb(0 8 11 / 0.6)));
 }
 
 .zt-home .stage.mid .flow {
@@ -371,7 +390,7 @@ body:has(.zt-home) {
 }
 
 .zt-home .sheet.sheet-ways {
-  padding: 22px;
+  padding: 14px 36px 10px;
 }
 
 .zt-home .sheet.sheet-signin {
@@ -392,7 +411,7 @@ body:has(.zt-home) {
   padding: 0;
   font-size: 20px;
   line-height: 1.5;
-  min-height: 120px;
+  min-height: 96px;
   field-sizing: content;
   max-height: 300px;
   overflow-wrap: anywhere;
@@ -400,7 +419,7 @@ body:has(.zt-home) {
   text-align: start;
 }
 
-.zt-home .sheet.open-below textarea {
+.zt-home .sheet.open-below:has(+ .flow-steps) textarea {
   min-height: 0;
 }
 
@@ -418,9 +437,9 @@ body:has(.zt-home) {
   color: var(--soft);
 }
 
+/* The rim lights up: a full ring would cut the shape in two. */
 .zt-home .sheet:has(textarea:focus-visible) {
-  outline: 2px solid var(--mid-2);
-  outline-offset: 0;
+  box-shadow: inset 0 2.5px 0 var(--ring);
 }
 
 .zt-home .sheet textarea:focus-visible {
@@ -564,8 +583,8 @@ body:has(.zt-home) {
 .zt-home .go {
   border: 0;
   border-radius: 99px;
-  background: var(--core);
-  color: var(--on-core);
+  background: linear-gradient(180deg, var(--cta-top), var(--cta));
+  color: var(--on-cta);
   font-weight: 650;
   font-size: 17px;
   padding: 13px 26px;
@@ -577,6 +596,16 @@ body:has(.zt-home) {
   gap: 9px;
   text-align: center;
   max-width: 100%;
+}
+
+.zt-home .go:not(.quiet) {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    0 10px 24px -8px color-mix(in srgb, var(--cta) 70%, transparent);
+}
+
+.zt-home .go:not(:disabled):hover {
+  filter: brightness(1.08);
 }
 
 .zt-home .go.quiet {
@@ -633,13 +662,13 @@ body:has(.zt-home) {
   z-index: 2;
   width: 100%;
   max-width: var(--wide);
-  height: 132px;
+  height: 164px;
   margin: -1px 0;
   display: grid;
   place-items: center;
 }
 
-.zt-home .taper > svg {
+.zt-home :is(.taper, .rest-taper) > svg {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -647,24 +676,91 @@ body:has(.zt-home) {
   display: block;
 }
 
-.zt-home .taper > svg.taper-mobile {
+.zt-home :is(.taper, .rest-taper) > svg.taper-mobile {
   display: none;
 }
 
-.zt-home .taper .a {
+.zt-home :is(.taper, .rest-taper) .a {
   stop-color: var(--sheet);
 }
 
-.zt-home .taper .m1 {
+.zt-home :is(.taper, .rest-taper) .m1 {
   stop-color: var(--mid-1);
 }
 
-.zt-home .taper .m2 {
+.zt-home :is(.taper, .rest-taper) .m2 {
   stop-color: var(--mid-2);
 }
 
-.zt-home .taper .b {
+.zt-home :is(.taper, .rest-taper) .b {
   stop-color: var(--core);
+}
+
+.zt-home .stream-mid {
+  stop-color: var(--stream);
+}
+
+.zt-home .stream-end {
+  stop-color: var(--stream);
+  stop-opacity: 0;
+}
+
+/* Lines that run with the shape. They move while a model works. */
+.zt-home .streams path {
+  fill: none;
+  stroke-width: 1.25;
+  stroke-opacity: 0.28;
+  vector-effect: non-scaling-stroke;
+}
+
+.zt-home .taper.live .streams path {
+  stroke-width: 2;
+  stroke-opacity: 0.85;
+  stroke-linecap: round;
+  stroke-dasharray: 9 41;
+}
+
+.zt-home .taper.live .streams path:nth-child(3n + 1) {
+  stroke-dashoffset: 17;
+  animation-delay: -0.4s;
+}
+
+.zt-home .taper.live .streams path:nth-child(3n + 2) {
+  stroke-dashoffset: 34;
+  animation-delay: -0.75s;
+}
+
+/* Before a run: the rest of the shape, fading out below. */
+.zt-home .rest {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  mask-image: linear-gradient(180deg, #000 58%, transparent 96%);
+}
+
+.zt-home .rest-taper {
+  position: relative;
+  width: 100%;
+  max-width: var(--wide);
+  height: 118px;
+  margin: -1px 0;
+}
+
+.zt-home .rest-core {
+  position: relative;
+  z-index: 1;
+  width: calc(100% * 500 / 760);
+  max-width: var(--narrow);
+  background: var(--core);
+  color: var(--on-core-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 26px 24px 22px;
+  font-size: 16px;
+  font-weight: 550;
 }
 
 .zt-home .did {
@@ -779,22 +875,34 @@ body:has(.zt-home) {
 }
 
 .zt-home .orb {
-  width: 38px;
-  height: 38px;
+  position: relative;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
-  background: radial-gradient(circle at 34% 30%, light-dark(#ffe0c9, #ff9a63), var(--ember) 58%);
+  background: radial-gradient(
+    circle at 34% 26%,
+    #fff6ec 0 5%,
+    #ffd2ad 20%,
+    #ff9a63 46%,
+    #e8622c 74%,
+    #b93d14
+  );
+  box-shadow: 0 0 34px 2px rgb(255 128 74 / 0.4);
   flex: none;
 }
 
 .zt-home .orb.orb-big {
-  width: 52px;
-  height: 52px;
+  width: 68px;
+  height: 68px;
+  box-shadow:
+    0 0 0 10px rgb(255 143 94 / 0.1),
+    0 0 70px 16px rgb(255 128 74 / 0.42);
 }
 
 .zt-home .orb.live {
   box-shadow:
-    0 0 0 7px color-mix(in srgb, var(--ember) 30%, transparent),
-    0 0 44px 10px color-mix(in srgb, var(--ember) 55%, transparent);
+    0 0 0 8px rgb(255 143 94 / 0.22),
+    0 0 60px 16px rgb(255 128 74 / 0.6);
 }
 
 .zt-home .meta {
@@ -877,7 +985,7 @@ body:has(.zt-home) {
 /* Connect */
 .zt-home .ways {
   display: grid;
-  gap: 14px;
+  gap: 0;
   width: 100%;
 }
 
@@ -885,9 +993,17 @@ body:has(.zt-home) {
   display: flex;
   align-items: center;
   gap: 20px;
-  background: var(--tint);
-  border-radius: 26px;
-  padding: 20px 22px 20px 26px;
+  padding: 20px 0;
+}
+
+.zt-home .way + .way {
+  border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.zt-home .ways-note {
+  margin: 10px 0 14px;
+  font-size: 15px;
+  color: var(--soft);
 }
 
 .zt-home .way > div {
@@ -997,16 +1113,20 @@ body:has(.zt-home) {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 10px;
 }
 
 .zt-home .advanced-list li {
-  background: var(--tint);
-  border-radius: 22px;
-  padding: 16px 20px;
+  padding: 15px 0;
   display: grid;
-  gap: 4px;
+  gap: 2px;
+}
+
+.zt-home .advanced-list li + li {
+  border-top: 1px solid color-mix(in srgb, var(--soft) 24%, transparent);
+}
+
+.zt-home .advanced-flow .sheet {
+  padding-block: 12px 24px;
 }
 
 .zt-home .advanced-list a {
@@ -1083,6 +1203,23 @@ body:has(.zt-home) {
   overflow-x: auto;
 }
 
+/* Shown over any page when the server has a newer build. */
+.update-pill {
+  position: fixed;
+  z-index: 50;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  border: 0;
+  border-radius: 99px;
+  padding: 13px 26px;
+  background: linear-gradient(180deg, light-dark(#1a5866, #ffbe92), light-dark(#0f3641, #ff9661));
+  color: light-dark(#f4fafa, #2a0f07);
+  font: 650 16px/1.4 "Figtree", system-ui, sans-serif;
+  box-shadow: 0 14px 34px -8px rgb(0 8 11 / 0.55);
+  cursor: pointer;
+}
+
 /* Motion: each step pours down whole from above; only transform, opacity, and clip-path. */
 @media (prefers-reduced-motion: no-preference) {
   .zt-home li.flow-step {
@@ -1097,6 +1234,13 @@ body:has(.zt-home) {
     animation: zt-home-breathe 2.4s ease-in-out infinite;
   }
 
+  .zt-home .taper.live .streams path {
+    animation-name: zt-stream;
+    animation-duration: 1.1s;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+  }
+
   .zt-home .caret {
     animation: zt-home-pulse 1.1s ease-in-out infinite;
   }
@@ -1108,6 +1252,12 @@ body:has(.zt-home) {
   }
   to {
     clip-path: inset(0 -80px 0 -80px);
+  }
+}
+
+@keyframes zt-stream {
+  to {
+    stroke-dashoffset: -50;
   }
 }
 
@@ -1131,6 +1281,12 @@ body:has(.zt-home) {
 @keyframes zt-home-pulse {
   50% {
     opacity: 0.25;
+  }
+}
+
+@media (max-width: 740px) {
+  .zt-home .back-to {
+    display: none;
   }
 }
 
@@ -1183,7 +1339,7 @@ body:has(.zt-home) {
 
   .zt-home h1,
   .zt-home .title {
-    font-size: 34px;
+    font-size: 42px;
   }
 
   .zt-home .lede {
@@ -1206,7 +1362,7 @@ body:has(.zt-home) {
   }
 
   .zt-home .sheet.sheet-ways {
-    padding: 16px;
+    padding: 6px 22px 6px;
   }
 
   .zt-home .sheet textarea {
@@ -1233,6 +1389,11 @@ body:has(.zt-home) {
     padding: 8px 24px 0;
   }
 
+  .zt-home .rest-core {
+    width: calc(100% * 296 / 362);
+    max-width: none;
+  }
+
   .zt-home .core.core-bottom {
     padding: 25px 24px 10px;
   }
@@ -1243,14 +1404,14 @@ body:has(.zt-home) {
   }
 
   .zt-home .taper {
-    height: 140px;
+    height: 178px;
   }
 
-  .zt-home .taper > svg.taper-desktop {
+  .zt-home :is(.taper, .rest-taper) > svg.taper-desktop {
     display: none;
   }
 
-  .zt-home .taper > svg.taper-mobile {
+  .zt-home :is(.taper, .rest-taper) > svg.taper-mobile {
     display: block;
   }
 
@@ -1299,8 +1460,8 @@ body:has(.zt-home) {
   .zt-home .way {
     flex-direction: column;
     align-items: stretch;
-    padding: 18px 20px;
-    border-radius: 22px;
+    gap: 14px;
+    padding: 18px 0;
   }
 
   .zt-home .way .go {

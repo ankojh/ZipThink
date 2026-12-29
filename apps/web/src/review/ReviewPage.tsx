@@ -5,7 +5,10 @@ import { BypassLine } from "../app/bypass";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { ZipThinkError, type Schemas } from "@zipthink/client";
+import "../app/desk.css";
 import { Page } from "../app/Page";
+import { Mark } from "../home/Mark";
+import "../home/home.css";
 import { QueryStatus } from "../app/QueryStatus";
 import { useSession } from "../app/SessionProvider";
 import { useQuery } from "../app/query";
@@ -20,9 +23,12 @@ const LABELS = [
 
 export function ReviewPage() {
   return (
-    <>
+    <div className="zt-desk">
       <header>
-        <span className="brand">ZipThink review</span>
+        <span className="brand">
+          <Mark />
+          ZipThink review
+        </span>
         <Link href="/setup">Leave review</Link>
       </header>
       <BypassLine />
@@ -31,7 +37,7 @@ export function ReviewPage() {
           <Assignments />
         </Page>
       </main>
-    </>
+    </div>
   );
 }
 
