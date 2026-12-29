@@ -13,18 +13,19 @@ use std::{
 };
 
 use tokio::signal::unix::{SignalKind, signal};
+use zipthink_accounts::{Accounts, AccountsConfig};
 use zipthink_core::{
     Clock, InstallationConfig, builtin_registry,
     config::{Endpoint, LOCAL_PROVIDER, stays_local},
 };
 use zipthink_server::{
     Access, Authenticator, CHAT_PATH, Gateway, LoginCode, NATIVE_BODY_LIMIT, Operations,
-    RESPONSES_PATH, Shutdown, SystemClock, asset_routes, connection_routes, embedded_asset_routes,
-    metrics_routes, operations_routes,
+    RESPONSES_PATH, Shutdown, SystemClock, accounts_routes, asset_routes, connection_routes,
+    embedded_asset_routes, metrics_routes, operations_routes,
 };
 
 use crate::{
-    native::{self, Native},
+    native::{self, DATA_DIRECTORY, Native},
     web,
 };
 
@@ -161,6 +162,15 @@ pub fn run(
                 let mut gateway = Gateway::new(Arc::new(auth))
                     .ready(ready)
                     .control_routes(control);
+                let accounts = if remote {
+                    None
+                } else {
+                    let data_dir = path.parent().unwrap_or(Path::new(".")).join(DATA_DIRECTORY);
+                    let accounts =
+                        Accounts::new(AccountsConfig::from_env(data_dir, local_only, env));
+                    gateway = gateway.local_browser_routes(accounts_routes(accounts.clone()));
+                    Some(accounts)
+                };
                 if remote {
                     let Some(store) = native.storage() else {
                         return refuse("remote requires persistent storage");
@@ -179,7 +189,15 @@ pub fn run(
                     return refuse("comparison jobs unavailable");
                 }
 
-                serve(address, gateway, native, operations, web.as_deref()).await
+                serve(
+                    address,
+                    gateway,
+                    native,
+                    operations,
+                    accounts,
+                    web.as_deref(),
+                )
+                .await
             }
             Err(message) => refuse(&message),
         }
@@ -191,6 +209,7 @@ async fn serve(
     gateway: Gateway,
     native: Native,
     operations: Arc<Operations>,
+    accounts: Option<Accounts>,
     web: Option<&Path>,
 ) -> ExitCode {
     // Registered before listening, so that no signal is missed.
@@ -228,6 +247,7 @@ async fn serve(
     let stop = shutdown.clone();
     let jobs = native.jobs();
     let scheduler = native.scheduler();
+    let signal_accounts = accounts.clone();
     tokio::spawn(async move {
         tokio::select! {
             _ = interrupt.recv() => {}
@@ -236,6 +256,10 @@ async fn serve(
         stop.trigger();
         // Ends the event streams, which would otherwise hold the drain open.
         jobs.halt();
+        // Stops any active CLI sign-in or app-server right away.
+        if let Some(accounts) = signal_accounts {
+            accounts.shutdown().await;
+        }
         // Turns new work away, and cancels what outlasts the grace period.
         scheduler.shutdown().await;
     });
@@ -254,6 +278,9 @@ async fn serve(
     // It holds the store, which `close` must be the last to hold.
     alerts.abort();
     let _ = alerts.await;
+    if let Some(accounts) = accounts {
+        accounts.shutdown().await;
+    }
     native.close().await;
     println!("zipthink stopped");
     ExitCode::SUCCESS

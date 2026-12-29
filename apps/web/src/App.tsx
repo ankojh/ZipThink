@@ -49,16 +49,7 @@ function Root() {
         {path === "/review" ? (
           <ReviewPage />
         ) : !remote && path === "/" ? (
-          <HomeShell
-            footer={
-              <>
-                <span>Nothing is saved. Close the tab and it is gone.</span>
-                <Link href="/advanced">Advanced</Link>
-              </>
-            }
-          >
-            <HomePage />
-          </HomeShell>
+          <HomePage />
         ) : path === "/advanced" ? (
           <HomeShell>
             <AdvancedPage />

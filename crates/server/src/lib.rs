@@ -6,6 +6,7 @@
 //! `Host` and `Origin`, one identity, and the body size limit.
 
 mod access;
+mod accounts;
 mod identity;
 pub use identity::Remote;
 mod allowances;
@@ -33,6 +34,7 @@ mod reviews;
 mod router;
 mod traces;
 
+pub use accounts::accounts_routes;
 pub use allowances::allowance_routes;
 pub use assets::{asset_digest, asset_routes, embedded_asset_routes};
 pub use auth::{

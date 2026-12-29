@@ -4,7 +4,10 @@ import { startGateway, type Gateway } from "./gateway";
 
 let gateway: Gateway;
 test.beforeAll(async () => {
-  gateway = await startGateway();
+  gateway = await startGateway((c) => c, {
+    ZIPTHINK_CLAUDE_BIN: "/nonexistent/zipthink-test-claude",
+    ZIPTHINK_CODEX_BIN: "/nonexistent/zipthink-test-codex",
+  });
 });
 test.afterAll(async () => {
   await gateway?.stop();
@@ -26,17 +29,18 @@ test("the printed link opens the home page signed in, once", async ({ page, brow
   await page.goto("about:blank");
   await page.goto(link);
 
-  await expect(page.getByRole("heading", { level: 1, name: "ZipThink" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Connect a model to start" }),
+  ).toBeVisible();
   await expect(page).toHaveURL(`${gateway.origin}/`);
   expect(page.url()).not.toContain(code);
-  await expect(page.getByRole("link", { name: "Open playground" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Advanced" })).toBeVisible();
   await expect(page.getByText("Nothing is saved")).toBeVisible();
   await expect(signOutButton(page)).toHaveCount(0);
 
   // Script-focused heading has no focus ring on load.
   const headingOutline = await page
-    .getByRole("heading", { level: 1, name: "ZipThink" })
+    .getByRole("heading", { level: 1, name: "Connect a model to start" })
     .evaluate((el) => getComputedStyle(el).outlineStyle);
   expect(headingOutline).toBe("none");
 
@@ -46,7 +50,9 @@ test("the printed link opens the home page signed in, once", async ({ page, brow
   await page.goForward();
   expect(page.url()).not.toContain(code);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "ZipThink" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Connect a model to start" }),
+  ).toBeVisible();
   await expect(page.getByText("Nothing is saved")).toBeVisible();
 
   // The same link, a second time, in another browser.
@@ -76,7 +82,9 @@ test("opening a new link in an open signed-out tab signs in and cleans the addre
   // Same tab, fragment-only navigation triggers `hashchange` without reload.
   await page.goto(link);
 
-  await expect(page.getByRole("heading", { level: 1, name: "ZipThink" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Connect a model to start" }),
+  ).toBeVisible();
   await expect(page).toHaveURL(`${gateway.origin}/`);
   expect(page.url()).not.toContain(code);
   expect(page.url()).not.toContain("#code=");
@@ -116,7 +124,7 @@ test("advanced lists the old pages, which keep their navigation, and signs out",
 
 for (const [name, path, ready] of [
   ["sign-in", "/", "Sign-in code"],
-  ["home", "/", "Open playground"],
+  ["home", "/", "Advanced"],
   ["advanced", "/advanced", "Back to ZipThink"],
 ] as const) {
   test(`keyboard focus is visible and 360 px does not scroll sideways: ${name}`, async ({
@@ -126,7 +134,9 @@ for (const [name, path, ready] of [
     await page.setViewportSize({ width: 360, height: 740 });
     if (name !== "sign-in") {
       await page.goto(await printed());
-      await expect(page.getByRole("link", { name: "Open playground" })).toBeVisible();
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Connect a model to start" }),
+      ).toBeVisible();
     } else {
       await context.clearCookies();
     }

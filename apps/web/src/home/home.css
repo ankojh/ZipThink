@@ -357,6 +357,52 @@ body:has(.zt-home) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+.zt-home .account-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  align-items: center;
+}
+.zt-home .chip-status {
+  color: var(--muted);
+}
+.zt-home .install-cmd {
+  display: inline-block;
+  margin-top: 6px;
+  font: 13px/1.4 ui-monospace, monospace;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+}
+.zt-home .row-error {
+  margin-top: 6px;
+}
+.zt-home .device-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+.zt-home .device-code {
+  font: 600 28px/1.2 ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 16px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .zt-home .account-chips {
+    width: 100%;
+    gap: 8px 14px;
+  }
+  .zt-home .device-code {
+    font-size: 22px;
+  }
+}
 @media (max-width: 520px) {
   .zt-home header {
     padding: 14px 16px;

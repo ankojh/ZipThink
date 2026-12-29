@@ -3937,6 +3937,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "zipthink-accounts"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "zipthink-cli"
 version = "0.1.0"
 dependencies = [
@@ -3950,6 +3963,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "zipthink-accounting",
+ "zipthink-accounts",
  "zipthink-core",
  "zipthink-eval",
  "zipthink-fixtures",
@@ -4166,6 +4180,7 @@ dependencies = [
  "tokio-util",
  "tower",
  "zipthink-accounting",
+ "zipthink-accounts",
  "zipthink-context",
  "zipthink-core",
  "zipthink-engine",

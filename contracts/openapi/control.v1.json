@@ -2529,6 +2529,232 @@
         },
         "description": "The same counters in the Prometheus text format, for a local pull. Served only with metrics.export, and not beyond this machine under privacy.local_only."
       }
+    },
+    "/zipthink/v1/accounts": {
+      "get": {
+        "operationId": "listAccounts",
+        "description": "Local CLI account status (browser session only; absent in remote mode).",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/accounts/{id}/login": {
+      "post": {
+        "operationId": "startAccountLogin",
+        "description": "Starts a CLI sign-in attempt for the provider.",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AccountProviderId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountLoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountLoginStart"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "cancelAccountLogin",
+        "description": "Cancels the active sign-in attempt for the provider.",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AccountProviderId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/accounts/{id}/login/code": {
+      "post": {
+        "operationId": "submitAccountCode",
+        "description": "Submits the authorization code shown by Claude Console.",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AccountProviderId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
+    "/zipthink/v1/accounts/{id}": {
+      "delete": {
+        "operationId": "disconnectAccount",
+        "description": "Signs out of ZipThink's own configuration folder for the provider.",
+        "security": [
+          {
+            "browserSession": [],
+            "browserCsrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AccountProviderId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done.",
+            "headers": {
+              "x-zipthink-trace-id": {
+                "$ref": "#/components/headers/TraceId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7399,6 +7625,164 @@
           "basis_points": {
             "type": "integer",
             "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "AccountProviderId": {
+        "type": "string",
+        "enum": [
+          "claude",
+          "codex"
+        ]
+      },
+      "AccountState": {
+        "type": "string",
+        "enum": [
+          "not_installed",
+          "signed_out",
+          "signing_in",
+          "signed_in",
+          "blocked"
+        ]
+      },
+      "AccountLoginMethod": {
+        "type": "string",
+        "enum": [
+          "browser",
+          "code"
+        ]
+      },
+      "AccountModel": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AccountStatus": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "models"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/AccountProviderId"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AccountState"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountModel"
+            }
+          },
+          "cheap": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "smart": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "login_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "AccountList": {
+        "type": "object",
+        "required": [
+          "accounts"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountStatus"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "AccountLoginRequest": {
+        "type": "object",
+        "required": [
+          "method"
+        ],
+        "properties": {
+          "method": {
+            "$ref": "#/components/schemas/AccountLoginMethod"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AccountLoginStart": {
+        "type": "object",
+        "required": [
+          "login_id",
+          "url"
+        ],
+        "properties": {
+          "login_id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "user_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "AccountCodeRequest": {
+        "type": "object",
+        "required": [
+          "login_id",
+          "code"
+        ],
+        "properties": {
+          "login_id": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
           }
         },
         "additionalProperties": false

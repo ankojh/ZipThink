@@ -61,6 +61,7 @@ pub struct Gateway {
     remote: Option<Arc<crate::Remote>>,
     auth: Arc<Authenticator>,
     control: Router,
+    local_browser: Router,
     local: Router,
     native: Router,
     web: Router,
@@ -77,6 +78,7 @@ impl Gateway {
             remote: None,
             auth,
             control: Router::new(),
+            local_browser: Router::new(),
             local: Router::new(),
             native: Router::new(),
             web: Router::new().fallback(placeholder),
@@ -101,6 +103,14 @@ impl Gateway {
     /// live session, and a write also needs `Origin` and the CSRF token.
     pub fn control_routes(mut self, routes: Router) -> Self {
         self.control = self.control.merge(routes);
+        self
+    }
+
+    /// Adds browser-only routes that are never mounted in remote mode, with
+    /// paths relative to `/zipthink/v1`. Each needs a live browser session,
+    /// and a write also needs `Origin` and the CSRF token.
+    pub fn local_browser_routes(mut self, routes: Router) -> Self {
+        self.local_browser = self.local_browser.merge(routes);
         self
     }
 
@@ -189,7 +199,7 @@ impl Gateway {
             .merge(health_router(self.ready))
             .nest(
                 "/zipthink/v1",
-                control_router(&site, self.control, self.local),
+                control_router(&site, self.control, self.local_browser, self.local),
             )
             .merge(native_router(&site, self.native))
             .fallback(fallback)
@@ -218,15 +228,22 @@ fn health_router(ready: bool) -> Router {
         .route("/readyz", get(readiness))
 }
 
-fn control_router(site: &Arc<Site>, routes: Router, local: Router) -> Router {
+fn control_router(
+    site: &Arc<Site>,
+    routes: Router,
+    local_browser: Router,
+    local: Router,
+) -> Router {
     let guard = middleware::from_fn_with_state(site.clone(), auth::require_browser);
     let protected = if let Some(remote) = &site.remote {
+        // Local-browser-only routes (such as CLI accounts) are never mounted in remote mode.
         remote.routes(site, routes)
     } else {
         Router::new()
             .route("/session", get(auth::read_session).delete(auth::sign_out))
             .with_state(site.clone())
             .merge(routes)
+            .merge(local_browser)
             .route_layer(guard)
     };
     let local = if local.has_routes() {

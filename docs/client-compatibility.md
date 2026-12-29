@@ -6,9 +6,9 @@ Only the linked single-request examples are certified. Other combinations are un
 
 | Provider | Endpoint | API | Model revision | Features | Delivery | Adapter¹ | Mock evidence |
 |---|---|---|---|---|---|---|---|
-| mock | `/v1/responses` | v1 | mock-small-2026-01-01 | text | whole JSON | `7d29480b355b` | [mock-text](../config/capabilities/fixtures/mock-text.json) · [native_only](../examples/clients/evidence.json) |
-| mock | `/v1/responses` | v1 | mock-small-2026-01-01 | text, tool_use, tool_result, tools | whole JSON | `7d29480b355b` | [mock-tool-loop](../config/capabilities/fixtures/mock-tool-loop.json) · [native_only](../examples/clients/evidence.json) |
-| mock | `/v1/chat/completions` | v1 | mock-small-2026-01-01 | text | whole JSON | `47b53df51fb1` | [mock-chat-text](../config/capabilities/fixtures/mock-chat-text.json) · [native_only](../examples/clients/evidence.json) |
+| mock | `/v1/responses` | v1 | mock-small-2026-01-01 | text | whole JSON | `99fae7cb7bcb` | [mock-text](../config/capabilities/fixtures/mock-text.json) · [native_only](../examples/clients/evidence.json) |
+| mock | `/v1/responses` | v1 | mock-small-2026-01-01 | text, tool_use, tool_result, tools | whole JSON | `99fae7cb7bcb` | [mock-tool-loop](../config/capabilities/fixtures/mock-tool-loop.json) · [native_only](../examples/clients/evidence.json) |
+| mock | `/v1/chat/completions` | v1 | mock-small-2026-01-01 | text | whole JSON | `8491815f3cee` | [mock-chat-text](../config/capabilities/fixtures/mock-chat-text.json) · [native_only](../examples/clients/evidence.json) |
 
 ¹ Adapter SHA-256 prefix. The [report](../examples/clients/evidence.json) includes full client, fixture, adapter, dependency and test digests.
 

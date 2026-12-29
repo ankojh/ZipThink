@@ -115,6 +115,21 @@ export function createBrowserClient() {
       send<Schemas["Session"]>(`${PREFIX}/session`, { signal, anonymous: true }),
     signOut: async ({ signal }: CallOptions = {}) =>
       send<void>(`${PREFIX}/session`, { method: "DELETE", signal }),
+    listAccounts: async (call?: CallOptions) => get<Schemas["AccountList"]>("/accounts", call),
+    startAccountLogin: async (
+      id: Schemas["AccountProviderId"],
+      method: Schemas["AccountLoginMethod"],
+      { signal }: CallOptions = {},
+    ) => post<Schemas["AccountLoginStart"]>(`/accounts/${segment(id)}/login`, { method }, { signal }),
+    submitAccountCode: async (
+      id: Schemas["AccountProviderId"],
+      body: Schemas["AccountCodeRequest"],
+      { signal }: CallOptions = {},
+    ) => post<void>(`/accounts/${segment(id)}/login/code`, body, { signal }),
+    cancelAccountLogin: async (id: Schemas["AccountProviderId"], { signal }: CallOptions = {}) =>
+      send<void>(`${PREFIX}/accounts/${segment(id)}/login`, { method: "DELETE", signal }),
+    disconnectAccount: async (id: Schemas["AccountProviderId"], { signal }: CallOptions = {}) =>
+      send<void>(`${PREFIX}/accounts/${segment(id)}`, { method: "DELETE", signal }),
     getOperations: async (call?: CallOptions) => get<Schemas["OperationSnapshot"]>("/operations", call),
     listAccess: () => get<Schemas["AccessList"]>("/access"),
     changeAccess: (change: Schemas["AccessChange"]) => post<Schemas["AccessResult"]>("/access", change),

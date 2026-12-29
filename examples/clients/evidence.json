@@ -23,8 +23,8 @@
         "mode": "native_only",
         "client_version": "LoopbackClient / hyper 1.13.1",
         "client_revision": "5873dfa4077272e1720bf9f48bd241fb3d2dabcbd894da14f3f66bae9eae977f",
-        "adapter_revision": "7d29480b355b0df13c32a3bd09e20ba506ee2cd3bc155cea8f3fa61f5e65137a",
-        "dependencies": "aa8be6194de7ba158d1c6a7e5bc640094bf8856e4e159379e8f3322bb8b0a740",
+        "adapter_revision": "99fae7cb7bcb5dd05a1970769a4551c78aa08828f86fb3209fd74f29657699f5",
+        "dependencies": "f8722eb4e14ec593eefc64e23e08c799528d3786d26efdfa3cdb8b3a9c7f598e",
         "test_path": "crates/server/tests/compat.rs",
         "test_revision": "218c85f32036dcf4bda452d6caa31361705e3a0150c2ab28cd06308358961e43"
       },
@@ -55,8 +55,8 @@
         "mode": "native_only",
         "client_version": "LoopbackClient / hyper 1.13.1",
         "client_revision": "5873dfa4077272e1720bf9f48bd241fb3d2dabcbd894da14f3f66bae9eae977f",
-        "adapter_revision": "7d29480b355b0df13c32a3bd09e20ba506ee2cd3bc155cea8f3fa61f5e65137a",
-        "dependencies": "aa8be6194de7ba158d1c6a7e5bc640094bf8856e4e159379e8f3322bb8b0a740",
+        "adapter_revision": "99fae7cb7bcb5dd05a1970769a4551c78aa08828f86fb3209fd74f29657699f5",
+        "dependencies": "f8722eb4e14ec593eefc64e23e08c799528d3786d26efdfa3cdb8b3a9c7f598e",
         "test_path": "crates/server/tests/compat.rs",
         "test_revision": "218c85f32036dcf4bda452d6caa31361705e3a0150c2ab28cd06308358961e43"
       },
@@ -84,8 +84,8 @@
         "mode": "native_only",
         "client_version": "LoopbackClient / hyper 1.13.1",
         "client_revision": "5873dfa4077272e1720bf9f48bd241fb3d2dabcbd894da14f3f66bae9eae977f",
-        "adapter_revision": "47b53df51fb136cdf575738a85714588c7623eccdcbcbd55286d8b79a8bb0ba1",
-        "dependencies": "aa8be6194de7ba158d1c6a7e5bc640094bf8856e4e159379e8f3322bb8b0a740",
+        "adapter_revision": "8491815f3ceefada204ab003e6f80c93ebfab9a94bb9288017c890733e510002",
+        "dependencies": "f8722eb4e14ec593eefc64e23e08c799528d3786d26efdfa3cdb8b3a9c7f598e",
         "test_path": "crates/server/tests/compat.rs",
         "test_revision": "218c85f32036dcf4bda452d6caa31361705e3a0150c2ab28cd06308358961e43"
       },

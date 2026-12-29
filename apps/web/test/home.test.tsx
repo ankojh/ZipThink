@@ -8,8 +8,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const SIGNED_OUT_ACCOUNTS = [
+  { id: "claude", state: "signed_out", models: [] },
+  { id: "codex", state: "signed_out", models: [] },
+];
+
 /** A gateway in memory with one good code. */
-function gateway({ signedIn = false, remote = false } = {}) {
+function gateway({ signedIn = false, remote = false, accounts = SIGNED_OUT_ACCOUNTS } = {}) {
   const state = { signedIn, calls: [] as string[], urlAtFirstCall: "" };
   const reply = (status: number, body?: unknown) =>
     new Response(body === undefined ? null : JSON.stringify(body), { status });
@@ -34,6 +39,9 @@ function gateway({ signedIn = false, remote = false } = {}) {
         ...(remote && { remote_role: "admin" }),
       });
     }
+    if (path === "/zipthink/v1/accounts" && method === "GET") {
+      return reply(200, { accounts });
+    }
     return reply(200, { protocols: [], items: [] });
   });
   return state;
@@ -49,10 +57,12 @@ test("a code in the fragment is stripped at once, then signs in to the new home"
   // Removed before the first request leaves and before anything renders.
   expect(window.location.hash).toBe("");
   expect(window.location.href).not.toContain("good-code");
-  await screen.findByRole("heading", { level: 1, name: "ZipThink" });
+  await screen.findByRole("heading", { level: 1, name: "Connect a model to start" });
   expect(server.urlAtFirstCall).not.toContain("code");
   expect(server.calls).toContain("POST /zipthink/v1/session");
-  expect(screen.getByRole("link", { name: "Open playground" })).toBeTruthy();
+  expect(server.calls).toContain("GET /zipthink/v1/accounts");
+  expect(screen.getByRole("button", { name: "Connect Claude" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Connect Codex" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Advanced" })).toBeTruthy();
   expect(screen.getByText(/Nothing is saved/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
@@ -77,8 +87,9 @@ test("a code is ignored when the browser is already signed in", async () => {
   render(<App />);
 
   expect(window.location.hash).toBe("");
-  await screen.findByRole("heading", { level: 1, name: "ZipThink" });
-  expect(server.calls).toEqual(["GET /zipthink/v1/session"]);
+  await screen.findByRole("heading", { level: 1, name: "Connect a model to start" });
+  expect(server.calls).toContain("GET /zipthink/v1/session");
+  expect(server.calls).not.toContain("POST /zipthink/v1/session");
 });
 
 test("hashchange strips a new code and signs in from the signed-out page", async () => {
@@ -94,7 +105,7 @@ test("hashchange strips a new code and signs in from the signed-out page", async
 
   expect(window.location.hash).toBe("");
   expect(window.location.href).not.toContain("good-code");
-  await screen.findByRole("heading", { level: 1, name: "ZipThink" });
+  await screen.findByRole("heading", { level: 1, name: "Connect a model to start" });
   expect(screen.queryByRole("alert")).toBeNull();
   expect(server.calls).toContain("POST /zipthink/v1/session");
 });
@@ -104,7 +115,7 @@ test("hashchange strips a code and ignores it when already signed in", async () 
   open("/");
   render(<App />);
 
-  await screen.findByRole("heading", { level: 1, name: "ZipThink" });
+  await screen.findByRole("heading", { level: 1, name: "Connect a model to start" });
   server.calls.length = 0;
 
   window.location.hash = "#code=good-code";
@@ -165,6 +176,6 @@ test("remote mode at / keeps the old shell", async () => {
   await screen.findByRole("heading", { level: 1, name: "Set up a connection" });
   expect(screen.getByRole("link", { name: "Access" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
-  expect(screen.queryByRole("link", { name: "Open playground" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Connect Claude" })).toBeNull();
   await waitFor(() => expect(screen.queryByText(/Nothing is saved/)).toBeNull());
 });

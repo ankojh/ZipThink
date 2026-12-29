@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 zipthink-pip = { path = "../integrations/pip" }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
+zipthink-accounts = { path = "../accounts" }
 zipthink-accounting = { path = "../accounting" }
 zipthink-core = { path = "../core" }
 zipthink-eval = { path = "../eval" }
@@ -22,7 +23,7 @@ zipthink-server = { path = "../server" }
 zipthink-store = { path = "../store" }
 rustix = { version = "=1.1.7", features = ["process", "termios"] }
 serde = { version = "=1.0.230", features = ["derive"] }
-serde_json = "=1.0.157"
+serde_json = { version = "=1.0.157" }
 tokio = { version = "=1.55.0", features = ["rt-multi-thread", "signal"] }
 
 [dev-dependencies]

@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+zipthink-accounts = { path = "../accounts" }
 zipthink-accounting = { path = "../accounting" }
 zipthink-context = { path = "../context" }
 zipthink-core = { path = "../core" }

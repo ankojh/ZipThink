@@ -710,6 +710,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/zipthink/v1/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Local CLI account status (browser session only; absent in remote mode). */
+        get: operations["listAccounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/zipthink/v1/accounts/{id}/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Starts a CLI sign-in attempt for the provider. */
+        post: operations["startAccountLogin"];
+        /** @description Cancels the active sign-in attempt for the provider. */
+        delete: operations["cancelAccountLogin"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/zipthink/v1/accounts/{id}/login/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Submits the authorization code shown by Claude Console. */
+        post: operations["submitAccountCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/zipthink/v1/accounts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Signs out of ZipThink's own configuration folder for the provider. */
+        delete: operations["disconnectAccount"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1699,6 +1768,41 @@ export interface components {
         };
         PromotionGrowth: {
             basis_points: number;
+        };
+        /** @enum {string} */
+        AccountProviderId: "claude" | "codex";
+        /** @enum {string} */
+        AccountState: "not_installed" | "signed_out" | "signing_in" | "signed_in" | "blocked";
+        /** @enum {string} */
+        AccountLoginMethod: "browser" | "code";
+        AccountModel: {
+            id: string;
+            name: string;
+        };
+        AccountStatus: {
+            id: components["schemas"]["AccountProviderId"];
+            state: components["schemas"]["AccountState"];
+            email?: string | null;
+            models: components["schemas"]["AccountModel"][];
+            cheap?: string | null;
+            smart?: string | null;
+            login_id?: string | null;
+            error?: string | null;
+        };
+        AccountList: {
+            accounts: components["schemas"]["AccountStatus"][];
+        };
+        AccountLoginRequest: {
+            method: components["schemas"]["AccountLoginMethod"];
+        };
+        AccountLoginStart: {
+            login_id: string;
+            url: string;
+            user_code?: string | null;
+        };
+        AccountCodeRequest: {
+            login_id: string;
+            code: string;
         };
         /** SafeError */
         "error.schema": {
@@ -3685,6 +3789,131 @@ export interface operations {
                 content: {
                     "text/plain": string;
                 };
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    listAccounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountList"];
+                };
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    startAccountLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["AccountProviderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountLoginStart"];
+                };
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    cancelAccountLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["AccountProviderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    submitAccountCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["AccountProviderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    disconnectAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["AccountProviderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    "x-zipthink-trace-id": components["headers"]["TraceId"];
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Refused"];
         };
