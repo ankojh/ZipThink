@@ -57,6 +57,7 @@ SHIPPED = [
     "examples/policies",
     "examples/typescript",
     "fixtures/suites/core",
+    "prompts",
 ]
 EVIDENCE = [
     "docs/client-compatibility.md",
