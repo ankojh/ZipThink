@@ -33,6 +33,10 @@ function isNearBottom(): boolean {
   return doc.scrollHeight - (window.scrollY + window.innerHeight) <= BOTTOM_THRESHOLD_PX;
 }
 
+function isOutsideRect(rect: DOMRect, x: number, y: number): boolean {
+  return x < rect.left || x > rect.right || y < rect.top || y > rect.bottom;
+}
+
 function modelName(step: ThinkStepState): string {
   return step.modelLabel ?? step.model ?? "Model";
 }
@@ -136,6 +140,7 @@ export function ThinkPanel({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const sentTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const backdropPressRef = useRef(false);
   const prevVisibleRef = useRef(visible);
   const errorRefs = useRef<(HTMLDivElement | null)[]>([null, null, null]);
   const abortRef = useRef<AbortController | null>(null);
@@ -468,14 +473,34 @@ export function ThinkPanel({
   }, []);
 
   const handleDialogClose = useCallback(() => {
+    backdropPressRef.current = false;
     setSentStepIdx(null);
     sentTriggerRef.current?.focus();
     sentTriggerRef.current = null;
   }, []);
 
+  const handleDialogPointerDown = useCallback((event: React.PointerEvent<HTMLDialogElement>) => {
+    const dialog = dialogRef.current;
+    if (!dialog || event.target !== dialog) {
+      backdropPressRef.current = false;
+      return;
+    }
+    backdropPressRef.current = isOutsideRect(
+      dialog.getBoundingClientRect(),
+      event.clientX,
+      event.clientY,
+    );
+  }, []);
+
   const handleDialogClick = useCallback((event: React.MouseEvent<HTMLDialogElement>) => {
-    if (event.target === dialogRef.current) {
-      dialogRef.current.close();
+    const dialog = dialogRef.current;
+    const startedOnBackdrop = backdropPressRef.current;
+    backdropPressRef.current = false;
+    if (!dialog || !startedOnBackdrop || event.detail === 0 || event.target !== dialog) {
+      return;
+    }
+    if (isOutsideRect(dialog.getBoundingClientRect(), event.clientX, event.clientY)) {
+      dialog.close();
     }
   }, []);
 
@@ -483,6 +508,8 @@ export function ThinkPanel({
   const meta1 = formatStepMeta(step1, nowMs);
   const meta2 = formatStepMeta(step2, nowMs);
   const sentStep = sentStepIdx !== null ? state.steps[sentStepIdx] : null;
+  const endedAtStep0 = !showStep1 && (step0.status === "failed" || step0.status === "stopped");
+  const endedAtStep1 = !showStep2 && (step1.status === "failed" || step1.status === "stopped");
 
   return (
     <>
@@ -615,35 +642,45 @@ export function ThinkPanel({
               </div>
               <section className={showStep1 ? "core core-top" : "core core-top ends"}>
                 {step0.status === "failed" ? (
-                  <div
-                    className="trouble"
-                    role="alert"
-                    tabIndex={-1}
-                    ref={(el) => {
-                      errorRefs.current[0] = el;
-                    }}
-                  >
-                    <p>
-                      <b>{modelName(step0)} did not shorten.</b> {step0.errorMessage} The run ended
-                      here.
-                    </p>
-                    {step0.errorReason === "not_connected" && step0.account && (
-                      <div>
-                        <button
-                          type="button"
-                          className="go"
-                          onClick={() => onConnect(step0.account!)}
-                        >
-                          {PROVIDER_META[step0.account].connectLabel}
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  <>
+                    {step0.text && <p className="in">{step0.text}</p>}
+                    <div
+                      className="trouble"
+                      role="alert"
+                      tabIndex={-1}
+                      ref={(el) => {
+                        errorRefs.current[0] = el;
+                      }}
+                    >
+                      <p>
+                        <b>{modelName(step0)} did not shorten.</b> {step0.errorMessage} The run
+                        ended here.
+                      </p>
+                      {step0.errorReason === "not_connected" && step0.account && (
+                        <div>
+                          <button
+                            type="button"
+                            className="go"
+                            onClick={() => onConnect(step0.account!)}
+                          >
+                            {PROVIDER_META[step0.account].connectLabel}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </>
                 ) : (
                   <p className={step0.status === "live" ? "in live-text" : "in"}>
                     {step0.text}
                     {step0.status === "live" && <span className="caret" aria-hidden="true" />}
                   </p>
+                )}
+                {endedAtStep0 && (
+                  <div className="core-actions">
+                    <button type="button" className="go quiet" onClick={handleReset}>
+                      Ask something else
+                    </button>
+                  </div>
                 )}
               </section>
             </li>
@@ -656,6 +693,7 @@ export function ThinkPanel({
                       <h2 className="sr-only">
                         {modelName(step1)} {stepVerb(step1)}
                       </h2>
+                      {step1.text && <p className="back">{step1.text}</p>}
                       <div
                         className="trouble"
                         role="alert"
@@ -737,6 +775,13 @@ export function ThinkPanel({
                       )}
                     </>
                   )}
+                  {endedAtStep1 && (
+                    <div className="core-actions">
+                      <button type="button" className="go quiet" onClick={handleReset}>
+                        Ask something else
+                      </button>
+                    </div>
+                  )}
                 </section>
               </li>
             )}
@@ -764,8 +809,9 @@ export function ThinkPanel({
                 <section className="sheet open-above">
                   {step2.status === "failed" ? (
                     <>
+                      {step2.text && <p className="answer">{step2.text}</p>}
                       <div
-                        className="trouble"
+                        className={step2.text ? "trouble answer-trouble" : "trouble"}
                         role="alert"
                         tabIndex={-1}
                         ref={(el) => {
@@ -833,6 +879,7 @@ export function ThinkPanel({
         className="dialog"
         aria-labelledby={dialogTitleId}
         onClose={handleDialogClose}
+        onPointerDown={handleDialogPointerDown}
         onClick={handleDialogClick}
       >
         {sentStep && sentStep.sent && (

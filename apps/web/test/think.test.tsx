@@ -758,7 +758,7 @@ test("model text with img onerror and script renders strictly as plain text", as
   }
 });
 
-test("Ctrl+Enter submits, focus stays on start, Stop in each step keeps text and hides later parts", async () => {
+test("Ctrl+Enter submits, focus stays on start, Stop in each step keeps text, hides later parts, and offers Ask something else", async () => {
   for (const stopAt of ["shorten", "think", "expand"] as const) {
     cleanup();
     const sse = controllableSse();
@@ -840,6 +840,8 @@ test("Ctrl+Enter submits, focus stays on start, Stop in each step keeps text and
     await screen.findByRole("heading", { level: 2, name: `${expectedModel} stopped` });
     expect(screen.getByText(new RegExp(expectedDelta))).toBeTruthy();
     expect(screen.queryByRole("heading", { level: 2, name: "Not run" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy answer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Ask something else" })).toBeTruthy();
     const expectedCount = stopAt === "shorten" ? 1 : stopAt === "think" ? 2 : 3;
     expect(screen.getAllByRole("listitem")).toHaveLength(expectedCount);
     expect(textarea.readOnly).toBe(false);
@@ -847,7 +849,7 @@ test("Ctrl+Enter submits, focus stays on start, Stop in each step keeps text and
   }
 });
 
-test("failure in each of the 3 steps keeps prior parts, hides later parts, moves focus to alert, and offers Connect", async () => {
+test("failure in each of the 3 steps keeps partial text above message, hides later parts, omits Copy, and offers Ask something else and Connect", async () => {
   for (const failAt of ["shorten", "think", "expand"] as const) {
     cleanup();
     const events: { event: string; data: unknown }[] = [
@@ -857,10 +859,13 @@ test("failure in each of the 3 steps keeps prior parts, hides later parts, moves
       },
     ];
     if (failAt === "shorten") {
-      events.push({
-        event: "failed",
-        data: { step: "shorten", reason: "not_connected", message: "Claude is signed out." },
-      });
+      events.push(
+        { event: "delta", data: { step: "shorten", text: "partial shorten" } },
+        {
+          event: "failed",
+          data: { step: "shorten", reason: "not_connected", message: "Claude is signed out." },
+        },
+      );
     } else {
       events.push(
         {
@@ -873,10 +878,13 @@ test("failure in each of the 3 steps keeps prior parts, hides later parts, moves
         },
       );
       if (failAt === "think") {
-        events.push({
-          event: "failed",
-          data: { step: "think", reason: "not_connected", message: "Codex is signed out." },
-        });
+        events.push(
+          { event: "delta", data: { step: "think", text: "partial think" } },
+          {
+            event: "failed",
+            data: { step: "think", reason: "not_connected", message: "Codex is signed out." },
+          },
+        );
       } else {
         events.push(
           {
@@ -887,6 +895,7 @@ test("failure in each of the 3 steps keeps prior parts, hides later parts, moves
             event: "step_started",
             data: { step: "expand", account: "claude", model: "haiku", instructions: "E", input: "hi answer" },
           },
+          { event: "delta", data: { step: "expand", text: "partial answer" } },
           {
             event: "failed",
             data: { step: "expand", reason: "not_connected", message: "Claude is signed out." },
@@ -906,8 +915,22 @@ test("failure in each of the 3 steps keeps prior parts, hides later parts, moves
     const alert = await screen.findByRole("alert");
     await waitFor(() => expect(document.activeElement).toBe(alert));
     expect(screen.queryByRole("heading", { level: 2, name: "Not run" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy answer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Ask something else" })).toBeTruthy();
+
     const expectedCount = failAt === "shorten" ? 1 : failAt === "think" ? 2 : 3;
     expect(screen.getAllByRole("listitem")).toHaveLength(expectedCount);
+    const partialText =
+      failAt === "shorten"
+        ? "partial shorten"
+        : failAt === "think"
+          ? "partial think"
+          : "partial answer";
+    const partialNode = screen.getByText(partialText);
+    expect(
+      Boolean(partialNode.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+
     if (failAt !== "expand") {
       expect(alert.textContent).toContain("The run ended here.");
     }
@@ -916,7 +939,6 @@ test("failure in each of the 3 steps keeps prior parts, hides later parts, moves
     }
     if (failAt === "expand") {
       expect(screen.getByText("hi answer")).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Ask something else" })).toBeTruthy();
     }
     expect(textarea.value).toBe("hi");
 

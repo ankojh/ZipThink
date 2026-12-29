@@ -398,8 +398,8 @@ body:has(.zt-home) {
 }
 
 .zt-home .sheet:has(textarea:focus-visible) {
-  outline: 3px solid var(--ring);
-  outline-offset: 3px;
+  outline: 2px solid var(--mid-2);
+  outline-offset: 0;
 }
 
 .zt-home .sheet textarea:focus-visible {
@@ -513,6 +513,18 @@ body:has(.zt-home) {
   background: var(--sheet);
 }
 
+.zt-home .core .core-actions {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.zt-home .core .go.quiet {
+  background: color-mix(in srgb, var(--on-core) 16%, transparent);
+  color: var(--on-core);
+}
+
 .zt-home .go.sm {
   font-size: 14px;
   padding: 8px 16px;
@@ -557,7 +569,7 @@ body:has(.zt-home) {
   display: block;
 }
 
-.zt-home .taper-mobile {
+.zt-home .taper > svg.taper-mobile {
   display: none;
 }
 
@@ -610,10 +622,10 @@ body:has(.zt-home) {
   padding: 0;
 }
 
-/* The narrow part */
+/* The narrow part: matches the desktop SVG's narrow end (500 / 760). */
 .zt-home .core {
   position: relative;
-  width: 100%;
+  width: calc(100% * 500 / 760);
   max-width: var(--narrow);
   background: var(--core);
   color: var(--on-core);
@@ -763,6 +775,10 @@ body:has(.zt-home) {
   margin-top: 12px;
   font-size: 15px;
   padding: 12px 16px;
+}
+
+.zt-home .answer-trouble {
+  margin-top: 18px;
 }
 
 /* Connect */
@@ -1082,7 +1098,10 @@ body:has(.zt-home) {
     margin-left: 0;
   }
 
+  /* Match the mobile SVG's narrow end (296 / 362). */
   .zt-home .core {
+    width: calc(100% * 296 / 362);
+    max-width: none;
     padding: 8px 24px 10px;
   }
 
@@ -1103,11 +1122,11 @@ body:has(.zt-home) {
     height: 140px;
   }
 
-  .zt-home .taper-desktop {
+  .zt-home .taper > svg.taper-desktop {
     display: none;
   }
 
-  .zt-home .taper-mobile {
+  .zt-home .taper > svg.taper-mobile {
     display: block;
   }
 

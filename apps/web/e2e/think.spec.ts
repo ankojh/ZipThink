@@ -223,6 +223,15 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
           "Codex adds its own instructions, which ZipThink cannot show. They are included in the token count.",
         );
         await picture(page, "sent");
+        // Clicking inside dialog padding must NOT close it; clicking the backdrop must close it.
+        const dBox = (await codexDialog.boundingBox())!;
+        await page.mouse.click(dBox.x + 8, dBox.y + 8);
+        await expect(codexDialog).toBeVisible();
+        await page.mouse.click(Math.max(4, dBox.x - 20), dBox.y + 20);
+        await expect(codexDialog).toBeHidden();
+        await expect(sentButtons.nth(1)).toBeFocused();
+        await sentButtons.nth(1).click();
+        await expect(codexDialog).toBeVisible();
         await codexDialog.getByRole("button", { name: "Close" }).click();
         await expect(codexDialog).toBeHidden();
         await expect(sentButtons.nth(1)).toBeFocused();
@@ -262,6 +271,149 @@ test.describe("One-flow prompt and live steps UI with fake CLIs", () => {
       } finally {
         await ctx.close();
       }
+    } finally {
+      await gateway.stop();
+    }
+  });
+
+  test("flow outline matches taper path endpoints across viewport widths", async ({ page }) => {
+    const gateway = await startGateway((c) => c, {
+      ZIPTHINK_CLAUDE_BIN: FAKE_CLAUDE,
+      ZIPTHINK_CODEX_BIN: FAKE_CODEX,
+    });
+    try {
+      writeFakeConfig(gateway, "claude", {
+        logged_in: true,
+        email: "claire@example.test",
+        turns: [
+          { result_text: "Short prompt.", model: "claude-haiku-5.5" },
+          { result_text: "Full answer.", model: "claude-haiku-5.5" },
+        ],
+      });
+      writeFakeConfig(gateway, "codex", {
+        logged_in: true,
+        email: "cody@example.test",
+        turn: { result_text: "Brief answer.", model: "gpt-6.3-astra" },
+      });
+
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await signIn(gateway, page);
+      await page.getByLabel("Your prompt").fill(SAMPLE_PROMPT);
+      await page.getByRole("button", { name: "Run" }).click();
+      await expect(page.getByRole("button", { name: "Ask something else" })).toBeVisible({
+        timeout: 10_000,
+      });
+
+      const widths = [320, 360, 390, 480, 599, 600, 601, 700, 768, 800, 1280, 1920];
+      const errors: string[] = [];
+
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(50);
+        const result = await page.evaluate((vw) => {
+          function pathEndpoints(svg: SVGSVGElement) {
+            const path = svg.querySelector("path");
+            if (!path) throw new Error("missing path in taper svg");
+            const d = path.getAttribute("d") ?? "";
+            const ctm = svg.getScreenCTM();
+            if (!ctm) throw new Error("missing screen CTM");
+
+            // Collect actual anchor points (M, H, C end points) in SVG user space.
+            const tokens = d.match(/[A-Za-z]|-?\d*\.?\d+/g) ?? [];
+            const pts: Array<{ x: number; y: number }> = [];
+            let i = 0;
+            let cmd = "";
+            let cx = 0;
+            let cy = 0;
+            while (i < tokens.length) {
+              if (/^[A-Za-z]$/.test(tokens[i]!)) {
+                cmd = tokens[i]!;
+                i++;
+                if (cmd === "Z" || cmd === "z") continue;
+              }
+              if (cmd === "M") {
+                cx = Number(tokens[i++]!);
+                cy = Number(tokens[i++]!);
+                pts.push({ x: cx, y: cy });
+              } else if (cmd === "H") {
+                cx = Number(tokens[i++]!);
+                pts.push({ x: cx, y: cy });
+              } else if (cmd === "V") {
+                cy = Number(tokens[i++]!);
+                pts.push({ x: cx, y: cy });
+              } else if (cmd === "L") {
+                cx = Number(tokens[i++]!);
+                cy = Number(tokens[i++]!);
+                pts.push({ x: cx, y: cy });
+              } else if (cmd === "C") {
+                i += 4; // skip control points
+                cx = Number(tokens[i++]!);
+                cy = Number(tokens[i++]!);
+                pts.push({ x: cx, y: cy });
+              }
+            }
+            const ys = pts.map((p) => p.y);
+            const minY = Math.min(...ys);
+            const maxY = Math.max(...ys);
+            const mapPt = (p: { x: number; y: number }) => {
+              const out = new DOMPoint(p.x, p.y).matrixTransform(ctm);
+              return { x: out.x, y: out.y };
+            };
+            const topPts = pts.filter((p) => Math.abs(p.y - minY) < 0.01).map(mapPt);
+            const botPts = pts.filter((p) => Math.abs(p.y - maxY) < 0.01).map(mapPt);
+            return {
+              topLeft: Math.min(...topPts.map((p) => p.x)),
+              topRight: Math.max(...topPts.map((p) => p.x)),
+              bottomLeft: Math.min(...botPts.map((p) => p.x)),
+              bottomRight: Math.max(...botPts.map((p) => p.x)),
+            };
+          }
+
+          const errs: string[] = [];
+          const topSheet = document.querySelector(".flow > form.sheet")!.getBoundingClientRect();
+          const coreTop = document.querySelector(".core.core-top")!.getBoundingClientRect();
+          const coreBot = document.querySelector(".core.core-bottom")!.getBoundingClientRect();
+          const botSheet = document.querySelector(".sheet.open-above")!.getBoundingClientRect();
+          const tapers = Array.from(document.querySelectorAll(".flow .taper"));
+          if (tapers.length !== 2) {
+            errs.push(`vw=${vw}: expected 2 tapers, got ${tapers.length}`);
+            return errs;
+          }
+
+          const visibleSvgs: SVGSVGElement[] = [];
+          for (let idx = 0; idx < tapers.length; idx++) {
+            const svgs = Array.from(tapers[idx]!.querySelectorAll("svg"));
+            const shown = svgs.filter((s) => getComputedStyle(s).display !== "none");
+            if (shown.length !== 1) {
+              errs.push(`vw=${vw} taper${idx + 1}: expected 1 displayed SVG, got ${shown.length}`);
+            }
+            visibleSvgs.push(shown[0] ?? svgs[0]!);
+          }
+
+          const t1 = pathEndpoints(visibleSvgs[0]!);
+          const t2 = pathEndpoints(visibleSvgs[1]!);
+
+          const check = (label: string, a: number, b: number) => {
+            if (Math.abs(a - b) > 1) {
+              errs.push(`vw=${vw} ${label}: ${a.toFixed(2)} vs ${b.toFixed(2)} (Δ=${(a - b).toFixed(2)})`);
+            }
+          };
+
+          check("sheet/taper1 left", topSheet.left, t1.topLeft);
+          check("sheet/taper1 right", topSheet.right, t1.topRight);
+          check("taper1/core left", t1.bottomLeft, coreTop.left);
+          check("taper1/core right", t1.bottomRight, coreTop.right);
+          check("core/taper2 left", coreBot.left, t2.topLeft);
+          check("core/taper2 right", coreBot.right, t2.topRight);
+          check("taper2/sheet left", t2.bottomLeft, botSheet.left);
+          check("taper2/sheet right", t2.bottomRight, botSheet.right);
+          return errs;
+        }, width);
+
+        errors.push(...result);
+      }
+
+      expect(errors).toEqual([]);
     } finally {
       await gateway.stop();
     }
