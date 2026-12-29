@@ -6,14 +6,18 @@ use std::{
     ffi::OsString,
     fmt::Write as _,
     fs,
-    io::ErrorKind,
+    io::{ErrorKind, Read},
     net::{SocketAddr, TcpListener},
-    os::unix::fs::MetadataExt,
-    path::Path,
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
     sync::Arc,
+    thread,
+    time::{Duration, Instant},
 };
 
 use serde::Serialize;
+use zipthink_accounts::{CLAUDE_BIN_ENV, CODEX_BIN_ENV};
 use zipthink_core::{
     InstallationConfig, builtin_registry,
     config::{ConnectionReadiness, CredentialStatus},
@@ -21,6 +25,8 @@ use zipthink_core::{
 };
 use zipthink_providers::local::check_model_file;
 use zipthink_store::{KeyError, check_content_key};
+
+const VERSION_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -45,12 +51,21 @@ pub struct Check {
 }
 
 #[derive(Serialize)]
+pub struct CliStatus {
+    name: String,
+    found: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<String>,
+}
+
+#[derive(Serialize)]
 pub struct Report {
     /// The selected profile can be used. Other checks do not affect it.
     pub ready: bool,
     selected: Option<String>,
     config_path: String,
     connections: Vec<ConnectionReadiness>,
+    clis: Vec<CliStatus>,
     checks: Vec<Check>,
     #[serde(skip)]
     pub invalid_config: bool,
@@ -157,6 +172,33 @@ impl Report {
         self.check("server.port", status, code);
     }
 
+    /// Reports whether the official `claude` and `codex` CLIs are installed
+    /// and prints their versions. Missing CLIs are informational only.
+    fn clis(&mut self, env: &dyn Fn(&str) -> Option<OsString>) {
+        for (name, override_env) in [("claude", CLAUDE_BIN_ENV), ("codex", CODEX_BIN_ENV)] {
+            let path = find_cli(name, override_env, env);
+            match path {
+                Some(bin) => {
+                    let version = cli_version(&bin, env);
+                    self.clis.push(CliStatus {
+                        name: name.into(),
+                        found: true,
+                        version,
+                    });
+                    self.check(format!("accounts.{name}"), Status::Ok, "found");
+                }
+                None => {
+                    self.clis.push(CliStatus {
+                        name: name.into(),
+                        found: false,
+                        version: None,
+                    });
+                    self.check(format!("accounts.{name}"), Status::Missing, "not_found");
+                }
+            }
+        }
+    }
+
     pub fn text(&self) -> String {
         let mut out = format!(
             "configuration: {}\nselected: {}\nready: {}\n",
@@ -181,6 +223,15 @@ impl Report {
                 word(c.status),
             );
         }
+        for cli in &self.clis {
+            if !cli.found {
+                let _ = writeln!(out, "cli {}: not found", cli.name);
+            } else if let Some(version) = &cli.version {
+                let _ = writeln!(out, "cli {}: found ({version})", cli.name);
+            } else {
+                let _ = writeln!(out, "cli {}: found", cli.name);
+            }
+        }
         for check in &self.checks {
             let _ = write!(
                 out,
@@ -195,6 +246,88 @@ impl Report {
             out.push('\n');
         }
         out
+    }
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+fn find_cli(
+    name: &str,
+    override_env: &str,
+    env: &dyn Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    if let Some(raw) = env(override_env).filter(|v| !v.is_empty()) {
+        let path = PathBuf::from(raw);
+        return (path.is_absolute() && is_executable_file(&path)).then_some(path);
+    }
+    let path_var = env("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        let candidate = dir.join(name);
+        if is_executable_file(&candidate) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn cli_version(bin: &Path, env: &dyn Fn(&str) -> Option<OsString>) -> Option<String> {
+    let mut cmd = Command::new(bin);
+    cmd.arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env_clear();
+    for key in ["PATH", "HOME", "LANG"] {
+        if let Some(val) = env(key) {
+            cmd.env(key, val);
+        }
+    }
+    let mut child = cmd.spawn().ok()?;
+    let deadline = Instant::now() + VERSION_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut stdout = String::new();
+                let mut stderr = String::new();
+                if let Some(mut out) = child.stdout.take() {
+                    let _ = out.read_to_string(&mut stdout);
+                }
+                if let Some(mut err) = child.stderr.take() {
+                    let _ = err.read_to_string(&mut stderr);
+                }
+                if !status.success() {
+                    return None;
+                }
+                let text = if stdout.trim().is_empty() {
+                    stderr
+                } else {
+                    stdout
+                };
+                return text
+                    .lines()
+                    .map(str::trim)
+                    .find(|line| !line.is_empty())
+                    .map(str::to_owned);
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
     }
 }
 
@@ -213,6 +346,7 @@ pub fn doctor(path: &Path, env: &dyn Fn(&str) -> Option<OsString>) -> Report {
         selected: None,
         config_path: path.display().to_string(),
         connections: Vec::new(),
+        clis: Vec::new(),
         checks: Vec::new(),
         invalid_config: true,
     };
@@ -235,6 +369,7 @@ pub fn doctor(path: &Path, env: &dyn Fn(&str) -> Option<OsString>) -> Report {
     }
     report.port(config.listen);
     report.retention(&config, env);
+    report.clis(env);
 
     let registry = match builtin_registry() {
         Ok(registry) => registry,

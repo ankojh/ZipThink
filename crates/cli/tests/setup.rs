@@ -257,3 +257,78 @@ policy:
     assert_eq!(unasked, ("warning", "unverified"));
     assert!(runtime.accept().is_err(), "doctor opened a connection");
 }
+
+#[test]
+fn doctor_reports_claude_and_codex_clis_without_failing_when_missing() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("config.yaml");
+    write(&path, &[]);
+
+    // Missing both CLIs is informational: ready stays true and exit code is 0.
+    let missing_out = Command::new(env!("CARGO_BIN_EXE_zipthink"))
+        .args(["doctor", "--offline", "--json", "--config"])
+        .arg(&path)
+        .env("PATH", root.path())
+        .env_remove("ZIPTHINK_CLAUDE_BIN")
+        .env_remove("ZIPTHINK_CODEX_BIN")
+        .output()
+        .unwrap();
+    assert_eq!(missing_out.status.code(), Some(0));
+    let missing: Value = serde_json::from_slice(&missing_out.stdout).unwrap();
+    assert_eq!(missing["ready"], true);
+    assert_eq!(check(&missing, "accounts.claude"), ("missing", "not_found"));
+    assert_eq!(check(&missing, "accounts.codex"), ("missing", "not_found"));
+    assert_eq!(
+        missing["clis"][0],
+        json!({"name": "claude", "found": false})
+    );
+    assert_eq!(missing["clis"][1], json!({"name": "codex", "found": false}));
+
+    // Found CLIs report their versions in both JSON and text output.
+    let fake_claude = root.path().join("claude");
+    let fake_codex = root.path().join("codex");
+    fs::write(&fake_claude, "#!/bin/sh\necho '2.1.0 (Claude Code)'\n").unwrap();
+    fs::write(&fake_codex, "#!/bin/sh\necho 'codex-cli 0.180.0'\n").unwrap();
+    fs::set_permissions(&fake_claude, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&fake_codex, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let found_json = Command::new(env!("CARGO_BIN_EXE_zipthink"))
+        .args(["doctor", "--offline", "--json", "--config"])
+        .arg(&path)
+        .env("PATH", root.path())
+        .env_remove("ZIPTHINK_CLAUDE_BIN")
+        .env_remove("ZIPTHINK_CODEX_BIN")
+        .output()
+        .unwrap();
+    assert_eq!(found_json.status.code(), Some(0));
+    let found: Value = serde_json::from_slice(&found_json.stdout).unwrap();
+    assert_eq!(check(&found, "accounts.claude"), ("ok", "found"));
+    assert_eq!(check(&found, "accounts.codex"), ("ok", "found"));
+    assert_eq!(
+        found["clis"][0],
+        json!({"name": "claude", "found": true, "version": "2.1.0 (Claude Code)"})
+    );
+    assert_eq!(
+        found["clis"][1],
+        json!({"name": "codex", "found": true, "version": "codex-cli 0.180.0"})
+    );
+
+    let found_text = Command::new(env!("CARGO_BIN_EXE_zipthink"))
+        .args(["doctor", "--offline", "--config"])
+        .arg(&path)
+        .env("PATH", root.path())
+        .env_remove("ZIPTHINK_CLAUDE_BIN")
+        .env_remove("ZIPTHINK_CODEX_BIN")
+        .output()
+        .unwrap();
+    assert_eq!(found_text.status.code(), Some(0));
+    let text = String::from_utf8(found_text.stdout).unwrap();
+    assert!(
+        text.contains("cli claude: found (2.1.0 (Claude Code))"),
+        "{text}"
+    );
+    assert!(
+        text.contains("cli codex: found (codex-cli 0.180.0)"),
+        "{text}"
+    );
+}
